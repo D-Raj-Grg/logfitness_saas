@@ -538,6 +538,9 @@ begin
   select count(*) into n from public.membership_freezes;
   assert n = 0, format('org B owner leaked %s org A freezes', n);
 
+  select count(*) into n from public.member_card_holders;
+  assert n = 0, format('org B owner leaked %s org A card holders', n);
+
   select count(*) into n from public.invoices;
   assert n = 0, format('org B owner leaked %s org A invoices', n);
 

@@ -651,6 +651,80 @@ const FREEZE_ENDED_LABELS: Record<string, string> = {
   cancelled: 'Cancelled',
 }
 
+function freezeDays(row: Freezes[number], today: string) {
+  if (row.resumed_on !== null) return row.days ?? 0
+  return row.planned_until
+    ? daysBetween(row.frozen_on, row.planned_until)
+    : Math.max(daysBetween(row.frozen_on, today), 0)
+}
+
+/**
+ * The numbers the desk is asked for, big and on the tab itself: how many days
+ * this member has been frozen in total, how many times, and whether they are
+ * frozen right now. Days from before the history table existed are counted in
+ * the total and called out, so the total never disagrees with the rows
+ * without saying why.
+ */
+function FreezeSummary({
+  freezes,
+  totalFrozenDays,
+  today,
+}: {
+  freezes: Freezes
+  totalFrozenDays: number
+  today: string
+}) {
+  // Days the rows below account for so far: closed rows count what they
+  // credited, an open row only what has elapsed (the total does the same).
+  const rowDays = freezes.reduce(
+    (sum, row) =>
+      sum +
+      (row.resumed_on !== null ? (row.days ?? 0) : Math.max(daysBetween(row.frozen_on, today), 0)),
+    0
+  )
+  const earlierDays = Math.max(totalFrozenDays - rowDays, 0)
+  const open = freezes.find((row) => row.resumed_on === null) ?? null
+
+  return (
+    <div className="grid gap-px overflow-hidden rounded-lg border bg-border sm:grid-cols-3">
+      <div className="flex flex-col gap-1 bg-card p-4">
+        <span className="text-xs font-medium tracking-wide text-muted-foreground uppercase">
+          Total days frozen
+        </span>
+        <span className="text-4xl font-semibold tabular-nums">{totalFrozenDays}</span>
+        <span className="text-xs text-muted-foreground">
+          {earlierDays > 0
+            ? `Includes ${earlierDays} day${earlierDays === 1 ? '' : 's'} from freezes before 2 Dec 2026, not listed below`
+            : 'Added to the end date when each freeze ends'}
+        </span>
+      </div>
+      <div className="flex flex-col gap-1 bg-card p-4">
+        <span className="text-xs font-medium tracking-wide text-muted-foreground uppercase">
+          Freezes on record
+        </span>
+        <span className="text-4xl font-semibold tabular-nums">{freezes.length}</span>
+      </div>
+      <div className="flex flex-col gap-1 bg-card p-4">
+        <span className="text-xs font-medium tracking-wide text-muted-foreground uppercase">
+          Right now
+        </span>
+        {open ? (
+          <>
+            <span className="text-2xl font-semibold">Frozen</span>
+            <span className="text-sm text-muted-foreground">
+              {open.planned_until
+                ? `Resumes ${formatDate(open.planned_until)} · ${Math.max(daysBetween(today, open.planned_until), 0)} day${daysBetween(today, open.planned_until) === 1 ? '' : 's'} left`
+                : `${freezeDays(open, today)} days so far · no end date, unfreeze by hand`}
+            </span>
+          </>
+        ) : (
+          <span className="text-2xl font-semibold text-muted-foreground">Not frozen</span>
+        )}
+      </div>
+    </div>
+  )
+}
+
 function FreezesTab({
   freezes,
   totalFrozenDays,
@@ -661,19 +735,8 @@ function FreezesTab({
   today: string
 }) {
   return (
-    <div className="flex flex-col gap-3">
-      <p className="text-sm">
-        <span className="text-muted-foreground">Total frozen: </span>
-        <span className="font-semibold tabular-nums">
-          {totalFrozenDays} day{totalFrozenDays === 1 ? '' : 's'}
-        </span>
-        {freezes.length > 0 ? (
-          <span className="text-muted-foreground">
-            {' '}
-            across {freezes.length} freeze{freezes.length === 1 ? '' : 's'}
-          </span>
-        ) : null}
-      </p>
+    <div className="flex flex-col gap-4">
+      <FreezeSummary freezes={freezes} totalFrozenDays={totalFrozenDays} today={today} />
       {freezes.length === 0 ? (
         <EmptyTab>
           No freezes on record. Freeze a membership from the Current plan panel.
@@ -694,11 +757,7 @@ function FreezesTab({
             <TableBody>
               {freezes.map((row) => {
                 const ongoing = row.resumed_on === null
-                const days = ongoing
-                  ? row.planned_until
-                    ? daysBetween(row.frozen_on, row.planned_until)
-                    : Math.max(daysBetween(row.frozen_on, today), 0)
-                  : (row.days ?? 0)
+                const days = freezeDays(row, today)
                 const resumes = row.resumed_on ?? row.planned_until
                 return (
                   <TableRow key={row.id}>

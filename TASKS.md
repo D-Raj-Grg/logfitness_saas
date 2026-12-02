@@ -276,6 +276,13 @@ Context: `PLANNING.md` (architecture) · `docs/PRD.md` (product).
 
 ## Discovered
 
+### Cards in use + Freezes summary (2026-12-02)
+
+- [x] View `member_card_holders` (member + live card + printed number if any; `card_kind` printed / old / none; current members without a card included). Cross-tenant assertion in `member_spine.sql`.
+- [x] Cards screen: "Cards in use" tiles (with a card, old, current without card, staff) + Cards in use / Printed stock views.
+- [x] Freezes tab summary panel (total days, freezes on record, right now).
+- [ ] Old unnumbered cards (55 on 2026-12-02): swap for printed cards as members come in, or link each old chip into `card_stock` if they get numbers.
+
 ### Freeze with a resume date, auto-unfreeze, freeze history (2026-12-02)
 
 - [x] `memberships.frozen_until` (resume date; null = legacy open-ended freeze) + check `frozen_until > frozen_on`.

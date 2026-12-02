@@ -5,20 +5,119 @@ import { Palette } from 'lucide-react'
 import { Pagination } from '@/components/app/pagination'
 import { StatTile } from '@/components/app/stat-tile'
 import { StatusTilesSkeleton, TableSkeleton } from '@/components/app/skeletons'
+import { CardHoldersTable } from '@/components/cards/card-holders-table'
 import { CardStockSearch } from '@/components/cards/card-stock-search'
 import { CardStockTable } from '@/components/cards/card-stock-table'
 import { CreateRangeDialog } from '@/components/cards/create-range-dialog'
 import { Button } from '@/components/ui/button'
 import { requireRole, type CurrentStaff } from '@/lib/auth'
-import { cardStockSummary, listCardStock, nextFreeCardNo } from '@/lib/db/card-stock'
+import {
+  cardStockSummary,
+  cardsInUseSummary,
+  listCardHolders,
+  listCardStock,
+  nextFreeCardNo,
+} from '@/lib/db/card-stock'
 import { listUnassignedCardScans } from '@/lib/db/member-cards'
 import { DEFAULT_PAGE_SIZE } from '@/lib/pagination'
-import { cardStockListQuerySchema, type CardStockListQuery } from '@/lib/validation/cards'
+import {
+  cardHolderListQuerySchema,
+  cardStockListQuerySchema,
+  type CardHolderListQuery,
+  type CardStockListQuery,
+} from '@/lib/validation/cards'
+import { cn } from '@/lib/utils'
+
+const HOLDER_OPTIONS = [
+  { value: 'all', label: 'Everyone' },
+  { value: 'old', label: 'Old card, no number' },
+  { value: 'printed', label: 'Printed card' },
+  { value: 'none', label: 'No card yet' },
+]
 
 type SearchParams = Promise<{ [key: string]: string | string[] | undefined }>
 
 function first(value: string | string[] | undefined) {
   return Array.isArray(value) ? value[0] : value
+}
+
+/**
+ * Cards actually in members' hands. Most members still carry an old chip
+ * linked before printed cards existed, which the printed-stock counts below
+ * cannot see; this row is the answer to "how many cards are out there".
+ */
+async function CardsInUseCounts() {
+  const usage = await cardsInUseSummary()
+  return (
+    <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+      <StatTile
+        label="Members with a card"
+        value={String(usage.withCard)}
+        href="/cards?view=in-use"
+        hint={`${usage.old} old · ${usage.printed} printed`}
+        className="text-3xl"
+      />
+      <StatTile
+        label="Old cards, no number"
+        value={String(usage.old)}
+        href="/cards?view=in-use&status=old"
+        hint="Swap for a printed card when they visit"
+      />
+      <StatTile
+        label="Current members, no card"
+        value={String(usage.currentWithoutCard)}
+        href="/cards?view=in-use&status=none"
+        hint="Active or frozen"
+        className={usage.currentWithoutCard > 0 ? 'text-destructive' : undefined}
+      />
+      <StatTile label="Staff cards" value={String(usage.staff)} href="/staff" />
+    </div>
+  )
+}
+
+async function HolderList({
+  query,
+  listParams,
+}: {
+  query: CardHolderListQuery
+  listParams: Record<string, string | undefined>
+}) {
+  const result = await listCardHolders({ ...query, pageSize: DEFAULT_PAGE_SIZE })
+  return (
+    <>
+      <CardHoldersTable rows={result.rows} filtered={Boolean(query.q || query.status !== 'all')} />
+      <Pagination
+        basePath="/cards"
+        page={result.page}
+        pageSize={result.pageSize}
+        total={result.total}
+        params={listParams}
+      />
+    </>
+  )
+}
+
+function ViewSwitch({ view }: { view: 'stock' | 'in-use' }) {
+  const item = (value: 'stock' | 'in-use', label: string, href: string) => (
+    <Link
+      href={href}
+      aria-current={view === value ? 'page' : undefined}
+      className={cn(
+        'rounded-full px-4 py-1.5 text-sm transition-colors',
+        view === value
+          ? 'bg-background font-medium shadow-sm'
+          : 'text-muted-foreground hover:text-foreground'
+      )}
+    >
+      {label}
+    </Link>
+  )
+  return (
+    <nav aria-label="Card views" className="flex w-max gap-1 rounded-full bg-muted p-1">
+      {item('in-use', 'Cards in use', '/cards?view=in-use')}
+      {item('stock', 'Printed stock', '/cards')}
+    </nav>
+  )
 }
 
 async function CardCounts() {
@@ -83,6 +182,18 @@ export default async function CardsPage({ searchParams }: { searchParams: Search
   const canNumber = staff.role === 'owner' || staff.role === 'manager'
 
   const raw = await searchParams
+  const view = first(raw.view) === 'in-use' ? 'in-use' : 'stock'
+  const holderParsed = cardHolderListQuerySchema.safeParse({
+    q: first(raw.q),
+    status: first(raw.status) || undefined,
+    page: first(raw.page),
+  })
+  const holderQuery = holderParsed.success ? holderParsed.data : cardHolderListQuerySchema.parse({})
+  const holderParams = {
+    view: 'in-use',
+    q: holderQuery.q || undefined,
+    status: holderQuery.status === 'all' ? undefined : holderQuery.status,
+  }
   const parsed = cardStockListQuerySchema.safeParse({
     q: first(raw.q),
     status: first(raw.status) || undefined,
@@ -106,8 +217,8 @@ export default async function CardsPage({ searchParams }: { searchParams: Search
         <div>
           <h1 className="text-2xl font-semibold">Cards</h1>
           <p className="text-sm text-muted-foreground">
-            Every printed card at {staff.orgName}, by the number on it. Link a new card&apos;s
-            chip with a tap, then hand it to a member.
+            Every card at {staff.orgName}: the ones members carry today, old or printed, and the
+            printed stock by number.
           </p>
         </div>
         {canNumber ? (
@@ -121,18 +232,49 @@ export default async function CardsPage({ searchParams }: { searchParams: Search
         ) : null}
       </div>
 
-      <Suspense fallback={<StatusTilesSkeleton count={5} />}>
-        <CardCounts />
+      <Suspense fallback={<StatusTilesSkeleton count={4} />}>
+        <CardsInUseCounts />
       </Suspense>
 
-      <CardStockSearch q={query.q} status={query.status} />
+      <ViewSwitch view={view} />
 
-      <Suspense
-        key={JSON.stringify({ ...listParams, page: query.page })}
-        fallback={<TableSkeleton rows={10} columns={6} />}
-      >
-        <CardList query={query} staff={staff} listParams={listParams} />
-      </Suspense>
+      {view === 'in-use' ? (
+        <>
+          <CardStockSearch
+            q={holderQuery.q}
+            status={holderQuery.status}
+            options={HOLDER_OPTIONS}
+            placeholder="Member name, code, phone, card number, or chip UID"
+            statusLabelText="Card"
+          />
+          <Suspense
+            key={JSON.stringify({ ...holderParams, page: holderQuery.page })}
+            fallback={<TableSkeleton rows={10} columns={5} />}
+          >
+            <HolderList query={holderQuery} listParams={holderParams} />
+          </Suspense>
+        </>
+      ) : (
+        <>
+          <Suspense fallback={<StatusTilesSkeleton count={5} />}>
+            <CardCounts />
+          </Suspense>
+
+          <p className="-mb-2 text-sm text-muted-foreground">
+            Printed cards by the number on them. Link a new card&apos;s chip with a tap, then hand
+            it to a member.
+          </p>
+
+          <CardStockSearch q={query.q} status={query.status} />
+
+          <Suspense
+            key={JSON.stringify({ ...listParams, page: query.page })}
+            fallback={<TableSkeleton rows={10} columns={6} />}
+          >
+            <CardList query={query} staff={staff} listParams={listParams} />
+          </Suspense>
+        </>
+      )}
     </div>
   )
 }
