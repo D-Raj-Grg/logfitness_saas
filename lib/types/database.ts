@@ -1514,6 +1514,80 @@ export type Database = {
           },
         ]
       }
+      membership_freezes: {
+        Row: {
+          created_at: string
+          created_by: string | null
+          days: number | null
+          ended_by: string | null
+          frozen_on: string
+          id: string
+          member_id: string
+          membership_id: string
+          notes: string | null
+          org_id: string
+          planned_until: string | null
+          resumed_on: string | null
+        }
+        Insert: {
+          created_at?: string
+          created_by?: string | null
+          days?: number | null
+          ended_by?: string | null
+          frozen_on: string
+          id?: string
+          member_id: string
+          membership_id: string
+          notes?: string | null
+          org_id: string
+          planned_until?: string | null
+          resumed_on?: string | null
+        }
+        Update: {
+          created_at?: string
+          created_by?: string | null
+          days?: number | null
+          ended_by?: string | null
+          frozen_on?: string
+          id?: string
+          member_id?: string
+          membership_id?: string
+          notes?: string | null
+          org_id?: string
+          planned_until?: string | null
+          resumed_on?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "membership_freezes_member_fkey"
+            columns: ["member_id"]
+            isOneToOne: false
+            referencedRelation: "member_overview"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "membership_freezes_member_fkey"
+            columns: ["member_id"]
+            isOneToOne: false
+            referencedRelation: "members"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "membership_freezes_membership_fkey"
+            columns: ["membership_id", "org_id"]
+            isOneToOne: false
+            referencedRelation: "memberships"
+            referencedColumns: ["id", "org_id"]
+          },
+          {
+            foreignKeyName: "membership_freezes_org_id_fkey"
+            columns: ["org_id"]
+            isOneToOne: false
+            referencedRelation: "orgs"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       membership_plans: {
         Row: {
           branch_ids: string[]
@@ -1585,6 +1659,7 @@ export type Database = {
           end_date: string | null
           frozen_days: number
           frozen_on: string | null
+          frozen_until: string | null
           id: string
           member_id: string
           notes: string | null
@@ -1616,6 +1691,7 @@ export type Database = {
           end_date?: string | null
           frozen_days?: number
           frozen_on?: string | null
+          frozen_until?: string | null
           id?: string
           member_id: string
           notes?: string | null
@@ -1647,6 +1723,7 @@ export type Database = {
           end_date?: string | null
           frozen_days?: number
           frozen_on?: string | null
+          frozen_until?: string | null
           id?: string
           member_id?: string
           notes?: string | null
@@ -3721,7 +3798,11 @@ export type Database = {
         Returns: string
       }
       freeze_membership: {
-        Args: { p_membership_id: string; p_notes?: string }
+        Args: {
+          p_frozen_until?: string
+          p_membership_id: string
+          p_notes?: string
+        }
         Returns: Json
       }
       generate_class_sessions: { Args: { p_class_id: string }; Returns: number }
@@ -4440,6 +4521,7 @@ export type Database = {
           expired: number
           members_touched: number
           started: number
+          unfrozen: number
         }[]
       }
       trainer_utilization: {

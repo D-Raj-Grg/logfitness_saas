@@ -17,6 +17,29 @@ Two conventions worth knowing while reading:
 
 ---
 
+## 2026-12-02 — Freeze for a set number of days, unfreezes on its own
+
+### Added
+
+- **Freeze now asks how long.** Quick buttons for **3, 7, 14 and 30 days**, or
+  pick any resume date (up to a year). The dialog shows the day count, the
+  frozen span, the day the member is active again and where the end date moves.
+- **Auto-unfreeze.** The nightly sweep (02:00 Nepal time) unfreezes the
+  membership on its resume date and adds exactly the booked days to the end
+  date. Unfreezing early still works and credits only the days actually paused.
+- **Freezes tab** on the member profile: total days frozen, and one row per
+  freeze with plan, dates, days and how it ended (Auto, Unfrozen early,
+  Cancelled). The current-plan panel shows "Frozen 7 days, 3 left" and the
+  resume date.
+
+### Database
+
+- `memberships.frozen_until`; `freeze_membership` gains `p_frozen_until`;
+  `sweep_membership_expiry` unfreezes due freezes first and returns `unfrozen`.
+- New `membership_freezes` history table (RLS, staff read only), written by a
+  trigger on `memberships`. Freezes before 2026-12-02 were never stored one by
+  one; their days still count in the total via `frozen_days`.
+
 ## 2026-11-11 — Balance page shows first name, phone hint and last payment
 
 ### Changed

@@ -304,6 +304,113 @@ begin
   select m.status::text into txt from public.members m where m.id = member_a;
   assert txt = 'active', 'unfreezing did not restore the member';
 
+  -- The open-ended freeze above is in the history, closed by staff with the
+  -- days it actually credited.
+  select count(*) into n from public.membership_freezes f
+   where f.membership_id = membership_1 and f.ended_by = 'staff' and f.days = 5
+     and f.planned_until is null and f.resumed_on = today_a;
+  assert n = 1, 'the staff unfreeze was not recorded in membership_freezes';
+
+  -- freeze with a resume date, auto-unfreeze ----------------------------------
+  failed := false;
+  begin
+    perform public.freeze_membership(membership_1, null, today_a);
+  exception when check_violation then failed := true;
+  end;
+  assert failed, 'a freeze resuming today was accepted';
+
+  failed := false;
+  begin
+    perform public.freeze_membership(membership_1, null, today_a + 366);
+  exception when check_violation then failed := true;
+  end;
+  assert failed, 'a freeze longer than a year was accepted';
+
+  select ms.end_date into d from public.memberships ms where ms.id = membership_1;
+
+  result := public.freeze_membership(membership_1, 'Injury', today_a + 7);
+  assert (result ->> 'days') = '7', format('freeze reported %L days, expected 7', result ->> 'days');
+
+  select count(*) into n from public.membership_freezes f
+   where f.membership_id = membership_1 and f.resumed_on is null
+     and f.planned_until = today_a + 7 and f.notes = 'Injury' and f.created_by = st_a_desk1;
+  assert n = 1, 'the booked freeze did not open a history row';
+
+  failed := false;
+  begin
+    insert into public.membership_freezes (org_id, member_id, membership_id, frozen_on)
+    values (org_a, member_a, membership_1, today_a);
+  exception when insufficient_privilege then failed := true;
+  end;
+  assert failed, 'staff wrote membership_freezes directly';
+
+  -- A sweep before the resume date leaves it frozen.
+  execute 'reset role';
+  perform public.sweep_membership_expiry();
+  select ms.status::text into txt from public.memberships ms where ms.id = membership_1;
+  assert txt = 'frozen', format('the sweep unfroze early: %L', txt);
+
+  -- Pretend seven days have passed: the resume date is today.
+  update public.memberships
+     set frozen_on = today_a - 7, frozen_until = today_a
+   where id = membership_1;
+  perform public.sweep_membership_expiry();
+
+  select ms.status::text into txt from public.memberships ms where ms.id = membership_1;
+  assert txt = 'active', format('the sweep did not unfreeze on the resume date: %L', txt);
+
+  select count(*) into n from public.memberships ms
+   where ms.id = membership_1 and ms.end_date = d + 7
+     and ms.frozen_on is null and ms.frozen_until is null;
+  assert n = 1, 'auto-unfreeze did not move the end date by exactly 7 days or left the freeze columns set';
+
+  select count(*) into n from public.membership_freezes f
+   where f.membership_id = membership_1 and f.ended_by = 'auto' and f.days = 7
+     and f.resumed_on = today_a and f.planned_until = today_a;
+  assert n = 1, 'the auto-unfreeze was not recorded in membership_freezes';
+
+  select m.status::text into txt from public.members m where m.id = member_a;
+  assert txt = 'active', format('auto-unfreeze left the member %L', txt);
+
+  -- Unfreezing early credits only the days paused and closes the row as staff.
+  perform set_config('request.jwt.claims', json_build_object(
+    'sub', gen_random_uuid()::text, 'role', 'authenticated',
+    'org_id', org_a::text, 'staff_id', st_a_desk1::text,
+    'staff_role', 'front_desk', 'branch_ids', json_build_array(br_a1::text)
+  )::text, true);
+  execute 'set local role authenticated';
+  perform public.freeze_membership(membership_1, null, today_a + 14);
+  execute 'reset role';
+  update public.memberships set frozen_on = today_a - 2, frozen_until = today_a + 12
+   where id = membership_1;
+  perform set_config('request.jwt.claims', json_build_object(
+    'sub', gen_random_uuid()::text, 'role', 'authenticated',
+    'org_id', org_a::text, 'staff_id', st_a_desk1::text,
+    'staff_role', 'front_desk', 'branch_ids', json_build_array(br_a1::text)
+  )::text, true);
+  execute 'set local role authenticated';
+  result := public.unfreeze_membership(membership_1);
+  assert (result ->> 'paused_days') = '2',
+    format('early unfreeze credited %L days, expected 2', result ->> 'paused_days');
+
+  select count(*) into n from public.memberships ms
+   where ms.id = membership_1 and ms.end_date = d + 9 and ms.frozen_until is null;
+  assert n = 1, 'early unfreeze did not credit 2 days or kept frozen_until';
+
+  select count(*) into n from public.membership_freezes f
+   where f.membership_id = membership_1;
+  assert n = 3, format('expected 3 freezes on record, found %s', n);
+
+  -- Put the end date back so the renewal checks below keep their numbers.
+  execute 'reset role';
+  update public.memberships set end_date = d where id = membership_1;
+  perform set_config('request.jwt.claims', json_build_object(
+    'sub', gen_random_uuid()::text, 'role', 'authenticated',
+    'org_id', org_a::text, 'staff_id', st_a_desk1::text,
+    'staff_role', 'front_desk', 'branch_ids', json_build_array(br_a1::text)
+  )::text, true);
+  execute 'set local role authenticated';
+
   -- a renewal queues behind the current membership ---------------------------
   result := public.renew_membership(
     p_member_id := member_a,
@@ -427,6 +534,9 @@ begin
 
   select count(*) into n from public.memberships;
   assert n = 0, format('org B owner leaked %s org A memberships', n);
+
+  select count(*) into n from public.membership_freezes;
+  assert n = 0, format('org B owner leaked %s org A freezes', n);
 
   select count(*) into n from public.invoices;
   assert n = 0, format('org B owner leaked %s org A invoices', n);

@@ -49,7 +49,7 @@ import type {
   listMembershipsForMember,
 } from '@/lib/db/memberships'
 import type { listPaymentsForMember } from '@/lib/db/payments'
-import { addDays, daysUntil, formatDate, formatDateTime, formatMoney } from '@/lib/format'
+import { addDays, daysBetween, daysUntil, formatDate, formatDateTime, formatMoney } from '@/lib/format'
 import {
   MEMBERSHIP_STATUS_LABELS,
   PAYMENT_METHOD_LABELS,
@@ -77,7 +77,10 @@ export function MemberActionPanel({
   branches,
   checkedInMembershipIds,
   initialAction,
+  today,
 }: {
+  /** YYYY-MM-DD in the gym's time zone. */
+  today: string
   member: MemberOverviewRow
   memberships: Awaited<ReturnType<typeof listMembershipsForMember>>
   invoices: Awaited<ReturnType<typeof listInvoicesForMember>>
@@ -184,6 +187,13 @@ export function MemberActionPanel({
   )
 
   const pausedDays = current?.frozen_on ? Math.max(-daysUntil(current.frozen_on), 0) : 0
+  // A booked freeze knows its length; an old open-ended one only knows how
+  // long it has run so far.
+  const plannedDays =
+    current?.frozen_on && current.frozen_until
+      ? daysBetween(current.frozen_on, current.frozen_until)
+      : null
+  const daysToResume = current?.frozen_until ? Math.max(daysBetween(today, current.frozen_until), 0) : null
 
   const refundTarget =
     open?.kind === 'refund'
@@ -258,7 +268,9 @@ export function MemberActionPanel({
                     <dt className="text-muted-foreground">Days left</dt>
                     <dd>
                       {current.status === 'frozen'
-                        ? `Frozen ${pausedDays} day${pausedDays === 1 ? '' : 's'}`
+                        ? current.frozen_until && plannedDays !== null
+                          ? `Frozen ${plannedDays} day${plannedDays === 1 ? '' : 's'}, ${daysToResume} left`
+                          : `Frozen ${pausedDays} day${pausedDays === 1 ? '' : 's'}`
                         : member.days_to_expiry === null
                           ? '--'
                           : member.days_to_expiry < 0
@@ -267,6 +279,12 @@ export function MemberActionPanel({
                     </dd>
                   </>
                 )}
+                {current.status === 'frozen' && current.frozen_until ? (
+                  <>
+                    <dt className="text-muted-foreground">Resumes</dt>
+                    <dd>{formatDate(current.frozen_until)}</dd>
+                  </>
+                ) : null}
                 <dt className="text-muted-foreground">Dues</dt>
                 <dd className={member.due_paisa > 0 ? 'font-semibold text-destructive' : ''}>
                   {formatMoney(member.due_paisa)}
@@ -489,14 +507,16 @@ export function MemberActionPanel({
               <DialogHeader>
                 <DialogTitle>Freeze membership</DialogTitle>
                 <DialogDescription>
-                  The end date stops moving until it is unfrozen. Days paused are
-                  added back at the end.
+                  Pick how long. The membership unfreezes on its own on the
+                  resume date and the days paused are added to the end date.
                 </DialogDescription>
               </DialogHeader>
               {open?.kind === 'freeze' && current ? (
                 <FreezeForm
                   memberId={member.id}
                   membershipId={current.id}
+                  today={today}
+                  currentEndDate={current.end_date}
                   onSuccess={closeWith}
                 />
               ) : null}
@@ -508,6 +528,9 @@ export function MemberActionPanel({
               <AlertDialogHeader>
                 <AlertDialogTitle>Unfreeze membership?</AlertDialogTitle>
                 <AlertDialogDescription>
+                  {current?.frozen_until
+                    ? `It is booked to unfreeze on its own on ${formatDate(current.frozen_until)}. `
+                    : ''}
                   {current?.end_date
                     ? `It has been frozen ${pausedDays} day${pausedDays === 1 ? '' : 's'}, so the end date will move from ${formatDate(current.end_date)} to ${formatDate(addDays(current.end_date, pausedDays))}.`
                     : 'The membership becomes active again immediately.'}

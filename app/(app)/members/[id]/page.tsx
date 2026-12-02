@@ -23,7 +23,11 @@ import { countAttendanceForMember } from '@/lib/db/member-attendance'
 import { listMemberCards, listUnassignedCardScans } from '@/lib/db/member-cards'
 import { getMember, getMemberOverview } from '@/lib/db/members'
 import { getMemberPinStatus } from '@/lib/db/member-pin'
-import { listInvoicesForMember, listMembershipsForMember } from '@/lib/db/memberships'
+import {
+  listFreezesForMember,
+  listInvoicesForMember,
+  listMembershipsForMember,
+} from '@/lib/db/memberships'
 import { listNotificationsForMember } from '@/lib/db/notifications'
 import { listPaymentsForMember } from '@/lib/db/payments'
 import { listRenewalRequestsForMember } from '@/lib/db/renewal-requests'
@@ -160,7 +164,7 @@ export default async function MemberProfilePage({
 
   // Opens on the tab a link asked for. Any date or page in the URL means the
   // reader is in the middle of looking at attendance, so stay there.
-  const TABS = ['profile', 'memberships', 'payments', 'invoices', 'attendance', 'messages'] as const
+  const TABS = ['profile', 'memberships', 'payments', 'invoices', 'attendance', 'freezes', 'messages'] as const
   type HistoryTab = (typeof TABS)[number]
   const defaultTab: HistoryTab =
     TABS.find((value) => value === tab) ??
@@ -192,6 +196,7 @@ export default async function MemberProfilePage({
     cardScans,
     renewalRequests,
     pinStatus,
+    freezes,
   ] = await Promise.all([
     getMemberOverview(id),
     getMember(id),
@@ -227,6 +232,8 @@ export default async function MemberProfilePage({
     // A trainer cannot set PINs, so they are not shown the card. A failed read
     // is a card that says so, not a 500.
     canManage ? getMemberPinStatus(id).catch(() => null) : Promise.resolve(null),
+    // Freeze history is a read-only tab; a failed read is an empty one.
+    listFreezesForMember(id).catch(() => []),
   ])
 
   if (!overview || !member) notFound()
@@ -487,6 +494,7 @@ export default async function MemberProfilePage({
             memberships={memberships}
             invoices={invoices}
             payments={payments}
+            freezes={freezes}
             attendance={attendancePage.rows}
             attendanceTotal={attendanceTotal ?? attendancePage.total}
             attendanceMatches={attendancePage.total}
@@ -526,6 +534,7 @@ export default async function MemberProfilePage({
             staff={staff}
             branches={branches}
             initialAction={initialAction}
+            today={today}
             checkedInMembershipIds={[
               ...new Set(
                 recentVisits
