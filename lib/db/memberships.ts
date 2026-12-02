@@ -123,14 +123,45 @@ export async function renewMembership(args: {
   )
 }
 
-export async function freezeMembership(membershipId: string, notes?: string | null) {
+export async function freezeMembership(
+  membershipId: string,
+  notes: string | null,
+  frozenUntil: string
+) {
   const supabase = await createClient()
-  return unwrap<RpcResult>(
+  return unwrap<{
+    membership_id: string
+    frozen_on: string
+    frozen_until: string | null
+    days: number | null
+  }>(
     await supabase.rpc('freeze_membership', {
       p_membership_id: membershipId,
       p_notes: notes ?? undefined,
+      p_frozen_until: frozenUntil,
     })
   )
+}
+
+/**
+ * Every freeze this member has had, newest first, with the plan it paused.
+ * Written by a trigger on memberships, so it is complete from 2026-12-02;
+ * freezes before that survive only as memberships.frozen_days.
+ */
+export async function listFreezesForMember(memberId: string) {
+  const supabase = await createClient()
+
+  const { data, error } = await supabase
+    .from('membership_freezes')
+    .select(
+      'id, membership_id, frozen_on, planned_until, resumed_on, days, ended_by, notes, created_at, membership:memberships!membership_freezes_membership_fkey(plan_name)'
+    )
+    .eq('member_id', memberId)
+    .order('frozen_on', { ascending: false })
+    .order('created_at', { ascending: false })
+
+  if (error) throw error
+  return data ?? []
 }
 
 export async function unfreezeMembership(membershipId: string) {
