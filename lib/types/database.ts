@@ -3230,6 +3230,23 @@ export type Database = {
           },
         ]
       }
+      member_card_holders: {
+        Row: {
+          card_kind: string | null
+          card_no: number | null
+          card_no_text: string | null
+          card_since: string | null
+          card_uid: string | null
+          full_name: string | null
+          home_branch_id: string | null
+          member_code: string | null
+          member_id: string | null
+          member_status: Database["public"]["Enums"]["member_status"] | null
+          org_id: string | null
+          phone: string | null
+        }
+        Relationships: []
+      }
       member_overview: {
         Row: {
           archived_at: string | null

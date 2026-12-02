@@ -15,7 +15,7 @@ import {
 } from '@/components/ui/select'
 import type { CardStockFilter } from '@/lib/validation/cards'
 
-const ALL: CardStockFilter = 'all'
+const ALL = 'all'
 
 const STATUS_OPTIONS: { value: CardStockFilter; label: string }[] = [
   { value: 'all', label: 'All cards' },
@@ -26,7 +26,23 @@ const STATUS_OPTIONS: { value: CardStockFilter; label: string }[] = [
   { value: 'retired', label: 'Retired' },
 ]
 
-export function CardStockSearch({ q, status }: { q: string; status: CardStockFilter }) {
+/**
+ * Search box plus one status select, both URL state. The printed-stock list
+ * uses the default options; the cards-in-use list passes its own.
+ */
+export function CardStockSearch({
+  q,
+  status,
+  options = STATUS_OPTIONS,
+  placeholder = 'Card number, holder, member code, or chip UID',
+  statusLabelText = 'Status',
+}: {
+  q: string
+  status: string
+  options?: { value: string; label: string }[]
+  placeholder?: string
+  statusLabelText?: string
+}) {
   const router = useRouter()
   const pathname = usePathname()
   const searchParams = useSearchParams()
@@ -62,7 +78,7 @@ export function CardStockSearch({ q, status }: { q: string; status: CardStockFil
   }, [term])
 
   const statusLabel =
-    STATUS_OPTIONS.find((option) => option.value === status)?.label ?? 'All cards'
+    options.find((option) => option.value === status)?.label ?? options[0]?.label
 
   return (
     <div className="flex flex-wrap items-end gap-3">
@@ -72,7 +88,7 @@ export function CardStockSearch({ q, status }: { q: string; status: CardStockFil
           <Input
             id="card-search"
             type="search"
-            placeholder="Card number, holder, member code, or chip UID"
+            placeholder={placeholder}
             value={term}
             onChange={(event) => setTerm(event.target.value)}
             autoComplete="off"
@@ -85,7 +101,7 @@ export function CardStockSearch({ q, status }: { q: string; status: CardStockFil
       </div>
 
       <div className="flex w-48 flex-col gap-1.5">
-        <Label htmlFor="card-status">Status</Label>
+        <Label htmlFor="card-status">{statusLabelText}</Label>
         <Select
           value={status}
           onValueChange={(value) =>
@@ -96,7 +112,7 @@ export function CardStockSearch({ q, status }: { q: string; status: CardStockFil
             <SelectValue>{statusLabel}</SelectValue>
           </SelectTrigger>
           <SelectContent>
-            {STATUS_OPTIONS.map((option) => (
+            {options.map((option) => (
               <SelectItem key={option.value} value={option.value}>
                 {option.label}
               </SelectItem>
