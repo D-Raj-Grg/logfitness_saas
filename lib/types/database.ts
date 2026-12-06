@@ -1878,6 +1878,8 @@ export type Database = {
           created_at: string
           created_by: string | null
           dedupe_key: string
+          delivered_at: string | null
+          delivery_status: string | null
           device_id: string | null
           event: Database["public"]["Enums"]["notification_event"]
           id: string
@@ -1893,6 +1895,8 @@ export type Database = {
           scheduled_for: string
           sent_at: string | null
           sim_attempts: number
+          sim_refs: number[] | null
+          sim_refs_done: number[]
           staff_id: string | null
           status: Database["public"]["Enums"]["notification_status"]
           subject: string | null
@@ -1909,6 +1913,8 @@ export type Database = {
           created_at?: string
           created_by?: string | null
           dedupe_key: string
+          delivered_at?: string | null
+          delivery_status?: string | null
           device_id?: string | null
           event: Database["public"]["Enums"]["notification_event"]
           id?: string
@@ -1924,6 +1930,8 @@ export type Database = {
           scheduled_for?: string
           sent_at?: string | null
           sim_attempts?: number
+          sim_refs?: number[] | null
+          sim_refs_done?: number[]
           staff_id?: string | null
           status?: Database["public"]["Enums"]["notification_status"]
           subject?: string | null
@@ -1940,6 +1948,8 @@ export type Database = {
           created_at?: string
           created_by?: string | null
           dedupe_key?: string
+          delivered_at?: string | null
+          delivery_status?: string | null
           device_id?: string | null
           event?: Database["public"]["Enums"]["notification_event"]
           id?: string
@@ -1955,6 +1965,8 @@ export type Database = {
           scheduled_for?: string
           sent_at?: string | null
           sim_attempts?: number
+          sim_refs?: number[] | null
+          sim_refs_done?: number[]
           staff_id?: string | null
           status?: Database["public"]["Enums"]["notification_status"]
           subject?: string | null
@@ -2762,6 +2774,188 @@ export type Database = {
           },
         ]
       }
+      sim_calls: {
+        Row: {
+          created_at: string
+          device_id: string | null
+          ended_at: string | null
+          forward_to: string | null
+          from_msisdn: string | null
+          id: string
+          member_id: string | null
+          org_id: string
+          rings: number
+          seen_at: string | null
+          seen_by: string | null
+          started_at: string
+          visitor_id: string | null
+        }
+        Insert: {
+          created_at?: string
+          device_id?: string | null
+          ended_at?: string | null
+          forward_to?: string | null
+          from_msisdn?: string | null
+          id?: string
+          member_id?: string | null
+          org_id: string
+          rings?: number
+          seen_at?: string | null
+          seen_by?: string | null
+          started_at: string
+          visitor_id?: string | null
+        }
+        Update: {
+          created_at?: string
+          device_id?: string | null
+          ended_at?: string | null
+          forward_to?: string | null
+          from_msisdn?: string | null
+          id?: string
+          member_id?: string | null
+          org_id?: string
+          rings?: number
+          seen_at?: string | null
+          seen_by?: string | null
+          started_at?: string
+          visitor_id?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "sim_calls_device_fk"
+            columns: ["device_id", "org_id"]
+            isOneToOne: false
+            referencedRelation: "devices"
+            referencedColumns: ["id", "org_id"]
+          },
+          {
+            foreignKeyName: "sim_calls_member_fk"
+            columns: ["member_id", "org_id"]
+            isOneToOne: false
+            referencedRelation: "member_overview"
+            referencedColumns: ["id", "org_id"]
+          },
+          {
+            foreignKeyName: "sim_calls_member_fk"
+            columns: ["member_id", "org_id"]
+            isOneToOne: false
+            referencedRelation: "members"
+            referencedColumns: ["id", "org_id"]
+          },
+          {
+            foreignKeyName: "sim_calls_org_id_fkey"
+            columns: ["org_id"]
+            isOneToOne: false
+            referencedRelation: "orgs"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "sim_calls_seen_by_fkey"
+            columns: ["seen_by"]
+            isOneToOne: false
+            referencedRelation: "staff"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "sim_calls_visitor_fk"
+            columns: ["visitor_id", "org_id"]
+            isOneToOne: false
+            referencedRelation: "visitors"
+            referencedColumns: ["id", "org_id"]
+          },
+        ]
+      }
+      sms_inbound: {
+        Row: {
+          body: string
+          created_at: string
+          device_id: string | null
+          from_msisdn: string
+          id: string
+          keyword: string | null
+          member_id: string | null
+          org_id: string
+          parts: number
+          read_at: string | null
+          read_by: string | null
+          received_at: string
+          visitor_id: string | null
+        }
+        Insert: {
+          body: string
+          created_at?: string
+          device_id?: string | null
+          from_msisdn: string
+          id?: string
+          keyword?: string | null
+          member_id?: string | null
+          org_id: string
+          parts?: number
+          read_at?: string | null
+          read_by?: string | null
+          received_at?: string
+          visitor_id?: string | null
+        }
+        Update: {
+          body?: string
+          created_at?: string
+          device_id?: string | null
+          from_msisdn?: string
+          id?: string
+          keyword?: string | null
+          member_id?: string | null
+          org_id?: string
+          parts?: number
+          read_at?: string | null
+          read_by?: string | null
+          received_at?: string
+          visitor_id?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "sms_inbound_device_fk"
+            columns: ["device_id", "org_id"]
+            isOneToOne: false
+            referencedRelation: "devices"
+            referencedColumns: ["id", "org_id"]
+          },
+          {
+            foreignKeyName: "sms_inbound_member_fk"
+            columns: ["member_id", "org_id"]
+            isOneToOne: false
+            referencedRelation: "member_overview"
+            referencedColumns: ["id", "org_id"]
+          },
+          {
+            foreignKeyName: "sms_inbound_member_fk"
+            columns: ["member_id", "org_id"]
+            isOneToOne: false
+            referencedRelation: "members"
+            referencedColumns: ["id", "org_id"]
+          },
+          {
+            foreignKeyName: "sms_inbound_org_id_fkey"
+            columns: ["org_id"]
+            isOneToOne: false
+            referencedRelation: "orgs"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "sms_inbound_read_by_fkey"
+            columns: ["read_by"]
+            isOneToOne: false
+            referencedRelation: "staff"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "sms_inbound_visitor_fk"
+            columns: ["visitor_id", "org_id"]
+            isOneToOne: false
+            referencedRelation: "visitors"
+            referencedColumns: ["id", "org_id"]
+          },
+        ]
+      }
       sms_modems: {
         Row: {
           balance_at: string | null
@@ -2770,9 +2964,14 @@ export type Database = {
           created_at: string
           csq: number | null
           daily_limit: number
+          delivery_reports: boolean
           device_id: string
           enabled: boolean
           fallback_after_min: number
+          forward_after_sec: number
+          forward_checked_at: string | null
+          forward_number: string | null
+          forward_state: string
           fw: string | null
           last_error: string | null
           last_seen_at: string | null
@@ -2793,9 +2992,14 @@ export type Database = {
           created_at?: string
           csq?: number | null
           daily_limit?: number
+          delivery_reports?: boolean
           device_id: string
           enabled?: boolean
           fallback_after_min?: number
+          forward_after_sec?: number
+          forward_checked_at?: string | null
+          forward_number?: string | null
+          forward_state?: string
           fw?: string | null
           last_error?: string | null
           last_seen_at?: string | null
@@ -2816,9 +3020,14 @@ export type Database = {
           created_at?: string
           csq?: number | null
           daily_limit?: number
+          delivery_reports?: boolean
           device_id?: string
           enabled?: boolean
           fallback_after_min?: number
+          forward_after_sec?: number
+          forward_checked_at?: string | null
+          forward_number?: string | null
+          forward_state?: string
           fw?: string | null
           last_error?: string | null
           last_seen_at?: string | null
@@ -2842,6 +3051,35 @@ export type Database = {
           },
           {
             foreignKeyName: "sms_modems_org_id_fkey"
+            columns: ["org_id"]
+            isOneToOne: false
+            referencedRelation: "orgs"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      sms_opt_outs: {
+        Row: {
+          created_at: string
+          msisdn: string
+          org_id: string
+          source: string
+        }
+        Insert: {
+          created_at?: string
+          msisdn: string
+          org_id: string
+          source: string
+        }
+        Update: {
+          created_at?: string
+          msisdn?: string
+          org_id?: string
+          source?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "sms_opt_outs_org_id_fkey"
             columns: ["org_id"]
             isOneToOne: false
             referencedRelation: "orgs"
@@ -4312,6 +4550,22 @@ export type Database = {
       }
       org_today: { Args: { p_org_id: string }; Returns: string }
       parse_card_no: { Args: { p_text: string }; Returns: number }
+      phone_conversations: {
+        Args: { p_limit?: number; p_search?: string }
+        Returns: Json
+      }
+      phone_mark_calls_seen: { Args: never; Returns: number }
+      phone_mark_read: { Args: { p_msisdn: string }; Returns: number }
+      phone_send: { Args: { p_body: string; p_to: string }; Returns: Json }
+      phone_set_opt_out: {
+        Args: { p_msisdn: string; p_out: boolean }
+        Returns: undefined
+      }
+      phone_thread: {
+        Args: { p_limit?: number; p_msisdn: string }
+        Returns: Json
+      }
+      phone_unread_counts: { Args: never; Returns: Json }
       plan_mix: {
         Args: { p_branch_ids?: string[] }
         Returns: {
@@ -4643,6 +4897,10 @@ export type Database = {
         }
         Returns: string
       }
+      set_call_forwarding: {
+        Args: { p_after_sec?: number; p_device_id: string; p_number: string }
+        Returns: Json
+      }
       set_card_stock_status: {
         Args: {
           p_card_no: number
@@ -4687,6 +4945,10 @@ export type Database = {
         Returns: undefined
       }
       set_org_setting: { Args: { _key: string; _value: Json }; Returns: Json }
+      set_sms_delivery_reports: {
+        Args: { p_device_id: string; p_on: boolean }
+        Returns: undefined
+      }
       settle_invoice: { Args: { p_invoice_id: string }; Returns: undefined }
       staff_attendance_summary: {
         Args: { p_from?: string; p_staff_id: string; p_to?: string }
@@ -4821,6 +5083,9 @@ export type Database = {
         | "restart_device"
         | "check_balance"
         | "test_sms"
+        | "set_call_forward"
+        | "clear_call_forward"
+        | "check_call_forward"
       device_command_status:
         | "queued"
         | "picked"
@@ -5032,6 +5297,9 @@ export const Constants = {
         "restart_device",
         "check_balance",
         "test_sms",
+        "set_call_forward",
+        "clear_call_forward",
+        "check_call_forward",
       ],
       device_command_status: ["queued", "picked", "done", "failed", "expired"],
       device_platform: ["ios", "android"],

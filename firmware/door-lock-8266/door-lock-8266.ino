@@ -15,6 +15,11 @@
 // door is open and for 15 s after a tap. The DS1307 is gone (its pins are now the
 // SIM UART): the clock is NTP, else GSM network time, else the server's time.
 //
+// fw 8266-1.2.0 makes the SIM a phone line (docs/sms-modem.md, "Phone"): inbound SMS
+// and delivery reports are relayed as raw PDU hex, incoming calls are logged (never
+// answered; the network forwards them on no-answer), call forwarding is set from the
+// console. Inbound items wait in LittleFS (/inbox.q) until the server takes them.
+//
 // Hardware: NodeMCU ESP-12E (ESP8266, 4 MB), RC522, 1-channel 5 V relay,
 // SIM800L (optional, SIM_ENABLED), optional exit button and buzzer. No display:
 // the relay click (and the buzzer, if fitted) is the member's answer.
@@ -39,6 +44,7 @@
 
 #include "config.h"
 #include "sms_pdu.h"
+#include "sim_parse.h"
 
 // ---------------------------------------------------------------------------
 // Defaults for anything config.h leaves out
@@ -104,7 +110,7 @@
 // ---------------------------------------------------------------------------
 // Behaviour (same values as rfid-check-in 1.4.2 unless noted)
 // ---------------------------------------------------------------------------
-#define FW_VERSION            "8266-1.1.0"
+#define FW_VERSION            "8266-1.2.0"
 #define TZ_OFFSET_SEC         (5 * 3600 + 45 * 60)  // Nepal, UTC+5:45, no DST
 #define TZ_POSIX              "<+0545>-5:45"
 #define HTTP_TIMEOUT_MS       8000
@@ -164,7 +170,7 @@
 #define SIM_BAUD              9600
 #define SIM_RX_BUF            128      // bytes; the ISR edge buffer (4 B an edge) holds ~40-70 bytes of TLS stall
 #define SIM_ISR_BUF           384
-#define SIM_LINE_MAX          200
+#define SIM_LINE_MAX          400      // a PDU line (contract: <= 400 hex chars)
 #define SIM_RST_PULSE_MS      200UL
 #define SIM_BOOT_WAIT_MS      10000UL  // after a reset, or until "SMS Ready"
 #define SIM_PROBE_MS          12000UL  // AT every second until OK
@@ -190,6 +196,19 @@
 #define SMS_PENDING_MAX       8
 #define DEV_CMD_MAX           3
 #define SMS_MIN_BLOCK         20000    // bytes: below this the gateway skips its TLS turn
+#define INBOX_FILE            "/inbox.q"
+#define INBOX_TMP_FILE        "/inbox.new"
+#define INBOX_MAX             100      // items kept; the oldest is dropped beyond this
+#define INBOX_BATCH           10       // items per POST (contract: 1..10)
+#define INBOX_BATCH_BYTES     2048     // ...and at most this much JSON, for the TLS heap
+#define INBOX_LINE_MAX        460      // one stored item: PDU (<= 400 hex) + JSON frame
+#define INBOX_BAD_MAX         3        // HTTP 400 this often in a row: the first item is dropped
+#define IN_LOG_N              10
+#define SIM_SWEEP_MS          (10UL * 60UL * 1000UL)  // AT+CMGL=4 re-sweep of the SIM storage
+#define SIM_CMGL_MS           30000UL
+#define SIM_CCFC_MS           30000UL  // call forwarding talks to the network
+#define CALL_IDLE_MS          8000UL   // no RING for this long: the call is over
+#define SIM_IDX_MAX           256      // SIM storage indexes tracked (bitmaps)
 
 // ---------------------------------------------------------------------------
 // Types
@@ -320,10 +339,13 @@ uint32_t beepStepMs = 0;
 enum SimPhase : uint8_t { SP_OFF, SP_DOWN, SP_RESET, SP_BOOT, SP_PROBE, SP_INIT, SP_READY };
 enum AtTag : uint8_t {
   AT_PLAIN, AT_PROBE, AT_INIT_LAST, AT_CPIN, AT_CSQ, AT_CREG, AT_COPS, AT_CCLK, AT_CLTS_Q,
-  AT_CUSD, AT_CMGS
+  AT_CUSD, AT_CMGS, AT_CMGL, AT_CMGR, AT_CMGD, AT_CCFC
 };
 enum SmsOrigin : uint8_t { SO_SERVER, SO_COMMAND, SO_LOCAL };
-enum DevCmdKind : uint8_t { DC_UNKNOWN, DC_RESTART_SIM, DC_RESTART_DEVICE, DC_CHECK_BALANCE, DC_TEST_SMS };
+enum DevCmdKind : uint8_t {
+  DC_UNKNOWN, DC_RESTART_SIM, DC_RESTART_DEVICE, DC_CHECK_BALANCE, DC_TEST_SMS,
+  DC_SET_CF, DC_CLEAR_CF, DC_CHECK_CF
+};
 
 struct AtReq {
   char cmd[40];
@@ -345,14 +367,14 @@ struct SmsJob {
   pdu::Plan plan;
   uint8_t part, cref;
   bool partQueued;
-  char refs[32];
+  char refs[40];
 };
 
 struct SmsResult {     // waiting to be reported to the server
   char id[37];
   bool ok;
   uint8_t parts;
-  char ref[20];
+  char ref[40];        // TP-MR per part, comma-separated
   char err[40];
 };
 
@@ -368,9 +390,21 @@ struct SmsLog {
 struct DevCmd {
   char id[37];
   DevCmdKind kind;
-  char to[16];
+  uint8_t afterSec;    // set_call_forward
+  char to[16];         // test_sms / set_call_forward number, 977XXXXXXXXXX
   char *body;
 };
+
+enum InKind : uint8_t { IK_SMS, IK_CALL, IK_DLR };
+struct InLog {         // the web page's "Recent inbound"
+  uint32_t localSecs;
+  char who[12];        // masked
+  InKind kind;
+  uint8_t a;           // call: rings; dlr: TP-MR
+  uint16_t b;          // sms: hex length; dlr: TP-ST
+};
+
+enum PduNext : uint8_t { PN_NONE, PN_SKIP, PN_CMGR, PN_CMT, PN_CDS };
 
 #if SIM_ENABLED
 SoftwareSerial simSerial;
@@ -437,6 +471,26 @@ char gwBalanceUssd[24] = "";
 uint32_t gwLastHbMs = 0, gwLastHbOkMs = 0, gwBackoffUntilMs = 0, gwRetryAtMs = 0;
 bool gwBackoffOn = false;
 char gwLastError[64] = "";
+bool gwDeliveryReports = true;  // heartbeat delivery_reports (true until the first heartbeat)
+
+// Phone (fw 8266-1.2.0): inbound SMS / delivery reports / calls
+bool simLineOver = false;        // the line in simLine lost characters (too long)
+PduNext pduNext = PN_NONE;       // what the next line is: the PDU after +CMGR/+CMT/+CDS
+int pduNextLen = 0;              // TPDU length from that header
+int simReadIdx = -1;             // the index AT+CMGR is reading
+uint8_t simToRead[SIM_IDX_MAX / 8], simToDelete[SIM_IDX_MAX / 8];
+bool simSweepDue = false;
+uint32_t simLastSweepMs = 0;
+bool callActive = false;
+uint32_t callStartUtc = 0, callStartMs = 0, callLastRingMs = 0;
+uint8_t callRings = 0;
+char callFrom[24] = "";
+simp::CcfcAgg ccfcAgg;
+uint16_t inboxCount = 0;
+uint8_t inboxBadStreak = 0;
+uint32_t inboxDropped = 0;
+InLog inLog[IN_LOG_N];
+uint8_t inLogHead = 0, inLogCount = 0;
 
 // ---------------------------------------------------------------------------
 // Buzzer (optional)
@@ -1543,6 +1597,215 @@ const char *simStateForServer() {
 }
 
 // ---------------------------------------------------------------------------
+// Phone (fw 8266-1.2.0): the inbound queue (/inbox.q, one JSON item a line, sent
+// verbatim as op "inbound" items), SIM storage bookkeeping, incoming calls.
+// ---------------------------------------------------------------------------
+void idxSet(uint8_t *m, int i) { if (i >= 0 && i < SIM_IDX_MAX) m[i >> 3] |= (uint8_t)(1U << (i & 7)); }
+void idxClear(uint8_t *m, int i) { if (i >= 0 && i < SIM_IDX_MAX) m[i >> 3] &= (uint8_t)~(1U << (i & 7)); }
+int idxFirst(const uint8_t *m) {
+  for (int b = 0; b < SIM_IDX_MAX / 8; b++) {
+    if (!m[b]) continue;
+    for (int i = 0; i < 8; i++) if (m[b] & (1U << i)) return b * 8 + i;
+  }
+  return -1;
+}
+
+// Counts the stored items; a stub left by a power cut mid-append is closed with a newline
+// (it is then skipped as a bad line and removed with the batch it falls in).
+void inboxInit() {
+  inboxCount = 0;
+  if (!fsOk) return;
+  if (!LittleFS.exists(INBOX_FILE) && LittleFS.exists(INBOX_TMP_FILE)) LittleFS.rename(INBOX_TMP_FILE, INBOX_FILE);
+  if (!LittleFS.exists(INBOX_FILE)) return;
+  File f = LittleFS.open(INBOX_FILE, "r");
+  if (!f) return;
+  uint8_t buf[64];
+  uint8_t last = '\n';
+  while (f.available()) {
+    size_t n = f.read(buf, sizeof(buf));
+    if (n == 0) break;
+    for (size_t i = 0; i < n; i++) if (buf[i] == '\n') inboxCount++;
+    last = buf[n - 1];
+  }
+  f.close();
+  if (last != '\n') {
+    File a = LittleFS.open(INBOX_FILE, "a");
+    if (a) { a.write('\n'); a.close(); }
+    inboxCount++;
+  }
+  if (inboxCount) Serial.printf_P(PSTR("[inbox] %u item(s) waiting for the server\n"), (unsigned)inboxCount);
+}
+
+// Removes the first n lines (rewrite to a temp file: LittleFS has no truncate-front).
+bool inboxDropFront(uint16_t n) {
+  if (!fsOk) return false;
+  File in = LittleFS.open(INBOX_FILE, "r");
+  if (!in) { inboxCount = 0; return true; }
+  uint16_t skipped = 0;
+  while (skipped < n && in.available()) {
+    if (in.read() == '\n') skipped++;
+  }
+  if (!in.available()) {
+    in.close();
+    LittleFS.remove(INBOX_FILE);
+    inboxCount = 0;
+    return true;
+  }
+  File out = LittleFS.open(INBOX_TMP_FILE, "w");
+  if (!out) { in.close(); return false; }
+  uint8_t buf[128];
+  bool ok = true;
+  while (in.available()) {
+    size_t r = in.read(buf, sizeof(buf));
+    if (r == 0) break;
+    if (out.write(buf, r) != r) { ok = false; break; }
+  }
+  in.close();
+  out.close();
+  if (!ok) { LittleFS.remove(INBOX_TMP_FILE); return false; }
+  // LittleFS on ESP8266 will not rename over an existing file.
+  LittleFS.remove(INBOX_FILE);
+  if (!LittleFS.rename(INBOX_TMP_FILE, INBOX_FILE)) return false;
+  inboxCount = inboxCount > skipped ? inboxCount - skipped : 0;
+  return true;
+}
+
+bool inboxAppend(const char *line) {
+  if (!fsOk) return false;
+  if (inboxCount >= INBOX_MAX && inboxDropFront((uint16_t)(inboxCount - INBOX_MAX + 1))) {
+    inboxDropped++;
+    Serial.printf_P(PSTR("[inbox] full (%u): oldest item dropped\n"), (unsigned)INBOX_MAX);
+  }
+  File f = LittleFS.open(INBOX_FILE, "a");
+  if (!f) return false;
+  size_t n = strlen(line);
+  bool ok = f.write((const uint8_t *)line, n) == n && f.write('\n') == 1;
+  f.close();
+  if (ok) inboxCount++;
+  return ok;
+}
+
+// Up to INBOX_BATCH items / INBOX_BATCH_BYTES into `body`. `take` = lines used, bad
+// lines included (they are dropped with the batch). False if no good item was found.
+bool inboxBatch(String &body, uint8_t &take) {
+  take = 0;
+  if (!fsOk) return false;
+  File f = LittleFS.open(INBOX_FILE, "r");
+  if (!f) return false;
+  f.setTimeout(0);
+  char line[INBOX_LINE_MAX + 1];
+  uint8_t items = 0;
+  body.reserve(INBOX_BATCH_BYTES + 32);
+  body = F("{\"op\":\"inbound\",\"items\":[");
+  while (take < INBOX_BATCH && f.available()) {
+    size_t n = f.readBytesUntil('\n', line, INBOX_LINE_MAX);
+    line[n] = '\0';
+    bool whole = n < INBOX_LINE_MAX;
+    if (!whole) {  // longer than any item we write: skip the rest of it
+      int c;
+      while ((c = f.read()) >= 0 && c != '\n') {}
+    }
+    bool good = whole && simp::itemLineValid(line);
+    if (good && items > 0 && body.length() + n + 3 > INBOX_BATCH_BYTES) break;  // next batch
+    take++;
+    if (!good) continue;
+    if (items > 0) body += ',';
+    body += line;
+    items++;
+  }
+  f.close();
+  body += F("]}");
+  return items > 0;
+}
+
+void maskAny(const char *num, char *out, size_t outSize) {
+  while (*num == '+') num++;
+  if (!*num) snprintf_P(out, outSize, PSTR("unknown"));
+  else if (strcmp(num, "alpha") == 0) snprintf_P(out, outSize, PSTR("name"));
+  else maskNumber(num, out, outSize);
+}
+
+void inLogAdd(InKind k, const char *num, uint8_t a, uint16_t b) {
+  InLog &l = inLog[inLogHead];
+  l.localSecs = localSecs();
+  l.kind = k;
+  l.a = a;
+  l.b = b;
+  maskAny(num, l.who, sizeof(l.who));
+  inLogHead = (inLogHead + 1) % IN_LOG_N;
+  if (inLogCount < IN_LOG_N) inLogCount++;
+}
+
+// One inbound SMS (or status report) PDU, as read: queued for the server.
+bool inboundPdu(bool dlr, const char *hex) {
+  char line[INBOX_LINE_MAX];
+  bool ok = simp::encodePduItem(line, sizeof(line), dlr, nowUtc(), hex) > 0 && inboxAppend(line);
+  char num[24];
+  int mr = 0, st = 0;
+  if (dlr) {
+    if (!simp::pduStatusReport(hex, mr, st, num, sizeof(num))) { mr = 0; st = 0xFF; }
+    inLogAdd(IK_DLR, num, (uint8_t)mr, (uint16_t)st);
+  } else {
+    simp::pduSender(hex, num, sizeof(num));
+    inLogAdd(IK_SMS, num, 0, (uint16_t)strlen(hex));
+  }
+  Serial.printf_P(PSTR("[inbox] %s %s, %u waiting\n"), dlr ? "delivery report" : "SMS",
+                ok ? "queued" : "NOT SAVED", (unsigned)inboxCount);
+  return ok;
+}
+
+void callStart() {
+  callActive = true;
+  callStartUtc = nowUtc();
+  callStartMs = millis();
+  callLastRingMs = callStartMs;
+  callRings = 0;
+  callFrom[0] = '\0';
+}
+
+// `hungUp`: NO CARRIER now; otherwise the ringing stopped (forwarded, or the caller gave up).
+void callEnd(bool hungUp) {
+  if (!callActive) return;
+  callActive = false;
+  uint32_t endMs = hungUp ? millis() : callLastRingMs;
+  uint32_t end = callStartUtc ? callStartUtc + (endMs - callStartMs) / 1000UL : 0;
+  if (callRings == 0) callRings = 1;
+  char line[96];
+  bool ok = simp::encodeCallItem(line, sizeof(line), callStartUtc, end, callFrom, callRings) > 0 && inboxAppend(line);
+  inLogAdd(IK_CALL, callFrom, callRings, 0);
+  char masked[12];
+  maskAny(callFrom, masked, sizeof(masked));
+  Serial.printf_P(PSTR("[call] from %s, %u ring(s), %s, %s\n"), masked, (unsigned)callRings,
+                hungUp ? "hung up" : "stopped ringing", ok ? "queued" : "NOT SAVED");
+}
+
+void callTick() {
+  if (callActive && millis() - callLastRingMs > CALL_IDLE_MS) callEnd(false);
+}
+
+// The PDU line after +CMGR / +CMT / +CDS.
+void simPduLine(PduNext pn, const char *hex) {
+  if (pn == PN_SKIP) return;
+  if (simLineOver || !simp::pduLengthOk(hex, pduNextLen)) {
+    Serial.printf_P(PSTR("[inbox] %s PDU damaged on the UART (%u chars, len %d): dropped\n"),
+                  pn == PN_CDS ? "report" : "SMS", (unsigned)strlen(hex), pduNextLen);
+    return;  // a damaged +CMGR read stays on the SIM: the next sweep reads it again
+  }
+  bool dlr = pn == PN_CDS || simp::pduMti(hex) == 2;
+  bool ok = inboundPdu(dlr, hex);
+  if (pn == PN_CMGR && ok && simReadIdx >= 0) idxSet(simToDelete, simReadIdx);
+}
+
+// After any SIM restart: the call is over, and storage is swept again once READY.
+void simPhoneReset() {
+  callEnd(false);
+  pduNext = PN_NONE;
+  simReadIdx = -1;
+  memset(simToRead, 0, sizeof(simToRead));
+  memset(simToDelete, 0, sizeof(simToDelete));
+}
+
+// ---------------------------------------------------------------------------
 // SIM800L: non-blocking AT engine. One command in flight; replies are read line by
 // line every loop() pass. AT+CMGS streams its PDU a few bytes per pass.
 // ---------------------------------------------------------------------------
@@ -1592,6 +1855,7 @@ void simRequestRestart(const char *why, bool manual) {
   atClear();
   cusdCollecting = false;
   simLineLen = 0;
+  simPhoneReset();
   snprintf_P(simState, sizeof(simState), PSTR("UNKNOWN"));
   snprintf_P(simReg, sizeof(simReg), PSTR("unknown"));
   simCsq = 99;
@@ -1652,6 +1916,11 @@ void simEnterReady() {
     atEnqueue("AT&W", AT_PLAIN, 3000);
     Serial.println(F("[sim] AT+CLTS=1 saved; network time arrives after the next SIM restart"));
   }
+  // Phone: caller id, new-SMS index + delivery reports as unsolicited lines, SIM storage.
+  atEnqueue("AT+CLIP=1", AT_PLAIN, 3000);
+  atEnqueue("AT+CNMI=2,1,0,1,0", AT_PLAIN, 3000);
+  atEnqueue("AT+CPMS=\"SM\",\"SM\",\"SM\"", AT_PLAIN, 5000);
+  simSweepDue = true;  // then AT+CMGL=4 picks up what arrived while we were away
   Serial.printf_P(PSTR("[sim] ready: SIM %s, %s, operator %s, csq %d\n"), simState, simReg,
                 simOperator[0] ? simOperator : "-", simCsq);
 }
@@ -1793,6 +2062,13 @@ void atDone(const AtReq &c, bool ok, const char *err) {
     case AT_CMGS:
       smsPartDone(ok, err);
       break;
+    case AT_CMGR:
+      simReadIdx = -1;
+      if (!ok) Serial.printf_P(PSTR("[sim] %s -> %s\n"), c.cmd, err);
+      break;
+    case AT_CCFC:
+      ccfcDone(ok, err);
+      break;
     default:
       if (!ok) Serial.printf_P(PSTR("[sim] %s -> %s\n"), c.cmd, err);
       break;
@@ -1835,6 +2111,15 @@ void simOnLine(char *line) {
 #ifdef SIM_DEBUG
   Serial.printf_P(PSTR("[sim<] %s\n"), line);
 #endif
+  if (pduNext != PN_NONE) {
+    PduNext pn = pduNext;
+    pduNext = PN_NONE;
+    if (simLineOver || simp::isHexPdu(line)) {
+      simPduLine(pn, line);
+      return;
+    }
+    // not a PDU (OK, ERROR, an unsolicited line): handled below
+  }
   if (cusdCollecting) {
     if (strcmp(line, "OK") != 0 && strcmp(line, "ERROR") != 0) {
       cusdAppend(" ");
@@ -1882,6 +2167,7 @@ void simOnLine(char *line) {
       if (job.active) smsJobFinish(false, "SIM restarted");
       if (balPending) balanceFinish(false, "SIM restarted");
       atClear();
+      simPhoneReset();
       simStartProbe();
     }
   } else if (strstr(line, "UNDER-VOLTAGE") || strstr(line, "OVER-VOLTAGE")) {
@@ -1890,8 +2176,45 @@ void simOnLine(char *line) {
   } else if (strcmp(line, "NORMAL POWER DOWN") == 0 || strstr(line, "POWER DOWN")) {
     Serial.printf_P(PSTR("[sim] %s\n"), line);
     simRequestRestart("modem powered down", false);
+  } else if (startsWith(line, "+CMGL:")) {
+    int idx, stat, len;
+    if (simp::parseCmgl(line, idx, stat, len) && (stat == 0 || stat == 1)) idxSet(simToRead, idx);
+    pduNext = PN_SKIP;  // read again one at a time with AT+CMGR (saved, then deleted)
+  } else if (startsWith(line, "+CMGR:")) {
+    int stat = 0, len = 0;
+    simp::parseCmgr(line, stat, len);
+    pduNext = ((stat == 0 || stat == 1) && atBusy && atCur.tag == AT_CMGR) ? PN_CMGR : PN_SKIP;
+    pduNextLen = len;
+  } else if (startsWith(line, "+CMTI:")) {
+    int idx = simp::parseCmti(line);
+    if (idx >= 0) idxSet(simToRead, idx);
+    else simSweepDue = true;
+  } else if (startsWith(line, "+CMT:")) {
+    pduNext = PN_CMT;
+    pduNextLen = simp::parseLenTail(line);
+  } else if (startsWith(line, "+CDS:")) {
+    pduNext = PN_CDS;
+    pduNextLen = simp::parseLenTail(line);
+  } else if (startsWith(line, "+CCFC:")) {
+    simp::CcfcLine l;
+    if (simp::parseCcfc(line, l)) ccfcAgg.add(l);
+  } else if (startsWith(line, "+CLIP:")) {
+    // Caller id after each RING. Calls are never answered: the network forwards them.
+    if (!callActive) callStart();
+    callLastRingMs = millis();
+    char num[24];
+    if (simp::parseClip(line, num, sizeof(num)) && num[0] && !callFrom[0]) {
+      snprintf_P(callFrom, sizeof(callFrom), PSTR("%s"), num);
+      char masked[12];
+      maskAny(callFrom, masked, sizeof(masked));
+      Serial.printf_P(PSTR("[call] ringing: %s\n"), masked);
+    }
   } else if (strcmp(line, "RING") == 0) {
-    atEnqueue("ATH", AT_PLAIN, 3000);  // nobody answers calls on this SIM
+    if (!callActive) callStart();
+    if (callRings < 255) callRings++;
+    callLastRingMs = millis();
+  } else if (strcmp(line, "NO CARRIER") == 0) {
+    callEnd(true);
   }
 }
 
@@ -1908,6 +2231,7 @@ void simReadSerial() {
         simLineLen = 0;
         simOnLine(simLine);
       }
+      simLineOver = false;
       continue;
     }
     if (c == '>' && simLineLen == 0 && atBusy && atCur.tag == AT_CMGS && cmgsStage == 1) {
@@ -1918,6 +2242,7 @@ void simReadSerial() {
     }
     if (c < 0x20 || c == 0x7F || c == 0xFF) continue;  // line noise, e.g. at modem power-up
     if (simLineLen < SIM_LINE_MAX) simLine[simLineLen++] = (char)c;
+    else simLineOver = true;
   }
 #endif
 }
@@ -1967,6 +2292,32 @@ void simReadyTick(uint32_t now) {
     return;
   }
   if (!atIdle() || job.active) return;
+  // Inbound SMS: delete what is saved, read what is new, sweep now and then. Not right
+  // after a tap: a LittleFS write is a few ms the door should not wait for.
+  if (quietForSim()) {
+    char cmd[20];
+    int i = idxFirst(simToDelete);
+    if (i >= 0) {
+      idxClear(simToDelete, i);
+      snprintf_P(cmd, sizeof(cmd), PSTR("AT+CMGD=%d"), i);
+      atEnqueue(cmd, AT_CMGD, 5000);
+      return;
+    }
+    i = idxFirst(simToRead);
+    if (i >= 0) {
+      idxClear(simToRead, i);
+      simReadIdx = i;
+      snprintf_P(cmd, sizeof(cmd), PSTR("AT+CMGR=%d"), i);
+      atEnqueue(cmd, AT_CMGR, 5000);
+      return;
+    }
+    if (simSweepDue || now - simLastSweepMs >= SIM_SWEEP_MS) {
+      simSweepDue = false;
+      simLastSweepMs = now;
+      atEnqueue("AT+CMGL=4", AT_CMGL, SIM_CMGL_MS);
+      return;
+    }
+  }
   if (simClockNeedsSet && ntpEverSynced) {
     // Keep the modem clock right too: it then carries the time over an ESP reboot without WiFi.
     simClockNeedsSet = false;
@@ -2029,6 +2380,7 @@ void simTick() {
       break;
   }
   if (balPending && now - balStartMs > SIM_CUSD_WAIT_MS) balanceFinish(false, "no USSD reply");
+  callTick();
   atService();
 #endif
 }
@@ -2152,7 +2504,8 @@ void smsPartDone(bool ok, const char *err) {
 void smsEngineTick() {
   if (!job.active || job.partQueued) return;
   if (simPhase != SP_READY) { smsJobFinish(false, "SIM not ready"); return; }
-  int len = pdu::buildPart(job.msg.to, job.msg.body, job.plan, job.part, job.cref, pduHex, sizeof(pduHex));
+  int len = pdu::buildPart(job.msg.to, job.msg.body, job.plan, job.part, job.cref, pduHex, sizeof(pduHex),
+                           gwDeliveryReports);
   if (len <= 0) { smsJobFinish(false, "PDU encoding failed"); return; }
   char cmd[20];
   snprintf_P(cmd, sizeof(cmd), PSTR("AT+CMGS=%d"), len);
@@ -2270,6 +2623,24 @@ void devCmdTick() {
           smsStartJob(SO_COMMAND, m);  // may finish at once (stage 2)
         }
         break;
+      case DC_SET_CF:
+      case DC_CLEAR_CF:
+      case DC_CHECK_CF: {
+        if (c.kind == DC_SET_CF && !c.to[0]) { snprintf_P(devCmdResult, sizeof(devCmdResult), PSTR("invalid number")); devCmdStage = 2; break; }
+        if (simPhase != SP_READY || !simRegistered()) {
+          snprintf_P(devCmdResult, sizeof(devCmdResult), PSTR("SIM not ready: %s, SIM %s, %s"), simPhaseName(), simState, simReg);
+          devCmdStage = 2;
+          break;
+        }
+        char cmd[sizeof(AtReq::cmd)];
+        if (c.kind == DC_SET_CF) snprintf_P(cmd, sizeof(cmd), PSTR("AT+CCFC=2,3,\"+%.13s\",145,1,%u"), c.to, (unsigned)c.afterSec);
+        else snprintf_P(cmd, sizeof(cmd), PSTR("AT+CCFC=2,%c"), c.kind == DC_CLEAR_CF ? '4' : '2');
+        ccfcAgg.reset();
+        if (!atEnqueue(cmd, AT_CCFC, (uint16_t)SIM_CCFC_MS)) return;  // AT queue full: next pass
+        devCmdStage = 1;
+        Serial.printf_P(PSTR("[cmd] %s\n"), cmd);
+        break;
+      }
       default:
         snprintf_P(devCmdResult, sizeof(devCmdResult), PSTR("unknown command"));
         devCmdStage = 2;
@@ -2289,6 +2660,28 @@ void devCmdTick() {
       devCmdStage = 2;
     }
   }
+  if (devCmdStage == 1 && (c.kind == DC_SET_CF || c.kind == DC_CLEAR_CF || c.kind == DC_CHECK_CF) &&
+      now - devCmdStartMs > SIM_CCFC_MS + 15000UL) {
+    // the SIM restarted with the command queued: no reply will come
+    devCmdOk = false;
+    snprintf_P(devCmdResult, sizeof(devCmdResult), PSTR("no reply from the modem (%s)"), simPhaseName());
+    devCmdStage = 2;
+  }
+}
+
+// AT+CCFC finished. Result text for the server: "on +9779812345678/15" or "off" when
+// ok, else the modem's error.
+void ccfcDone(bool ok, const char *err) {
+  if (devCmdStage != 1 || devCmdIdx >= devCmdCount) return;
+  const DevCmd &c = devCmds[devCmdIdx];
+  if (c.kind != DC_SET_CF && c.kind != DC_CLEAR_CF && c.kind != DC_CHECK_CF) return;
+  devCmdOk = ok;
+  if (!ok) copyUtf8(devCmdResult, sizeof(devCmdResult), err[0] ? err : "modem error");
+  else if (c.kind == DC_SET_CF) snprintf_P(devCmdResult, sizeof(devCmdResult), PSTR("on +%s/%u"), c.to, (unsigned)c.afterSec);
+  else if (c.kind == DC_CLEAR_CF) snprintf_P(devCmdResult, sizeof(devCmdResult), PSTR("off"));
+  else ccfcAgg.text(devCmdResult, sizeof(devCmdResult));
+  devCmdStage = 2;
+  Serial.printf_P(PSTR("[cmd] %s: %s\n"), ok ? "ok" : "failed", devCmdResult);
 }
 
 // ---------------------------------------------------------------------------
@@ -2347,6 +2740,9 @@ DevCmdKind devCmdKindOf(const char *s) {
   if (strcmp(s, "restart_device") == 0) return DC_RESTART_DEVICE;
   if (strcmp(s, "check_balance") == 0) return DC_CHECK_BALANCE;
   if (strcmp(s, "test_sms") == 0) return DC_TEST_SMS;
+  if (strcmp(s, "set_call_forward") == 0) return DC_SET_CF;
+  if (strcmp(s, "clear_call_forward") == 0) return DC_CLEAR_CF;
+  if (strcmp(s, "check_call_forward") == 0) return DC_CHECK_CF;
   return DC_UNKNOWN;
 }
 
@@ -2395,6 +2791,7 @@ void gwHeartbeat() {
   gwServerEnabled = doc["enabled"] | true;
   gwDailyLimit = doc["daily_limit"] | -1;
   gwSentToday = doc["sent_today"] | -1;
+  gwDeliveryReports = doc["delivery_reports"] | true;
   const char *ussd = doc["balance_ussd"] | "";
   if (validUssd(ussd)) snprintf_P(gwBalanceUssd, sizeof(gwBalanceUssd), PSTR("%s"), ussd);
   else gwBalanceUssd[0] = '\0';
@@ -2421,6 +2818,10 @@ void gwHeartbeat() {
     if (dc.kind == DC_TEST_SMS) {
       if (!normaliseMsisdn(c["args"]["to"] | "", dc.to, sizeof(dc.to))) dc.to[0] = '\0';
       dc.body = dupBody(c["args"]["body"] | "");
+    } else if (dc.kind == DC_SET_CF) {
+      if (!normaliseMsisdn(c["args"]["number"] | "", dc.to, sizeof(dc.to))) dc.to[0] = '\0';
+      int after = c["args"]["after_sec"] | 15;
+      dc.afterSec = (uint8_t)(after < 5 ? 5 : after > 30 ? 30 : after);
     }
     Serial.printf_P(PSTR("[cmd] %s\n"), kind);
     devCmdCount++;
@@ -2497,6 +2898,42 @@ void gwReport() {
   }
 }
 
+// Inbound SMS / delivery reports / calls, oldest first. Removed from /inbox.q only on
+// a 200 (the server dedupes, so a retried batch is harmless).
+void gwInbound() {
+  String body;
+  uint8_t take = 0;
+  bool any = inboxBatch(body, take);
+  if (!any) {
+    body = String();
+    if (take > 0) inboxDropFront(take);  // only bad lines
+    else inboxCount = 0;                // the file is gone or empty
+    return;
+  }
+  String resp;
+  int code = gwPost(body, resp, "inbound");
+  body = String();
+  if (code == 200 && resp.indexOf("\"ok\"") >= 0) {
+    inboxBadStreak = 0;
+    gwRetryAtMs = 0;
+    inboxDropFront(take);
+    Serial.printf_P(PSTR("[inbox] %u item(s) delivered, %u left\n"), (unsigned)take, (unsigned)inboxCount);
+    return;
+  }
+  gwRetryAtMs = millis() + SMS_RETRY_MS;
+  if (code == 400) {
+    // The server refuses the batch as it is: after a few tries the oldest item goes, so
+    // one bad record cannot hold up the rest for ever.
+    if (++inboxBadStreak >= INBOX_BAD_MAX) {
+      inboxBadStreak = 0;
+      inboxDropFront(1);
+      Serial.println(F("[inbox] HTTP 400 three times: the oldest item was dropped"));
+    }
+  } else {
+    inboxBadStreak = 0;
+  }
+}
+
 void gwDone() {
   const DevCmd &c = devCmds[devCmdIdx];
   String body;
@@ -2544,6 +2981,7 @@ bool gatewayStep() {
     return true;
   }
   if (pendingCount > 0 && retryOk) { gwReport(); return true; }
+  if (inboxCount > 0 && retryOk) { gwInbound(); return true; }
   if (devCmdCount == 0 && (gwLastHbMs == 0 || now - gwLastHbMs >= SMS_HEARTBEAT_MS)) {
     gwHeartbeat();
     return true;
@@ -2553,10 +2991,10 @@ bool gatewayStep() {
   return false;
 }
 
-// While an SMS or a USSD reply is in flight, no blocking HTTPS (door sync included):
+// While an SMS, a USSD reply or an SMS read (AT+CMGR / AT+CMGL) is in flight, no blocking HTTPS (door sync included):
 // a few seconds of TLS would overflow the SoftwareSerial buffer.
 bool simBlocksHttps() {
-  return job.active || balPending;
+  return job.active || balPending || (atBusy && (atCur.tag == AT_CMGR || atCur.tag == AT_CMGL));
 }
 
 void simSetup() {
@@ -2589,6 +3027,9 @@ void pduSelfTest() {
   pdu::buildPart("9779812345678", "Hello", h, 0, 0, pduHex, sizeof(pduHex));
   bool pass = strcmp(pduHex, "0001000D91799718325476F8000005C8329BFD06") == 0;
   Serial.printf_P(PSTR("[pdu] GSM-7 \"Hello\" self-check %s\n"), pass ? "PASS" : "FAIL");
+  pdu::buildPart("9779812345678", "Hello", h, 0, 0, pduHex, sizeof(pduHex), true);  // TP-SRR
+  pass = strcmp(pduHex, "0021000D91799718325476F8000005C8329BFD06") == 0;
+  Serial.printf_P(PSTR("[pdu] GSM-7 \"Hello\" + delivery report self-check %s\n"), pass ? "PASS" : "FAIL");
 }
 #endif
 
@@ -2712,7 +3153,12 @@ void htmlSimSection(String &h) {
   h += F("</td></tr><tr><td>Paused</td><td>"); h += settings.smsPaused ? "<span class=warn>yes</span>" : "no";
   h += F("</td></tr><tr><td>Last error</td><td>");
   if (simLastError[0]) { h += F("<span class=warn>"); htmlEsc(h, simLastError); h += F("</span>"); } else h += F("none");
-  h += F("</td></tr><tr><td>Restarts</td><td>"); h += String((unsigned long)simRestarts); h += F("</td></tr></table>");
+  h += F("</td></tr><tr><td>Restarts</td><td>"); h += String((unsigned long)simRestarts);
+  h += F("</td></tr><tr><td>Inbound waiting</td><td>"); h += String((unsigned)inboxCount);
+  if (inboxDropped) { h += F(" <span class=warn>("); h += String((unsigned long)inboxDropped); h += F(" dropped: queue full)</span>"); }
+  if (callActive) h += F(" &middot; <span class=ok>ringing</span>");
+  h += F("</td></tr><tr><td>Delivery reports</td><td>"); h += gwDeliveryReports ? "asked" : "off";
+  h += F("</td></tr></table>");
 
   h += F("<form method=post action=/sim class=btns><input type=hidden name=t value="); h += webToken; h += ">";
   h += F("<button name=restart value=1>Restart SIM</button><button name=balance value=1>Check balance</button>");
@@ -2733,6 +3179,23 @@ void htmlSimSection(String &h) {
     h += F("</td><td>"); h += String((unsigned)l.parts); h += F(" part"); if (l.parts != 1) h += "s";
     if (l.ok) h += F(" &middot; <span class=ok>ok</span>");
     else { h += F(" &middot; <span class=warn>"); htmlEsc(h, l.err); h += F("</span>"); }
+    h += F("</td></tr>");
+  }
+  h += F("</table>");
+
+  h += F("<h2>Recent inbound</h2><table>");
+  if (inLogCount == 0) h += F("<tr><td colspan=2><small>none since boot</small></td></tr>");
+  for (uint8_t i = 0; i < inLogCount; i++) {
+    const InLog &l = inLog[(inLogHead + IN_LOG_N - 1 - i) % IN_LOG_N];
+    h += F("<tr><td>"); h += fmtLocalTime(l.localSecs); h += F(" &middot; "); h += l.who; h += F("</td><td>");
+    if (l.kind == IK_SMS) { h += F("SMS <small>("); h += String((unsigned)l.b); h += F(" chars hex)</small>"); }
+    else if (l.kind == IK_CALL) { h += F("call, "); h += String((unsigned)l.a); h += F(" ring"); if (l.a != 1) h += "s"; }
+    else {
+      h += F("report #"); h += String((unsigned)l.a); h += F(" ");
+      if (l.b == 0) h += F("<span class=ok>delivered</span>");
+      else if (l.b < 0x40) h += F("pending");
+      else { h += F("<span class=warn>failed</span>"); }
+    }
     h += F("</td></tr>");
   }
   h += F("</table>");
@@ -2792,7 +3255,7 @@ void webSim() {
 }
 
 void simStatusJson(String &j) {
-  DynamicJsonDocument d(2560);
+  DynamicJsonDocument d(3584);
   d["enabled"] = SIM_ENABLED != 0;
   d["modem"] = simPhaseName();
   d["sim_state"] = (const char *)simState;
@@ -2822,6 +3285,21 @@ void simStatusJson(String &j) {
     o["test"] = l.origin != SO_SERVER;
     if (!l.ok) o["error"] = (const char *)l.err;
   }
+  d["inbox_queued"] = inboxCount;
+  d["inbox_dropped"] = inboxDropped;
+  d["call_active"] = callActive;
+  d["delivery_reports"] = gwDeliveryReports;
+  JsonArray in = d.createNestedArray("inbound");
+  for (uint8_t i = 0; i < inLogCount; i++) {
+    const InLog &l = inLog[(inLogHead + IN_LOG_N - 1 - i) % IN_LOG_N];
+    JsonObject o = in.createNestedObject();
+    o["time"] = fmtLocalTime(l.localSecs);
+    o["from"] = (const char *)l.who;
+    o["kind"] = l.kind == IK_SMS ? "sms" : l.kind == IK_CALL ? "call" : "dlr";
+    if (l.kind == IK_SMS) o["pdu_chars"] = l.b;
+    else if (l.kind == IK_CALL) o["rings"] = l.a;
+    else { o["ref"] = l.a; o["st"] = l.b; }
+  }
   serializeJson(d, j);
 }
 
@@ -2831,7 +3309,7 @@ void webRoot() {
   char clock[32];
   formatClock(clock, sizeof(clock));
   String h;
-  h.reserve(SIM_ENABLED ? 9000 : 4400);
+  h.reserve(SIM_ENABLED ? 10500 : 4400);
   h += F("<!doctype html><html><head><meta charset=utf-8>"
          "<meta name=viewport content='width=device-width,initial-scale=1'><title>Door lock</title><style>"
          "body{font:15px system-ui,sans-serif;margin:0 auto;padding:16px;max-width:560px;background:#111;color:#eee}"
@@ -3056,10 +3534,10 @@ void logStatus() {
   lastMs = millis();
   char clock[40];
   formatClock(clock, sizeof(clock));
-  Serial.printf_P(PSTR("[status] %s wifi=%d cards=%lu fast=%d queue=%lu sim=%s/%s/%s csq=%d paused=%d heap=%lu\n"),
+  Serial.printf_P(PSTR("[status] %s wifi=%d cards=%lu fast=%d queue=%lu sim=%s/%s/%s csq=%d paused=%d inbox=%u heap=%lu\n"),
                 clock, WiFi.status() == WL_CONNECTED, (unsigned long)cardsCached,
                 cacheTrustedForFastPath(todayYmd()) && clockValid(), (unsigned long)eventsQueued,
-                simPhaseName(), simState, simReg, simCsq, settings.smsPaused,
+                simPhaseName(), simState, simReg, simCsq, settings.smsPaused, (unsigned)inboxCount,
                 (unsigned long)ESP.getFreeHeap());
 }
 
@@ -3102,6 +3580,7 @@ void setup() {
   loadMeta();
   loadSettings();
   eventsQueued = countEvents();
+  inboxInit();
   Serial.printf_P(PSTR("[fs] %s, %lu cached card(s) from %lu, %lu tap(s) queued\n"), fsOk ? "ok" : "FAILED",
                 (unsigned long)cardsCached, (unsigned long)cacheSyncDay, (unsigned long)eventsQueued);
   Serial.printf_P(PSTR("[cfg] relay %s, open %u ms, exit %u ms (pin %d), buzzer pin %d, SMS %s\n"),

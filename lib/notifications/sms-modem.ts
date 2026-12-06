@@ -25,9 +25,24 @@ export type SmsModemStatus = {
   sent_day: string | null
   last_error: string | null
   updated_at: string
+  /** Call forwarding (Phone page): 98XXXXXXXX or null when off. */
+  forward_number: string | null
+  forward_after_sec: number
+  forward_state: CallForwardState
+  forward_checked_at: string | null
+  delivery_reports: boolean
 }
 
-export type DeviceCommandKind = 'restart_sim' | 'restart_device' | 'check_balance' | 'test_sms'
+export type CallForwardState = 'off' | 'pending' | 'on' | 'failed'
+
+export type DeviceCommandKind =
+  | 'restart_sim'
+  | 'restart_device'
+  | 'check_balance'
+  | 'test_sms'
+  | 'set_call_forward'
+  | 'clear_call_forward'
+  | 'check_call_forward'
 export type DeviceCommandStatus = 'queued' | 'picked' | 'done' | 'failed' | 'expired'
 
 export type DeviceCommandView = {
@@ -106,6 +121,9 @@ export const DEVICE_COMMAND_LABELS: Record<DeviceCommandKind, string> = {
   restart_device: 'Restart device',
   check_balance: 'Check balance',
   test_sms: 'Test SMS',
+  set_call_forward: 'Turn on call forwarding',
+  clear_call_forward: 'Turn off call forwarding',
+  check_call_forward: 'Check forwarding with the operator',
 }
 
 export const DEVICE_COMMAND_STATUS_LABELS: Record<DeviceCommandStatus, string> = {

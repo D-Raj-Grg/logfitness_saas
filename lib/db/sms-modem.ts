@@ -26,7 +26,8 @@ export type SmsModemDevice = {
 const MODEM_COLUMNS =
   'device_id, enabled, paused, daily_limit, fallback_after_min, max_sim_attempts, balance_ussd, ' +
   'last_seen_at, fw, csq, operator, sim_state, reg_state, balance_text, balance_at, sent_today, ' +
-  'sent_day, last_error, updated_at'
+  'sent_day, last_error, updated_at, forward_number, forward_after_sec, forward_state, ' +
+  'forward_checked_at, delivery_reports'
 
 /**
  * Every device with `sms_modem` on, and its live status. RLS shows staff their

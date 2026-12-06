@@ -2,6 +2,7 @@
 
 import { useState, useTransition } from 'react'
 
+import Link from 'next/link'
 import { toast } from 'sonner'
 
 import {
@@ -364,6 +365,11 @@ export function DevicesTable({
               </TableCell>
               <TableCell className="text-right">
                 <div className="flex justify-end gap-2">
+                  {row.sms_modem ? (
+                    <Button variant="ghost" size="sm" render={<Link href="/phone" />}>
+                      Open phone
+                    </Button>
+                  ) : null}
                   <RenameDeviceDialog device={row} />
                   <RotateKeyDialog device={row} />
                   <StatusToggle device={row} />

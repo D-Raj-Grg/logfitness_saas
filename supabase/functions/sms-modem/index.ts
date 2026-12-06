@@ -9,11 +9,13 @@
 //          -> sms_modem_report: { decision, updated }
 //   POST { op: 'done', id, ok, result? }
 //          -> sms_modem_command_done: { decision, updated }
+//   POST { op: 'inbound', items: [{k:'sms'|'dlr', at, pdu} | {k:'call', at, end, from, rings}] } (max 10)
+//          -> PDUs decoded here (node-pdu) -> sms_modem_inbound: { decision, accepted }
 //
 // Same auth model as rfid-sync: `verify_jwt: false` on purpose, the board's
 // only credential is the `x-device-key` header; the key is hashed here and only
 // the hash reaches Postgres. The service-role key is used solely to call the
-// four sms_modem_* RPCs, all executable by service_role only. The key is never
+// five sms_modem_* RPCs, all executable by service_role only. The key is never
 // logged.
 //
 // Status codes: 401 missing/unknown key, 403 disabled device or not a SIM
@@ -22,6 +24,8 @@
 
 import 'jsr:@supabase/functions-js/edge-runtime.d.ts'
 import { createClient } from 'jsr:@supabase/supabase-js@2'
+import * as Pdu from 'npm:node-pdu@2.1.2'
+import { decodeItem, itemKey, validateInbound } from './inbound.ts'
 
 function jsonResponse(body: unknown, status = 200) {
   return new Response(JSON.stringify(body), {
@@ -96,7 +100,7 @@ function route(body: Record<string, unknown>, keyHash: string): Call | string {
       }
     }
     default:
-      return 'op must be heartbeat, claim, report or done'
+      return 'op must be heartbeat, claim, report, done or inbound'
   }
 }
 
@@ -121,7 +125,18 @@ Deno.serve(async (req: Request) => {
   }
 
   const keyHash = await sha256Hex(deviceKey)
-  const call = route(body, keyHash)
+  let call: Call | string
+  if (body.op === 'inbound') {
+    const bad = validateInbound(body.items)
+    if (bad) return jsonResponse({ error: bad }, 400)
+    const items = []
+    for (const it of body.items as Record<string, unknown>[]) {
+      items.push(decodeItem(Pdu, it, await sha256Hex(itemKey(it))))
+    }
+    call = { fn: 'sms_modem_inbound', args: { p_key_hash: keyHash, p_items: items } }
+  } else {
+    call = route(body, keyHash)
+  }
   if (typeof call === 'string') {
     return jsonResponse({ error: call }, 400)
   }

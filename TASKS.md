@@ -304,7 +304,10 @@ Wiring: `firmware/door-lock-8266/wiring.pdf`.
 - [ ] Hardware: buck set to 4.0 V, wire per `wiring.pdf`, SIM PIN lock off, NET LED blinks every 3 s (2G registered)
 - [ ] Owner registers "Women Gate", turns SIM modem on, flashes the new key
 - [ ] First real SMS: local Test SMS, console "Send test SMS via SIM", a reminder shows "Via SIM"; unplug SIM -> falls back to the paid gateway after 10 min
-- [ ] Later: delivery reports, inbound STOP handling over the SIM
+- [x] Phone (2026-12-06): inbound SMS, call log, call forwarding, delivery reports, STOP/START opt-out. Migrations `20261206130000`..`130300`, Edge Function `inbound` op (node-pdu), gate `sms_phone.sql`, console `/phone` (Messages / Calls / Settings), fw 8266-1.2.0
+- [ ] Flash fw 8266-1.2.0 (board does not boot: D4 held LOW at power-on -- check SIM TXD/RXD wires are not swapped, divider belongs on D2; add 10 kΩ D4 -> 3V3)
+- [ ] Real SIM: text the SIM -> shows on Phone; call the SIM -> logged + forwarded after N s; SMS to own phone -> Delivered ✓✓; STOP -> opted out + confirmation
+- [ ] Check +CDS / +CMGR PDUs from NTC/Ncell include the SMSC prefix as node-pdu expects
 
 ### RFID reader fw 1.4.1: read reliability, auto reboot, OTA (2026-11-27)
 
