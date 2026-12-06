@@ -18,6 +18,7 @@ declare
   br_a1 uuid := 'd5b00000-0000-0000-0000-000000000001';
   br_b1 uuid := 'd6b00000-0000-0000-0000-000000000001';
   st_owner uuid := 'd5000000-0000-0000-0000-00000000000f';
+  st_mgr uuid := 'd5000000-0000-0000-0000-00000000000e';
   st_desk  uuid := 'd5000000-0000-0000-0000-00000000000d';
   st_b_owner uuid := 'd6000000-0000-0000-0000-00000000000f';
 
@@ -41,6 +42,7 @@ begin
   insert into public.staff (id, org_id, full_name, email, role, branch_ids, status) values
     (st_owner, org_a, 'Sim Owner', 'owner@sim.test', 'owner', '{}', 'active'),
     (st_desk,  org_a, 'Sim Desk',  'desk@sim.test',  'front_desk', array[br_a1], 'active'),
+    (st_mgr,   org_a, 'Sim Manager', 'mgr@sim.test', 'manager', array[br_a1], 'active'),
     (st_b_owner, org_b, 'Other Owner', 'owner@other.test', 'owner', '{}', 'active');
 
   -- org A's paid gateway is log_only, so the fallback path completes offline
@@ -155,6 +157,43 @@ begin
   exception when insufficient_privilege then failed := true;
   end;
   assert failed, 'front desk queued a device command';
+  execute 'reset role';
+
+  -- manager: SMS routing is owner-only (a modem reads every SMS of the org)
+  perform set_config('request.jwt.claims', json_build_object(
+    'sub', gen_random_uuid()::text, 'role', 'authenticated',
+    'org_id', org_a::text, 'staff_id', st_mgr::text,
+    'staff_role', 'manager', 'branch_ids', json_build_array(br_a1)
+  )::text, true);
+  execute 'set local role authenticated';
+  failed := false;
+  begin
+    perform public.set_device_sms_modem(dev_plain, true);
+  exception when insufficient_privilege then failed := true;
+  end;
+  assert failed, 'a manager flagged a device as a modem';
+  failed := false;
+  begin
+    perform public.update_sms_modem_settings(dev_a, true, 50, null, null, null);
+  exception when insufficient_privilege then failed := true;
+  end;
+  assert failed, 'a manager changed modem settings';
+  failed := false;
+  begin
+    perform public.queue_device_command(dev_a, 'test_sms', '{"to":"9841000001"}');
+  exception when insufficient_privilege then failed := true;
+  end;
+  assert failed, 'a manager queued a modem command';
+  failed := false;
+  begin
+    perform public.rotate_device_key(dev_a);
+  exception when insufficient_privilege then failed := true;
+  end;
+  assert failed, 'a manager rotated the key of an SMS modem';
+  -- a plain door reader's key is still the manager's to rotate
+  result := public.rotate_device_key(dev_plain);
+  assert result ? 'key', 'a manager could not rotate a door reader key';
+  hash_plain := encode(extensions.digest(result ->> 'key', 'sha256'), 'hex');
   execute 'reset role';
 
   -- org B: registers its own modem; cannot see or touch org A's

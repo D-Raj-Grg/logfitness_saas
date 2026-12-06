@@ -406,11 +406,11 @@ export async function pollGatewayBalance(
 }
 
 // --------------------------------------------------------------------------
-// SIM modem (docs/sms-modem.md). Owners and managers, the same pair the
-// queue_device_command and update_sms_modem_settings RPCs allow.
+// SIM modem (docs/sms-modem.md). Owner only, like the RPCs: a modem reads
+// every SMS of the org, so routing is the owner's call (migration 20261206120500).
 // --------------------------------------------------------------------------
 
-const MODEM_ROLES = ['owner', 'manager'] as const
+const MODEM_ROLES = ['owner'] as const
 
 const MODEM_FIELD_LABELS: Record<string, string> = {
   dailyLimit: 'Daily limit',

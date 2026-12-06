@@ -143,7 +143,8 @@ export async function setDeviceSmsModem(
   deviceId: string,
   on: boolean
 ): Promise<DeviceFormState> {
-  await requireRole(...DEVICE_ROLES)
+  // Owner only: a modem reads every SMS of the org (migration 20261206120500).
+  await requireRole('owner')
 
   const parsed = setDeviceSmsModemSchema.safeParse({ deviceId, on })
   if (!parsed.success) return { error: 'That reader does not exist.' }

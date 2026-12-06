@@ -163,3 +163,18 @@ Built 2026-12-06 in migrations `20261206120000`–`20261206120400`, the Edge Fun
 - **Several modems in one org.** `sms_modem_online` prefers a modem with room under its daily limit, then the most recently seen one. Claim checks only the calling modem's own limits.
 - **Console RPCs.** `update_sms_modem_settings` treats a null argument as "leave as is" and `p_balance_ussd = ''` as clear. It needs `sms_modem = true`. Turning `set_device_sms_modem` off keeps the `sms_modems` row, so the settings survive. Every console RPC returns jsonb: `set_device_sms_modem` returns the device row minus `key_hash`, `update_sms_modem_settings` returns the `sms_modems` row, and `queue_device_command` returns the `device_commands` row. Audit rows go to `audit_log` with entity `devices` (`{sms_modem}` before/after), `sms_modems` (settings before/after) and `device_commands` (INSERT).
 - **Enqueue still needs a paid gateway.** The enqueue sweeps only queue SMS for an org with an active `notification_providers` row. An org with a SIM and no paid gateway queues nothing. This is unchanged and noted for later.
+
+## Security: owner-only routing (2026-12-06, migration 20261206120500)
+
+A modem claims SMS for the **whole org**, so whoever holds a modem device's key reads every
+member SMS. Managers can register door readers and rotate their keys, so before this fix a
+manager could flag a device they hold as a modem (or rotate an existing modem's key) and
+receive every SMS body. Now:
+
+- `set_device_sms_modem`, `update_sms_modem_settings` and `queue_device_command` are **owner only**.
+  All three go through `sms_modem_manager_device`.
+- `rotate_device_key` refuses a non-owner on a device with `sms_modem = true`.
+- The console matches: the modem actions require the owner, and Settings → Devices shows the
+  SIM toggle read-only to managers.
+
+Managers keep every other door-reader action.

@@ -268,9 +268,12 @@ function SmsModemToggle({ device }: { device: DeviceListRow }) {
 export function DevicesTable({
   rows,
   branchNames,
+  isOwner,
 }: {
   rows: DeviceListRow[]
   branchNames: Record<string, string>
+  /** Only the owner may turn a reader into a SIM modem. */
+  isOwner: boolean
 }) {
   if (rows.length === 0) {
     return (
@@ -325,7 +328,13 @@ export function DevicesTable({
                 </Badge>
               </TableCell>
               <TableCell>
-                <SmsModemToggle device={row} />
+                {isOwner ? (
+                  <SmsModemToggle device={row} />
+                ) : (
+                  <span className="text-sm text-muted-foreground">
+                    {row.sms_modem ? 'On' : 'Off'}
+                  </span>
+                )}
               </TableCell>
               <TableCell className="text-right">
                 <div className="flex justify-end gap-2">

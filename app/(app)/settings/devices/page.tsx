@@ -41,7 +41,7 @@ export default async function DeviceSettingsPage() {
 
       <RegisterDeviceForm branches={registrable} />
 
-      <DevicesTable rows={devices} branchNames={branchNames} />
+      <DevicesTable rows={devices} branchNames={branchNames} isOwner={staff.role === 'owner'} />
     </div>
   )
 }
