@@ -20,6 +20,13 @@
 // clock; both are cached in flash, so the code keeps rotating through a WiFi
 // outage (but the door can only open on a scan while the reader is online).
 //
+// Read reliability (fw 1.4.1): the RC522 can drift into a state where it still
+// answers register reads but no longer sees cards (antenna off or gain reset
+// after a supply dip). The health check now looks at the antenna and gain every
+// 10 s, the chip is re-initialised every 5 min while idle, cards are read during
+// the result screen, and the reader can reboot itself on a schedule or from the
+// web page. Firmware can be updated over WiFi (ArduinoOTA).
+//
 // Settings live in config.h (copy config.h.example -> config.h). See README.md.
 //
 // Board: "ESP32 Dev Module", ESP32 Arduino core 2.x, Arduino IDE 1.8.19.
@@ -31,6 +38,7 @@
 #include <LittleFS.h>
 #include <WebServer.h>
 #include <ESPmDNS.h>
+#include <ArduinoOTA.h>
 #include <WiFiClientSecure.h>
 #include <HTTPClient.h>
 #include <ArduinoJson.h>
@@ -136,7 +144,7 @@
 // ---------------------------------------------------------------------------
 // Behaviour
 // ---------------------------------------------------------------------------
-#define FW_VERSION            "1.4.0"
+#define FW_VERSION            "1.4.2"
 #define TZ_OFFSET_SEC         (5 * 3600 + 45 * 60)  // Nepal, UTC+5:45, no DST
 #define HTTP_TIMEOUT_MS       8000
 #define HTTP_TIMEOUT_DOWN_MS  5000UL   // after a failure, fail faster (TLS alone can take 2-3 s)
@@ -163,13 +171,25 @@
 // Cache-first taps (fw 1.2.1): a card the cached list says is allowed opens the
 // door at once, with no HTTPS round trip (which cost 3-5 s). Anything else
 // (unknown card, expired, dues, staff, no/stale cache, no clock) still asks the
-// server. The cache is trusted only while the last good sync is this fresh.
-#define SYNC_RETRY_MS         (60UL * 1000UL)
+// server. fw 1.4.2: the cache no longer has to be minutes fresh. A clean allow
+// is decided locally whenever the reader holds a list synced within
+// CACHE_TRUST_DAYS org days, so bad WiFi never slows a member tap down. End
+// dates are still checked against the reader's clock; what can lag is a status
+// change (frozen, dues, card removed) until the next good sync.
+#define CACHE_TRUST_DAYS      3
+#define SYNC_RETRY_MS         (60UL * 1000UL)   // first retry after a failed sync...
+#define SYNC_RETRY_MAX_MS     (10UL * 60UL * 1000UL)  // ...doubling up to this
+#define BG_QUIET_AFTER_TAP_MS 15000UL  // no background network work this soon after a tap
 #define UPLOAD_RETRY_MS       (30UL * 1000UL)
 #define UPLOAD_RETRY_BADKEY_MS (5UL * 60UL * 1000UL)  // 401/403: the key will not fix itself
 #define SYNC_RETRY_BADKEY_MS  (5UL * 60UL * 1000UL)
-#define BG_TIMEOUT_MS         4000UL   // background sync/upload: never hold the door long
-// How long the result screen stays up (nothing is read meanwhile) and how long a
+#define BG_TIMEOUT_MS         4000UL   // background upload: never hold the door long
+// The list sync gets longer (fw 1.4.2): on weak WiFi (-85 dBm) the TLS handshake
+// plus the edge function (0.7-2.3 s) regularly passed 4 s, the reader dropped a
+// good reply and retried forever. Taps no longer depend on the sync, and it never
+// starts within BG_QUIET_AFTER_TAP_MS of a tap.
+#define SYNC_TIMEOUT_MS       10000UL
+// How long the result screen stays up (a different card cuts it short) and how long a
 // card just read is ignored if it is presented again. Both are settings now
 // (web page and menu); these are the defaults.
 #define RESULT_HOLD_DEFAULT_MS   500
@@ -180,7 +200,18 @@
 #define NTP_WAIT_MS           15000UL
 #define NTP_RETRY_MS          (10UL * 60UL * 1000UL)
 #define NTP_RESYNC_MS         (24UL * 60UL * 60UL * 1000UL)
-#define RC522_CHECK_MS        60000UL
+#define RC522_CHECK_MS        10000UL   // health check: version, antenna on, gain
+#define RC522_REFRESH_MS      (5UL * 60UL * 1000UL)  // preventive re-init while idle
+#define RC522_QUIET_MS        3000UL    // ...only when no card was read this recently
+
+// Scheduled reboot (fw 1.4.1), kept in /reboot.bin
+#define REBOOT_FILE           "/reboot.bin"
+#define REBOOT_MAGIC          0x4C475242UL  // "LGRB"
+#define REBOOT_MIN_UPTIME_MS  (30UL * 60UL * 1000UL)  // never reboot again soon after boot
+#define REBOOT_QUIET_MS       15000UL   // ...or within this of a card tap
+#define REBOOT_DEFAULT_MODE   1         // 0 off, 1 daily, 2 weekly
+#define REBOOT_DEFAULT_HOUR   4         // 04:00 local
+#define OTA_PORT              3232
 #define IDLE_REDRAW_MS        1000UL
 #define MIN_VALID_YEAR        2024
 #define BTN_DEBOUNCE_MS       40UL
@@ -189,7 +220,7 @@
 #define PIN_IDLE_TIMEOUT_MS   15000UL
 #define SETTINGS_FILE         "/settings.bin"
 #define SETTINGS_MAGIC        0x4C4F5335UL  // "LOS5" (v1.4.0 added qrOn)
-#define SETTINGS_MAGIC_V4     0x4C4F5334UL  // "LOS4": v1.3.0 file, still accepted (QR defaults to ON)
+#define SETTINGS_MAGIC_V4     0x4C4F5334UL  // "LOS4": v1.3.0 file, still accepted (QR defaults to OFF)
 #define EXIT_LOCKOUT_MS       1000UL   // ignore further exit presses this long after one
 #define WEB_MAX_FAILS         5
 #define WEB_LOCKOUT_MS        60000UL
@@ -276,7 +307,7 @@ struct Settings {
   uint8_t soundOn;
   uint16_t openMs;
   uint16_t exitMs;      // how long the exit switch releases the door
-  uint16_t resultMs;    // how long the result screen stays (cards are not read meanwhile)
+  uint16_t resultMs;    // how long the result screen stays (a new card cuts it short)
   uint16_t repeatMs;    // the same card presented again within this is ignored
   uint8_t qrOn;         // 1 = show the rotating door QR on the idle screen and poll for scans
 };
@@ -359,13 +390,31 @@ uint32_t lastNtpSyncMs = 0;
 uint32_t lastNtpAttemptMs = 0;
 
 uint32_t lastRc522CheckMs = 0;
+uint32_t lastRc522InitMs = 0;
+uint8_t rc522Version = 0;
+uint32_t rc522Repairs = 0;        // re-inits because something was wrong
+uint32_t rc522Refreshes = 0;      // preventive re-inits
+char rc522LastRepair[48] = "none since boot";
+
+// Scheduled reboot: mode 0 off, 1 daily, 2 weekly (on wday, 0 = Sunday) at hour:00.
+struct RebootPlan {
+  uint32_t magic;
+  uint8_t mode;
+  uint8_t hour;
+  uint8_t wday;
+  uint8_t pad;
+  uint32_t lastYmd;   // the local day a scheduled reboot last ran (stops a reboot loop)
+};
+RebootPlan rebootPlan = { REBOOT_MAGIC, REBOOT_DEFAULT_MODE, REBOOT_DEFAULT_HOUR, 0, 0, 0 };
+uint32_t rebootAtMs = 0;          // != 0: a web-requested reboot is pending
+bool otaStarted = false;
 
 char lastUid[21] = "";
 uint32_t lastUidMs = 0;
 
 // Settings, relay, keypad, menu
 Settings settings = { SETTINGS_MAGIC, 1, 1, (uint16_t)RELAY_OPEN_MS, (uint16_t)EXIT_OPEN_MS,
-                      (uint16_t)RESULT_HOLD_DEFAULT_MS, (uint16_t)SAME_UID_DEFAULT_MS, 1 };
+                      (uint16_t)RESULT_HOLD_DEFAULT_MS, (uint16_t)SAME_UID_DEFAULT_MS, 0 };  // Door QR off until the member app ships
 bool testOffline = false;         // menu "Offline test": skip the server, decide from the cache
 bool relayActive = false;
 uint32_t relayUntilMs = 0;
@@ -406,7 +455,8 @@ bool syncActive = false;          // a multi-page sync is in progress
 bool syncEverDone = false;
 bool syncDue = true;              // sync as soon as WiFi is up, then every syncIntervalMs()
 bool syncBackoffOn = false;       // a failed sync waits until syncBackoffUntilMs
-uint32_t syncBackoffUntilMs = 0;  // (a flag, not "0 = none": signed millis() compares flip at ~25 days)
+uint32_t syncBackoffUntilMs = 0;
+uint8_t syncFailStreak = 0;       // failed syncs in a row (backoff, web page)  // (a flag, not "0 = none": signed millis() compares flip at ~25 days)
 uint32_t uploadRetryMs = UPLOAD_RETRY_MS;
 uint32_t lastSyncOkMs = 0;
 char syncAfter[UID_HEX_MAX + 1] = "";  // keyset cursor for the next page
@@ -1561,10 +1611,13 @@ uint32_t syncIntervalMs() {
   return SYNC_INTERVAL_LARGE_MS;
 }
 
-// The cache is trusted for a cache-first tap only while the last good sync is
-// this fresh (two intervals and a minute of slack for one failed attempt).
-uint32_t fastPathMaxAgeMs() {
-  return 2UL * syncIntervalMs() + 60000UL;
+// Cache-first taps trust a list synced on one of the last CACHE_TRUST_DAYS org
+// days. Measured by the synced org day (kept in flash), not millis(), so a
+// reboot with no WiFi still opens the door from the cache.
+bool cacheTrustedForFastPath(uint32_t today) {
+  if (cacheSyncDay == 0 || today == 0) return false;
+  long age = ymdToDays(today) - ymdToDays(cacheSyncDay);
+  return age >= 0 && age <= (long)CACHE_TRUST_DAYS;
 }
 
 void loadMeta() {
@@ -1839,8 +1892,14 @@ void abortSyncFor(const char *why, uint32_t retryMs) {
   syncDue = true;
 }
 
+// A failed sync retries after 1, 2, 4, 8, then every 10 minutes: on weak WiFi a
+// sync attempt can hold the loop for several seconds, and taps no longer need it.
 void abortSync(const char *why) {
-  abortSyncFor(why, SYNC_RETRY_MS);
+  if (syncFailStreak < 255) syncFailStreak++;
+  uint32_t wait = SYNC_RETRY_MS;
+  for (uint8_t i = 1; i < syncFailStreak && wait < SYNC_RETRY_MAX_MS; i++) wait *= 2;
+  if (wait > SYNC_RETRY_MAX_MS) wait = SYNC_RETRY_MAX_MS;
+  abortSyncFor(why, wait);
 }
 
 // Fetch ONE page of the allow-list per call, so a tap never waits behind more
@@ -1876,10 +1935,10 @@ bool syncStep() {
 
   WiFiClientSecure client;
   client.setInsecure();  // see README "Security"
-  client.setHandshakeTimeout(BG_TIMEOUT_MS / 1000);
+  client.setHandshakeTimeout(SYNC_TIMEOUT_MS / 1000);
   HTTPClient http;
-  http.setConnectTimeout(BG_TIMEOUT_MS);
-  http.setTimeout(BG_TIMEOUT_MS);
+  http.setConnectTimeout(SYNC_TIMEOUT_MS);
+  http.setTimeout(SYNC_TIMEOUT_MS);
   if (!http.begin(client, url)) { abortSync("begin() failed"); return true; }
   http.addHeader("x-device-key", DEVICE_KEY);  // never logged
 
@@ -2000,6 +2059,7 @@ bool syncStep() {
   syncActive = false;
   syncEverDone = true;
   syncDue = false;
+  syncFailStreak = 0;
   lastSyncOkMs = millis();
   Serial.printf("[sync] done: %lu cards in %lu page(s), org day %lu\n",
                 (unsigned long)syncCount, (unsigned long)(syncPages + 1),
@@ -2147,9 +2207,9 @@ void beepForResult(const CheckResult &r) {
 // the server records it backdated and idempotently. Everything else returns
 // false so the caller asks the server, which knows names, dues and staff.
 bool tryFastAllow(const char *uid, CheckResult &r) {
-  if (!fsOk || !syncEverDone || lastSyncOkMs == 0) return false;
-  if (millis() - lastSyncOkMs > fastPathMaxAgeMs()) return false;
+  if (!fsOk) return false;
   if (!(rtcOk && rtcTimeValid)) return false;  // the queued tap needs a real timestamp
+  if (!cacheTrustedForFastPath(todayYmd())) return false;
   uint32_t until = 0;
   long days = 0;
   char name[NAME_MAX_CHARS + 1];
@@ -2197,6 +2257,13 @@ void handleCard() {
   rfid.PCD_StopCrypto1();
 
   uint32_t now = millis();
+  // A re-init of the RC522 wakes a card that was left lying on the reader; the
+  // same card seen right after one is that card, not a new tap.
+  if (strcmp(uid, lastUid) == 0 && now - lastRc522InitMs < 1500UL &&
+      (int32_t)(lastRc522InitMs - lastUidMs) > 0) {
+    lastUidMs = now;
+    return;
+  }
   if (strcmp(uid, lastUid) == 0 && now - lastUidMs < settings.repeatMs) {
     lastUidMs = now;  // still on the reader: keep suppressing
     return;
@@ -2268,8 +2335,9 @@ void loadSettings() {
       (t.magic == SETTINGS_MAGIC || t.magic == SETTINGS_MAGIC_V4) &&
       t.openMs >= 200 && t.openMs <= 30000 && t.exitMs >= 200 && t.exitMs <= 30000 &&
       t.resultMs >= 200 && t.resultMs <= 30000 && t.repeatMs >= 200 && t.repeatMs <= 30000) {
-    // A 1.3.0 file has no qrOn (that byte was struct padding): QR defaults to ON.
-    if (t.magic == SETTINGS_MAGIC_V4 || t.qrOn > 1) t.qrOn = 1;
+    // A 1.3.0 file has no qrOn (that byte was struct padding): QR defaults to OFF
+    // (fw 1.4.1; the member app that scans it is not out yet).
+    if (t.magic == SETTINGS_MAGIC_V4 || t.qrOn > 1) t.qrOn = 0;
     t.magic = SETTINGS_MAGIC;
     settings = t;
   }
@@ -2700,7 +2768,7 @@ void webRoot() {
          "td:last-child{text-align:right}.row{display:flex;gap:10px;align-items:center;justify-content:space-between;"
          "padding:9px 0;border-bottom:1px solid #333}form{margin:0;white-space:nowrap}"
          "button{font:inherit;padding:8px 12px;border-radius:8px;border:1px solid #567;background:#234;color:#eee}"
-         "button.on{background:#2a6;border-color:#2a6}small{color:#9ab}.warn{color:#fb4}"
+         "button.on{background:#2a6;border-color:#2a6}select{font:inherit;padding:7px;border-radius:8px;background:#222;color:#eee;border:1px solid #567}small{color:#9ab}.warn{color:#fb4}"
          "</style></head><body>");
   h += "<h1>";
   h += DEVICE_LABEL;
@@ -2715,7 +2783,25 @@ void webRoot() {
   h += "<tr><td>Uptime</td><td>"; h += fmtUptime(); h += "</td></tr>";
   h += "<tr><td>Cards cached</td><td>"; h += String((unsigned long)cardsCached); h += "</td></tr>";
   h += "<tr><td>Last sync (org day)</td><td>"; h += fmtYmd(cacheSyncDay); h += "</td></tr>";
+  h += "<tr><td>Last good sync</td><td>";
+  if (lastSyncOkMs == 0) h += "not since boot";
+  else { h += String((unsigned long)((millis() - lastSyncOkMs) / 60000UL)); h += " min ago"; }
+  if (syncFailStreak > 0) { h += " <span class=warn>("; h += String((unsigned)syncFailStreak); h += " failed in a row)</span>"; }
+  h += "</td></tr>";
+  h += "<tr><td>Cache-first taps</td><td>";
+  h += cacheTrustedForFastPath(todayYmd()) ? "ON (no server wait)" : "<span class=warn>OFF: list too old or clock not set</span>";
+  h += "</td></tr>";
   h += "<tr><td>Taps waiting to upload</td><td>"; h += String((unsigned long)eventsQueued); h += "</td></tr>";
+  h += "</table>";
+
+  h += "<h2>Card reader (RC522)</h2><table>";
+  h += "<tr><td>Chip</td><td>";
+  h += (rc522Version == 0x00 || rc522Version == 0xFF) ? "<span class=warn>NOT ANSWERING</span>" : "ok";
+  h += " &middot; ver 0x"; h += String(rc522Version, HEX); h += "</td></tr>";
+  h += "<tr><td>Repairs since boot<br><small>re-initialised because it had stopped reading</small></td><td>";
+  h += String((unsigned long)rc522Repairs); h += "</td></tr>";
+  h += "<tr><td>Last repair</td><td>"; h += rc522LastRepair; h += "</td></tr>";
+  h += "<tr><td>Routine refreshes</td><td>"; h += String((unsigned long)rc522Refreshes); h += " <small>(every 5 min when idle)</small></td></tr>";
   h += "</table>";
 
   h += "<h2>Settings</h2>";
@@ -2759,7 +2845,7 @@ void webRoot() {
   h += "</form></div>";
   struct TimingRow { const char *title; const char *note; const char *arg; uint16_t cur; };
   const TimingRow timingRows[2] = {
-    { "Result screen", "how long the result stays; cards are not read meanwhile", "result_ms", settings.resultMs },
+    { "Result screen", "how long the result stays; a different card tapped meanwhile is still read", "result_ms", settings.resultMs },
     { "Same card again", "a card just read is ignored if tapped again within this", "repeat_ms", settings.repeatMs },
   };
   for (uint8_t r = 0; r < 2; r++) {
@@ -2784,6 +2870,41 @@ void webRoot() {
        "<form method=post action=/set><input type=hidden name=t value=";
   h += webToken;
   h += "><button name=sync value=1>Sync now</button></form></div>";
+
+  // Reboot schedule + reboot now
+  static const char *WDAYS[7] = { "Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday" };
+  h += "<h2>Reboot</h2>";
+  h += "<div class=row><div>Auto reboot <b>";
+  if (rebootPlan.mode == 0) h += "OFF";
+  else {
+    char hh[8];
+    snprintf(hh, sizeof(hh), "%02u:00", (unsigned)rebootPlan.hour);
+    h += rebootPlan.mode == 1 ? "daily " : String("weekly, ") + WDAYS[rebootPlan.wday] + " ";
+    h += hh;
+  }
+  h += "</b><br><small>only when idle (no tap for 15 s, door shut); needs the clock set</small></div></div>";
+  h += "<form method=post action=/set class=row style='flex-wrap:wrap'><input type=hidden name=t value=";
+  h += webToken;
+  h += "><input type=hidden name=rb_save value=1><select name=rb_mode>";
+  static const char *MODES[3] = { "Off", "Daily", "Weekly" };
+  for (uint8_t i = 0; i < 3; i++) {
+    h += "<option value="; h += String(i); if (rebootPlan.mode == i) h += " selected"; h += ">"; h += MODES[i]; h += "</option>";
+  }
+  h += "</select><select name=rb_wday>";
+  for (uint8_t i = 0; i < 7; i++) {
+    h += "<option value="; h += String(i); if (rebootPlan.wday == i) h += " selected"; h += ">"; h += WDAYS[i]; h += "</option>";
+  }
+  h += "</select><select name=rb_hour>";
+  for (uint8_t i = 0; i < 24; i++) {
+    char hh[8];
+    snprintf(hh, sizeof(hh), "%02u:00", (unsigned)i);
+    h += "<option value="; h += String(i); if (rebootPlan.hour == i) h += " selected"; h += ">"; h += hh; h += "</option>";
+  }
+  h += "</select><button>Save</button></form>";
+  h += "<div class=row><div>Reboot now<br><small>takes about 10 s; the door stays locked meanwhile</small></div>"
+       "<form method=post action=/set onsubmit=\"return confirm('Reboot the reader now?')\"><input type=hidden name=t value=";
+  h += webToken;
+  h += "><button name=reboot value=1>Reboot</button></form></div>";
 
   h += "<h2>Recent taps</h2><table>";
   if (tapLogCount == 0) h += "<tr><td colspan=2><small>none since boot</small></td></tr>";
@@ -2862,6 +2983,26 @@ void webSet() {
     syncBackoffOn = false;
     Serial.println("[web] sync requested");
   }
+  if (web.arg("rb_save") == "1") {
+    long m = web.arg("rb_mode").toInt(), hr = web.arg("rb_hour").toInt(), wd = web.arg("rb_wday").toInt();
+    if (m >= 0 && m <= 2 && hr >= 0 && hr <= 23 && wd >= 0 && wd <= 6) {
+      rebootPlan.mode = (uint8_t)m;
+      rebootPlan.hour = (uint8_t)hr;
+      rebootPlan.wday = (uint8_t)wd;
+      saveRebootPlan();
+      Serial.printf("[web] auto reboot mode %ld, hour %ld, wday %ld\n", m, hr, wd);
+    }
+  }
+  if (web.arg("reboot") == "1") {
+    newWebToken();
+    web.send(200, "text/html; charset=utf-8",
+             "<!doctype html><meta charset=utf-8><meta name=viewport content='width=device-width'>"
+             "<meta http-equiv=refresh content='15;url=/'>"
+             "<body style='font:16px system-ui;background:#111;color:#eee;padding:24px'>"
+             "Rebooting the reader&hellip; this page reloads in 15 s.</body>");
+    rebootAtMs = millis() + 800;  // let the reply leave first
+    return;
+  }
   newWebToken();  // the page that was just used is spent
   web.sendHeader("Location", "/");
   web.send(303, "text/plain", "");
@@ -2887,7 +3028,17 @@ void webStatus() {
   j += "\"qr_ready\":"; j += qrHave ? "true" : "false"; j += ",";
   j += "\"cards_cached\":"; j += String((unsigned long)cardsCached); j += ",";
   j += "\"last_sync_day\":"; j += String((unsigned long)cacheSyncDay); j += ",";
-  j += "\"taps_queued\":"; j += String((unsigned long)eventsQueued);
+  j += "\"last_sync_ok_s_ago\":"; j += lastSyncOkMs ? String((unsigned long)((millis() - lastSyncOkMs) / 1000UL)) : String("null"); j += ",";
+  j += "\"sync_fail_streak\":"; j += String((unsigned)syncFailStreak); j += ",";
+  j += "\"fast_path\":"; j += cacheTrustedForFastPath(todayYmd()) ? "true" : "false"; j += ",";
+  j += "\"taps_queued\":"; j += String((unsigned long)eventsQueued); j += ",";
+  j += "\"rc522_version\":"; j += String((unsigned)rc522Version); j += ",";
+  j += "\"rc522_repairs\":"; j += String((unsigned long)rc522Repairs); j += ",";
+  j += "\"rc522_refreshes\":"; j += String((unsigned long)rc522Refreshes); j += ",";
+  j += "\"rc522_last_repair\":\""; j += rc522LastRepair; j += "\",";
+  j += "\"reboot_mode\":"; j += String((unsigned)rebootPlan.mode); j += ",";
+  j += "\"reboot_hour\":"; j += String((unsigned)rebootPlan.hour); j += ",";
+  j += "\"reboot_wday\":"; j += String((unsigned)rebootPlan.wday);
   j += "}";
   web.sendHeader("Cache-Control", "no-store");
   web.send(200, "application/json", j);
@@ -2909,19 +3060,130 @@ void maintainWeb() {
     webStarted = true;
     Serial.printf("[web] settings page at http://%s/%s\n", WiFi.localIP().toString().c_str(),
                   mdns ? " (also http://rfid-reader.local/)" : "");
+    if (mdns) startOta();
   }
   web.handleClient();
+  if (otaStarted) ArduinoOTA.handle();
+  if (rebootAtMs != 0 && (int32_t)(millis() - rebootAtMs) >= 0 && !relayActive) rebootNow("web page");
 }
 
-// The RC522 occasionally stops answering (brown-out, EMI). Re-init if so.
+// (Re)start the RC522 and set the antenna to full receive gain (the library
+// default is 33 dB of a possible 48 dB, which shortens the read range).
+void rc522Init() {
+  rfid.PCD_Init();
+  rfid.PCD_SetAntennaGain(MFRC522::RxGain_max);
+  rfid.PCD_AntennaOn();
+  rc522Version = rfid.PCD_ReadRegister(MFRC522::VersionReg);
+  lastRc522InitMs = millis();
+}
+
+// The RC522 can stop reading without crashing: a supply dip (relay, WiFi
+// transmit) resets its registers, so the antenna is off or the gain is back to
+// default while it still answers. Check all three, and re-init now and then
+// while idle anyway, because some stuck states show nothing in the registers.
 void checkRc522() {
-  if (millis() - lastRc522CheckMs < RC522_CHECK_MS) return;
-  lastRc522CheckMs = millis();
+  uint32_t now = millis();
+  if (now - lastRc522CheckMs < RC522_CHECK_MS) return;
+  lastRc522CheckMs = now;
+
   byte v = rfid.PCD_ReadRegister(MFRC522::VersionReg);
-  if (v == 0x00 || v == 0xFF) {
-    Serial.printf("[rc522] not answering (0x%02X), re-initialising\n", v);
-    rfid.PCD_Init();
+  byte tx = rfid.PCD_ReadRegister(MFRC522::TxControlReg) & 0x03;
+  byte gain = rfid.PCD_GetAntennaGain();
+  const char *why = nullptr;
+  if (v == 0x00 || v == 0xFF) why = "not answering";
+  else if (tx != 0x03) why = "antenna was off";
+  else if (gain != MFRC522::RxGain_max) why = "registers had reset";
+
+  if (why) {
+    Serial.printf("[rc522] %s (ver 0x%02X tx 0x%02X gain 0x%02X), re-initialising\n", why, v, tx, gain);
+    rc522Init();
+    rc522Repairs++;
+    char clock[12];
+    formatRtc(clock, sizeof(clock), false);
+    snprintf(rc522LastRepair, sizeof(rc522LastRepair), "%s at %s (up %lus)", why, clock,
+             (unsigned long)(now / 1000UL));
+    return;
   }
+  if (now - lastRc522InitMs >= RC522_REFRESH_MS && now - lastUidMs >= RC522_QUIET_MS) {
+    rc522Init();
+    rc522Refreshes++;
+  }
+}
+
+// Reboot cleanly: door relay off first, then a message, then restart.
+void rebootNow(const char *why) {
+  Serial.printf("[reboot] %s\n", why);
+  relayWrite(false);
+  showMessage("REBOOTING", why, "");
+  delay(300);
+  ESP.restart();
+}
+
+void loadRebootPlan() {
+  if (!fsOk) return;
+  File f = LittleFS.open(REBOOT_FILE, "r");
+  if (!f) return;  // never saved: the defaults (daily 04:00)
+  RebootPlan t;
+  if (f.read((uint8_t *)&t, sizeof(t)) == sizeof(t) && t.magic == REBOOT_MAGIC && t.mode <= 2 &&
+      t.hour <= 23 && t.wday <= 6) {
+    rebootPlan = t;
+  }
+  f.close();
+}
+
+void saveRebootPlan() {
+  if (!fsOk) return;
+  File f = LittleFS.open(REBOOT_FILE, "w");
+  if (!f) return;
+  f.write((const uint8_t *)&rebootPlan, sizeof(rebootPlan));
+  f.close();
+}
+
+// Scheduled reboot: in the chosen hour, once a day, only when the reader is idle
+// (no tap just now, door shut) and the clock is trustworthy. lastYmd is saved
+// before the restart, so it never reboots twice in the same day.
+void checkScheduledReboot() {
+  if (rebootPlan.mode == 0 || !rtcOk || !rtcTimeValid) return;
+  uint32_t now = millis();
+  if (now < REBOOT_MIN_UPTIME_MS || now - lastUidMs < REBOOT_QUIET_MS || relayActive) return;
+  static uint32_t lastLookMs = 0;
+  if (now - lastLookMs < 20000UL) return;  // the RTC is on I2C: no need to ask every pass
+  lastLookMs = now;
+  DateTime t = rtc.now();
+  if (t.hour() != rebootPlan.hour) return;
+  if (rebootPlan.mode == 2 && t.dayOfTheWeek() != rebootPlan.wday) return;
+  uint32_t ymd = (uint32_t)t.year() * 10000UL + (uint32_t)t.month() * 100UL + (uint32_t)t.day();
+  if (rebootPlan.lastYmd == ymd) return;
+  rebootPlan.lastYmd = ymd;
+  saveRebootPlan();
+  rebootNow(rebootPlan.mode == 2 ? "weekly schedule" : "daily schedule");
+}
+
+// Firmware update over WiFi (Arduino IDE / arduino-cli network port), protected
+// by WEB_PASSWORD. Started together with the web page.
+void startOta() {
+  ArduinoOTA.setHostname("rfid-reader");
+  ArduinoOTA.setPort(OTA_PORT);
+  ArduinoOTA.setPassword(WEB_PASSWORD);
+  ArduinoOTA.setMdnsEnabled(false);  // mDNS is already running (maintainWeb)
+  ArduinoOTA.onStart([]() {
+    relayWrite(false);
+    relayActive = false;
+    Serial.println("[ota] update starting");
+    showMessage("UPDATING", "do not unplug", "");
+  });
+  ArduinoOTA.onEnd([]() {
+    Serial.println("[ota] update done, restarting");
+    showMessage("UPDATED", "restarting", "");
+  });
+  ArduinoOTA.onError([](ota_error_t e) {
+    Serial.printf("[ota] failed (%u)\n", (unsigned)e);
+    showMessage("UPDATE FAILED", "old firmware kept", "");
+  });
+  ArduinoOTA.begin();
+  MDNS.enableArduino(OTA_PORT, true);
+  otaStarted = true;
+  Serial.printf("[ota] ready on port %u\n", (unsigned)OTA_PORT);
 }
 
 // ---------------------------------------------------------------------------
@@ -2965,8 +3227,8 @@ void setup() {
   }
 
   SPI.begin(SPI_SCK, SPI_MISO, SPI_MOSI, RC522_SS);
-  rfid.PCD_Init();
-  byte v = rfid.PCD_ReadRegister(MFRC522::VersionReg);
+  rc522Init();
+  byte v = rc522Version;
   Serial.printf("[rc522] version 0x%02X %s\n", v,
                 (v == 0x00 || v == 0xFF) ? "(NOT FOUND - check wiring/3.3V)" : "");
   lastRc522CheckMs = millis();
@@ -2975,6 +3237,7 @@ void setup() {
   if (!fsOk) Serial.println("[fs] LittleFS mount failed: offline mode disabled");
   loadMeta();
   loadSettings();
+  loadRebootPlan();
   qrLoad();
   eventsQueued = countEvents();
   Serial.printf("[fs] %s, %lu cached card(s), %lu tap(s) queued\n", fsOk ? "ok" : "FAILED",
@@ -3039,6 +3302,7 @@ void loop() {
         drawIdle();
       }
       checkRc522();
+      checkScheduledReboot();
       handleCard();
       // Background network work only while idle, one request per pass, so a
       // card tapped meanwhile waits at most for a single page. Not while the
@@ -3046,7 +3310,8 @@ void loop() {
       // not during the offline test (taps must stay queued).
       // The door-QR poll goes first (when due, about once a second) so a scan opens
       // the door promptly; the QR config fetch, upload and sync take the passes in between.
-      if (state == ST_IDLE && !relayActive && !testOffline) {
+      if (state == ST_IDLE && !relayActive && !testOffline &&
+          (lastUidMs == 0 || now - lastUidMs >= BG_QUIET_AFTER_TAP_MS)) {
         if (!qrPollStep() && !qrConfigStep() && !uploadStep()) syncStep();
       }
       break;
@@ -3082,7 +3347,10 @@ void loop() {
       break;
 
     case ST_RESULT:
-      if (now - stateSinceMs >= settings.resultMs) enterState(ST_IDLE);
+      if (now - stateSinceMs >= settings.resultMs) { enterState(ST_IDLE); break; }
+      // A different card cuts the result short (the same card still on the
+      // reader is held off by the same-card window in handleCard()).
+      handleCard();
       break;
   }
 }

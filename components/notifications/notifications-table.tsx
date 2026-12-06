@@ -9,7 +9,7 @@ import {
   TableRow,
 } from '@/components/ui/table'
 import type { NotificationMessageRow, NotificationStatus } from '@/lib/db/notifications'
-import { NOTIFICATION_STATUS_SHORT } from '@/lib/notifications/labels'
+import { NOTIFICATION_PROVIDERS, NOTIFICATION_STATUS_SHORT } from '@/lib/notifications/labels'
 import { formatDateTime } from '@/lib/format'
 
 const STATUS_LABELS = NOTIFICATION_STATUS_SHORT
@@ -65,16 +65,70 @@ const CHANNEL_LABELS: Record<NotificationMessageRow['channel'], string> = {
   email: 'Email',
 }
 
+/**
+ * What carried the message: the gym's own SIM (with the device it sat in) or
+ * the paid gateway by name. Nothing until a sender has claimed the row.
+ */
+function ViaCell({
+  row,
+  deviceNames,
+}: {
+  row: NotificationMessageRow
+  deviceNames: Record<string, string>
+}) {
+  if (row.route === 'sim' || row.provider === 'device_sim') {
+    return (
+      <div className="flex flex-col items-start gap-1">
+        <Badge
+          variant="outline"
+          className="border-sky-500/30 bg-sky-500/10 text-sky-700 dark:text-sky-400"
+        >
+          SIM
+        </Badge>
+        {row.device_id && deviceNames[row.device_id] ? (
+          <span className="truncate text-xs text-muted-foreground">
+            {deviceNames[row.device_id]}
+          </span>
+        ) : null}
+        {row.sim_attempts > 1 ? (
+          <span className="text-xs text-muted-foreground">{row.sim_attempts} SIM tries</span>
+        ) : null}
+      </div>
+    )
+  }
+
+  if (row.provider) {
+    return (
+      <div className="flex flex-col gap-1">
+        <span className="truncate text-sm">
+          {NOTIFICATION_PROVIDERS[row.provider] ?? row.provider.replace(/_/g, ' ')}
+        </span>
+        {/* Tried on the SIM first and handed over. */}
+        {row.sim_attempts > 0 ? (
+          <span className="text-xs text-muted-foreground">
+            after {row.sim_attempts} SIM {row.sim_attempts === 1 ? 'try' : 'tries'}
+          </span>
+        ) : null}
+      </div>
+    )
+  }
+
+  return <span className="text-sm text-muted-foreground">—</span>
+}
+
 export function NotificationsTable({
   rows,
   branchNames,
   staffNames,
+  deviceNames,
   canAct,
 }: {
   rows: NotificationMessageRow[]
   branchNames: Record<string, string>
   /** Who pressed Send, for the rows a person raised rather than a sweep. */
   staffNames: Record<string, string>
+  /** Reader names, for the device a SIM-sent row went out from. */
+  deviceNames: Record<string, string>
   /** Owner or the branch's manager. The desk reads the log and cannot resend. */
   canAct: boolean
 }) {
@@ -95,13 +149,14 @@ export function NotificationsTable({
       {/* Fixed layout is what keeps the message from spilling over Status. With
           the default auto layout a long body sets the column's intrinsic width
           and max-width on a cell is ignored, so the text ran under the badge. */}
-      <Table className="table-fixed min-w-[64rem]">
+      <Table className="table-fixed min-w-[72rem]">
         <TableHeader>
           <TableRow>
             <TableHead className="w-40">When</TableHead>
             <TableHead className="w-44">To</TableHead>
             <TableHead className="w-32">Reason</TableHead>
             <TableHead>Message</TableHead>
+            <TableHead className="w-36">Via</TableHead>
             <TableHead className="w-40">Status</TableHead>
             <TableHead className="w-32 text-right">Actions</TableHead>
           </TableRow>
@@ -119,7 +174,6 @@ export function NotificationsTable({
                 <div className="truncate font-medium">{row.to_address}</div>
                 <div className="truncate text-xs text-muted-foreground">
                   {CHANNEL_LABELS[row.channel]}
-                  {row.provider ? ` · ${row.provider.replace(/_/g, ' ')}` : ''}
                 </div>
               </TableCell>
               <TableCell className="align-top text-sm">
@@ -147,6 +201,9 @@ export function NotificationsTable({
                 >
                   {row.body}
                 </div>
+              </TableCell>
+              <TableCell className="align-top whitespace-normal">
+                <ViaCell row={row} deviceNames={deviceNames} />
               </TableCell>
               <TableCell className="align-top whitespace-normal">
                 <Badge

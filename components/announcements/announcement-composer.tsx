@@ -55,7 +55,14 @@ const VISITOR_WINDOWS = [
   { value: '180', label: 'Visited in the last 6 months' },
 ] as const
 
-export function NewAnnouncementButton({ branches }: { branches: ComposerBranch[] }) {
+export function NewAnnouncementButton({
+  branches,
+  simLeftToday = null,
+}: {
+  branches: ComposerBranch[]
+  /** SMS parts the gym's SIM can still send today; null when no modem is online. */
+  simLeftToday?: number | null
+}) {
   const [open, setOpen] = useState(false)
   // Keyed so a second announcement starts blank rather than carrying the
   // first one's wording and filters.
@@ -83,6 +90,7 @@ export function NewAnnouncementButton({ branches }: { branches: ComposerBranch[]
             <AnnouncementForm
               key={instance}
               branches={branches}
+              simLeftToday={simLeftToday}
               onSent={() => setOpen(false)}
             />
           ) : null}
@@ -94,9 +102,11 @@ export function NewAnnouncementButton({ branches }: { branches: ComposerBranch[]
 
 function AnnouncementForm({
   branches,
+  simLeftToday,
   onSent,
 }: {
   branches: ComposerBranch[]
+  simLeftToday: number | null
   onSent: () => void
 }) {
   const [state, formAction, pending] = useActionState<AnnouncementState, FormData>(
@@ -381,6 +391,12 @@ function AnnouncementForm({
                 ? ` · ${count.unusable} with no usable number, logged as not sent`
                 : ''}
             </span>
+            {simLeftToday !== null ? (
+              <span className="text-xs text-muted-foreground tabular-nums">
+                Sends via SIM first (about {simLeftToday} left today), the rest via the
+                gateway.
+              </span>
+            ) : null}
           </div>
         ) : null}
       </div>

@@ -242,6 +242,7 @@ export const notificationListQuerySchema = z.object({
     .catch('all')
     .default('all'),
   channel: z.enum(['all', 'sms', 'viber', 'email']).catch('all').default('all'),
+  via: z.enum(['all', 'sim', 'gateway']).catch('all').default('all'),
   q: z.string().trim().max(120).optional().default(''),
   page: pageSchema,
   pageSize: pageSizeSchema,
@@ -252,3 +253,75 @@ export type VisitorMessageInput = z.infer<typeof visitorMessageSchema>
 export type NotificationListQuery = z.infer<typeof notificationListQuerySchema>
 export type NotificationProviderInput = z.infer<typeof notificationProviderFormSchema>
 export type NotificationTemplateInput = z.infer<typeof notificationTemplateFormSchema>
+
+// --------------------------------------------------------------------------
+// SIM modem (docs/sms-modem.md). The bounds mirror the sms_modems checks, so a
+// value the database would refuse is refused here with a sentence instead.
+// --------------------------------------------------------------------------
+
+export const smsModemSettingsSchema = z.object({
+  deviceId: z.uuid(),
+  enabled: z.boolean(),
+  dailyLimit: z.coerce
+    .number({ error: 'Enter a number' })
+    .int('Whole numbers only')
+    .min(1, 'At least 1')
+    .max(2000, 'At most 2000 a day'),
+  fallbackAfterMin: z.coerce
+    .number({ error: 'Enter a number' })
+    .int('Whole minutes only')
+    .min(1, 'At least 1 minute')
+    .max(1440, 'At most 1440 minutes (a day)'),
+  maxSimAttempts: z.coerce
+    .number({ error: 'Enter a number' })
+    .int('Whole numbers only')
+    .min(1, 'At least 1')
+    .max(5, 'At most 5'),
+  balanceUssd: z
+    .string()
+    .trim()
+    .max(20)
+    .nullish()
+    .transform((value) => (value ? value : null))
+    .refine(
+      (value) => value === null || /^[*#0-9]{2,20}$/.test(value),
+      'Only digits, * and #, e.g. *400#'
+    ),
+})
+
+export const deviceCommandKindSchema = z.enum([
+  'restart_sim',
+  'restart_device',
+  'check_balance',
+  'test_sms',
+])
+
+export const smsModemCommandSchema = z.discriminatedUnion('command', [
+  z.object({
+    deviceId: z.uuid(),
+    command: z.enum(['restart_sim', 'restart_device', 'check_balance']),
+  }),
+  z.object({
+    deviceId: z.uuid(),
+    command: z.literal('test_sms'),
+    to: z
+      .string()
+      .trim()
+      .min(7, 'Enter a mobile number')
+      .max(20, 'That number is too long')
+      .regex(/^\+?[\d\s-]+$/, 'Digits only, e.g. 98XXXXXXXX'),
+    body: z
+      .string()
+      .trim()
+      .min(1, 'Write something to send')
+      .max(320, 'Keep a test to two SMS (320 characters)'),
+  }),
+])
+
+export const setDeviceSmsModemSchema = z.object({
+  deviceId: z.uuid(),
+  on: z.boolean(),
+})
+
+export type SmsModemSettingsInput = z.infer<typeof smsModemSettingsSchema>
+export type SmsModemCommandInput = z.infer<typeof smsModemCommandSchema>

@@ -276,6 +276,45 @@ Context: `PLANNING.md` (architecture) · `docs/PRD.md` (product).
 
 ## Discovered
 
+- [x] Settings: route-based tab bar (General, Notifications, Fees, Gym schedule, Devices) in a shared `settings/layout.tsx`, role-filtered; replaces the link cards and per-page back links.
+
+### Women-side gate lock, ESP8266 fw 8266-1.0.0 (2026-12-06)
+
+Second door, same branch, any valid member (no backend change). Screenless ESP8266 sketch in
+`firmware/door-lock-8266/` speaking the same `rfid-check` / `rfid-sync` protocol as the ESP32 reader
+(logic ported from fw 1.4.2: cache-first, offline queue, backoff, RC522 health, daily reboot, OTA 8266, web page).
+
+- [x] Sketch + `config.h.example` + README (wiring: relay on D1 = boot-safe pin)
+- [x] Compiles (esp8266 3.1.2, 160 MHz, 4M2M): RAM 46 %, flash 45 %
+- [x] Bare NodeMCU on the bench: WiFi (-79 dBm at desk), NTP, HTTPS to `rfid-sync` answers (401 with placeholder key), heap 39 KB after TLS
+- [ ] Register "Women Gate" reader in console (Settings -> Devices), put the key in `config.h`, re-flash
+- [ ] Wire RC522 + relay + Tiny RTC (LIR2032 or remove charge diode) + exit button; check `[rc522] version 0x92`, sync N cards
+- [ ] Door test: valid card opens < 0.5 s, expired card stays shut, attendance row "Device · Women Gate", WiFi off -> cache opens + queue uploads, reboot does not click the relay, one OTA update
+- [ ] Measure WiFi RSSI at the actual gate (Front Desk sits at -85 dBm; add an extender if worse than -80)
+
+### SIM800L SMS gateway on the women-gate board, fw 8266-1.1.0 (2026-12-06)
+
+SIM first, paid gateway as fallback, owner-only control. Contract: `docs/sms-modem.md`.
+Wiring: `firmware/door-lock-8266/wiring.pdf`.
+
+- [x] Backend: `device_sim` provider, `sms_modems`, `device_commands`, routing in `send_notification_batch`, device RPCs, Edge Function `sms-modem`, gate test `sms_modem.sql`
+- [x] Security: owner-only modem control and key rotation; enabling a modem replaces the key; row lock against the rotate/enable race
+- [x] Console: SMS routing card (status, settings, Restart SIM / balance / test SMS), Via column + filter, SIM modem toggle with new-key dialog
+- [x] Firmware 8266-1.1.0: AT engine, PDU GSM-7/UCS2 multipart, heartbeat/claim/report, SIM restart, network time, local SIM page; flashed to bench board
+- [ ] Hardware: buck set to 4.0 V, wire per `wiring.pdf`, SIM PIN lock off, NET LED blinks every 3 s (2G registered)
+- [ ] Owner registers "Women Gate", turns SIM modem on, flashes the new key
+- [ ] First real SMS: local Test SMS, console "Send test SMS via SIM", a reminder shows "Via SIM"; unplug SIM -> falls back to the paid gateway after 10 min
+- [ ] Later: delivery reports, inbound STOP handling over the SIM
+
+### RFID reader fw 1.4.1: read reliability, auto reboot, OTA (2026-11-27)
+
+- [x] RC522 health check every 10 s (version, antenna, gain) + 5-min idle refresh + max gain
+- [x] Read a new card during the result screen
+- [x] Auto reboot schedule (off/daily/weekly + hour) and Reboot now on the web page
+- [x] WiFi firmware update (ArduinoOTA, port 3232, password = WEB_PASSWORD)
+- [x] Flashed to the Front Desk reader over USB, OTA update verified (2026-11-27)
+- [x] Door QR defaults to OFF until the member app ships; toggle on the web page / keypad menu
+- [ ] Watch "Repairs since boot" on the web page for a few days: climbing count = power problem (supply / capacitor)
 ### Cards in use + Freezes summary (2026-12-02)
 
 - [x] View `member_card_holders` (member + live card + printed number if any; `card_kind` printed / old / none; current members without a card included). Cross-tenant assertion in `member_spine.sql`.

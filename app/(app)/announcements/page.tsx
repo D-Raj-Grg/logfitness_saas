@@ -8,6 +8,7 @@ import { requireRole } from '@/lib/auth'
 import { listAnnouncements } from '@/lib/db/announcements'
 import { listBranches } from '@/lib/db/branches'
 import { listNotificationProviders } from '@/lib/db/notifications'
+import { smsModemRemainingToday } from '@/lib/db/sms-modem'
 import { announcementListQuerySchema } from '@/lib/validation/announcements'
 
 function first(value: string | string[] | undefined) {
@@ -32,12 +33,15 @@ export default async function AnnouncementsPage({
   })
   const query = parsed.success ? parsed.data : announcementListQuerySchema.parse({})
 
-  const [result, branches, providers] = await Promise.all([
+  const [result, branches, providers, simLeftToday] = await Promise.all([
     listAnnouncements({ page: query.page, pageSize: query.pageSize }),
     listBranches(),
     // Managers cannot read gateway rows -- RLS is owner-only -- so this comes
     // back empty for them, and so does the banner.
     staff.role === 'owner' ? listNotificationProviders() : Promise.resolve([]),
+    // A hint for the composer, never a reason to fail the page: before the SIM
+    // migration lands, or on any read error, it is simply left out.
+    smsModemRemainingToday().catch(() => null),
   ])
 
   const hasGateway = providers.some((provider) => provider.is_active)
@@ -63,6 +67,7 @@ export default async function AnnouncementsPage({
         </div>
         <NewAnnouncementButton
           branches={branches.map((branch) => ({ id: branch.id, name: branch.name }))}
+          simLeftToday={simLeftToday}
         />
       </div>
 

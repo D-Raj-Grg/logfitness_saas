@@ -1,4 +1,3 @@
-import Link from 'next/link'
 import { notFound } from 'next/navigation'
 
 import { HolidaysSection, WeeklyOffForm } from '@/components/settings/gym-schedule-forms'
@@ -17,13 +16,7 @@ export default async function GymSchedulePage() {
   return (
     <div className="flex flex-col gap-6">
       <div>
-        <Link
-          href={staff.role === 'owner' ? '/settings' : '/'}
-          className="text-sm text-muted-foreground underline-offset-4 hover:underline"
-        >
-          {staff.role === 'owner' ? 'Settings' : 'Dashboard'}
-        </Link>
-        <h1 className="text-2xl font-semibold">Gym schedule</h1>
+        <h2 className="text-lg font-semibold">Gym schedule</h2>
         <p className="text-sm text-muted-foreground">
           The days the gym is closed. Members&apos; attendance calendar shows these days as off
           instead of absent.
