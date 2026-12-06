@@ -149,14 +149,26 @@ export async function setDeviceSmsModem(
   const parsed = setDeviceSmsModemSchema.safeParse({ deviceId, on })
   if (!parsed.success) return { error: 'That reader does not exist.' }
 
+  let result: unknown
   try {
-    await setDeviceSmsModemRpc(parsed.data.deviceId, parsed.data.on)
+    result = await setDeviceSmsModemRpc(parsed.data.deviceId, parsed.data.on)
   } catch (error) {
     return { error: rpcErrorMessage(error, 'The SIM modem setting could not be changed.') }
   }
 
   revalidatePath('/settings/devices')
   revalidatePath('/settings/notifications')
+  // Becoming a modem replaces the reader's key (anyone who saw the old one
+  // must not read the org's SMS); the new key is returned once, here.
+  const row = (result ?? {}) as { key?: unknown; name?: unknown }
+  if (parsed.data.on && typeof row.key === 'string') {
+    return {
+      success:
+        'SIM modem on. The reader has a new key: flash it, then set the SIM up under Settings → Notifications.',
+      key: row.key,
+      deviceName: typeof row.name === 'string' ? row.name : undefined,
+    }
+  }
   return {
     success: parsed.data.on
       ? 'SIM modem on. Set it up under Settings → Notifications.'

@@ -236,9 +236,33 @@ function StatusToggle({ device }: { device: DeviceListRow }) {
 function SmsModemToggle({ device }: { device: DeviceListRow }) {
   const [pending, startTransition] = useTransition()
   const [checked, setChecked] = useState(device.sms_modem)
+  // Turning the SIM on replaces the reader's key; it is shown here once.
+  const [newKey, setNewKey] = useState<string | null>(null)
   const id = `device-sms-${device.id}`
 
   return (
+    <>
+      <AlertDialog
+        open={newKey !== null}
+        onOpenChange={(open) => {
+          if (!open) setNewKey(null)
+        }}
+      >
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>New key for {device.name}</AlertDialogTitle>
+            <AlertDialogDescription>
+              A SIM modem reads every SMS the gym sends, so it got a fresh key that only you
+              have seen. The old key stopped working: the reader refuses cards until it is
+              flashed with this one.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          {newKey ? <DeviceKeyReveal deviceKey={newKey} /> : null}
+          <AlertDialogFooter>
+            <AlertDialogAction onClick={() => setNewKey(null)}>I have copied it</AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     <label htmlFor={id} className="inline-flex items-center gap-2 text-sm">
       <Checkbox
         id={id}
@@ -254,6 +278,7 @@ function SmsModemToggle({ device }: { device: DeviceListRow }) {
               toast.error(`${device.name}: ${result.error}`)
             } else if (result.success) {
               toast.success(`${device.name}: ${result.success}`)
+              if (result.key) setNewKey(result.key)
             }
           })
         }}
@@ -262,6 +287,7 @@ function SmsModemToggle({ device }: { device: DeviceListRow }) {
         {checked ? 'On' : 'Off'}
       </span>
     </label>
+    </>
   )
 }
 

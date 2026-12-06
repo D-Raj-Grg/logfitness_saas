@@ -178,3 +178,9 @@ receive every SMS body. Now:
   SIM toggle read-only to managers.
 
 Managers keep every other door-reader action.
+- **Becoming a modem replaces the key** (migration 20261206120600). When `set_device_sms_modem`
+  turns `sms_modem` from false to true, the device key and door-QR secret are replaced, and the
+  new key is returned once, to the owner. The console shows it in a dialog. The reader must be
+  flashed with it, and refuses cards until then. So the setup order is: register the reader,
+  turn on its SIM modem, copy the key, flash. No device was a modem when this was applied, so
+  no existing modem key needed a one-off rotation.

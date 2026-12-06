@@ -85,6 +85,10 @@ begin
   result := public.set_device_sms_modem(dev_a, true);
   assert (result ->> 'sms_modem')::boolean and not (result ? 'key_hash'),
     format('set_device_sms_modem returned %s', result);
+  -- becoming a modem replaces the key (a manager may have seen the old one)
+  assert result ? 'key' and encode(extensions.digest(result ->> 'key', 'sha256'), 'hex') <> hash_a,
+    'turning sms_modem on did not issue a new key';
+  hash_a := encode(extensions.digest(result ->> 'key', 'sha256'), 'hex');
   select count(*) into n from public.sms_modems where device_id = dev_a;
   assert n = 1, 'turning sms_modem on did not create the sms_modems row (or staff cannot read it)';
   select sm.daily_limit, sm.fallback_after_min, sm.max_sim_attempts, sm.enabled into rec
@@ -129,7 +133,7 @@ begin
 
   select count(*) into n from public.audit_log
   where org_id = org_a and entity = 'devices' and entity_id = dev_a::text
-    and after = '{"sms_modem": true}'::jsonb and actor_staff_id = st_owner;
+    and after = '{"sms_modem": true, "key_rotated": true}'::jsonb and actor_staff_id = st_owner;
   assert n = 1, 'the sms_modem toggle was not audited';
   select count(*) into n from public.audit_log
   where org_id = org_a and entity = 'sms_modems' and entity_id = dev_a::text
@@ -206,7 +210,8 @@ begin
   result := public.register_device(br_b1, 'Other gate');
   dev_b := (result ->> 'device_id')::uuid;
   hash_b := encode(extensions.digest(result ->> 'key', 'sha256'), 'hex');
-  perform public.set_device_sms_modem(dev_b, true);
+  result := public.set_device_sms_modem(dev_b, true);
+  hash_b := encode(extensions.digest(result ->> 'key', 'sha256'), 'hex');
 
   select count(*) into n from public.sms_modems where org_id = org_a;
   assert n = 0, 'org B can read org A''s sms_modems';
