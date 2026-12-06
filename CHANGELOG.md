@@ -17,6 +17,62 @@ Two conventions worth knowing while reading:
 
 ---
 
+## 2026-12-04 — RFID reader firmware 1.4.2: taps never wait for WiFi
+
+### Fixed
+
+- **Door taps were slow again (3-5 s).** The Front Desk reader sits at -85 to
+  -88 dBm WiFi; its card-list sync kept failing (retried every minute, 55 times
+  an hour), so the list was never "fresh" (under ~7 minutes) and every tap fell
+  back to the HTTPS call. Cache-first now needs only a valid clock and a list
+  synced within the last 3 org days, measured from the sync day kept in flash,
+  so it also works right after a reboot with no WiFi.
+- **Why the sync failed:** it gave up after 4 s. On that WiFi the TLS handshake
+  plus the edge function (0.7-2.3 s; the query itself is 60 ms) often took
+  longer, so the server answered 200 and the reader had already dropped the
+  reply. The list sync now waits up to 10 s (`SYNC_TIMEOUT_MS`).
+- A failed sync backs off 1, 2, 4, 8, then 10 minutes instead of every minute,
+  and no background request starts within 15 s of a tap.
+
+### Added
+
+- Web page: "Last good sync" (minutes ago, failures in a row) and whether
+  cache-first taps are ON. `/status.json`: `last_sync_ok_s_ago`,
+  `sync_fail_streak`, `fast_path`.
+
+### Trade-off
+
+- A card frozen, newly in arrears or removed keeps opening the door until the
+  next good sync (at most 3 days). End dates are still enforced locally.
+- The WiFi itself is still weak; a closer access point is still worth doing.
+
+---
+
+## 2026-11-27 — RFID reader firmware 1.4.1: reliable reads, auto reboot, WiFi updates
+
+### Fixed
+
+- **The door reader stopped reading cards until power was cut.** The RC522
+  could lose its antenna/gain settings after a supply dip while still answering
+  the once-a-minute check. Firmware 1.4.1 checks antenna and gain every 10 s,
+  re-initialises the chip every 5 min while idle, runs it at full receive gain,
+  and reads a new card during the result screen.
+
+### Added
+
+- **Auto reboot schedule** (off / daily / weekly at a chosen hour, default daily
+  04:00, only when idle) and a **Reboot now** button on the reader's web page.
+- **Firmware updates over WiFi** (ArduinoOTA, password = the web page password),
+  so the reader no longer needs a USB cable to update.
+- Card-reader health (repairs, refreshes) on the web page and in `/status.json`.
+
+### Changed
+
+- **Door QR is off by default** until the member app that scans it ships. Turn it
+  on from the reader's web page (Door QR ON) or the keypad menu.
+
+---
+
 ## 2026-11-11 — Balance page shows first name, phone hint and last payment
 
 ### Changed

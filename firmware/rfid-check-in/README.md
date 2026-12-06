@@ -105,11 +105,11 @@ while it is open.
 | Offline test | Skips the server and decides from the cached list; taps are queued and upload/sync pause until you switch it off. Idle screen shows `* OFFLINE TEST *`. **Not saved**: a reboot switches it off. |
 | Relay | ON/OFF (saved). Off means allowed taps no longer open the door. |
 | Open time | 1 / 3 / 5 / 10 s (saved). |
-| Result time | How long the result screen stays, 0.5 / 1 / 2 / 3 s (default 0.5 s). No card is read while it shows. Also on the web page. |
+| Result time | How long the result screen stays, 0.5 / 1 / 2 / 3 s (default 0.5 s). Since fw 1.4.1 a different card tapped while it shows is still read. Also on the web page. |
 | Repeat wait | A card just read is ignored if tapped again within 0.5 / 1 / 2 / 3 s (default 0.5 s). Also on the web page. |
 | Relay test | Pulses the relay once now, even if Relay is OFF (it is a wiring check). |
 | Sound | ON/OFF (saved). |
-| Door QR | ON/OFF (saved, fw 1.4.0). ON shows the rotating QR on the idle screen and polls for scans; OFF gives the plain clock screen back and stops all QR traffic. Reads `NO KEY` while ON but the secret has not been fetched yet. Also on the web page. |
+| Door QR | ON/OFF (saved, fw 1.4.0; **default OFF** since 1.4.1 until the member app ships). ON shows the rotating QR on the idle screen and polls for scans; OFF gives the plain clock screen back and stops all QR traffic. Reads `NO KEY` while ON but the secret has not been fetched yet. Also on the web page. |
 | Sync now | Fetches the card list straight away. |
 | Back | Close the menu. |
 
@@ -181,7 +181,7 @@ converted back to real Unix seconds.
 |---|---|---|
 | Boot | `BOOT`, then `WIFI` + SSID + progress dots (up to 20 s) | one short beep when ready |
 | Idle | label + WiFi state, large clock, date, `TAP CARD` | - |
-| Idle with Door QR (fw 1.4.0, default ON once the secret is fetched) | the QR tile on the left, on the right the clock, `SCAN WITH APP or TAP CARD` and a bar that drains over the 30 s the code lives. With WiFi down the right side says `WIFI DOWN` / `TAP CARD` (the code still rotates, but a scan cannot open the door) | - |
+| Idle with Door QR (fw 1.4.0, when switched ON on the web page or menu; default OFF since 1.4.1) | the QR tile on the left, on the right the clock, `SCAN WITH APP or TAP CARD` and a bar that drains over the 30 s the code lives. With WiFi down the right side says `WIFI DOWN` / `TAP CARD` (the code still rotates, but a scan cannot open the door) | - |
 | Phone scan accepted | same as Allowed, with the member code in the top-left; the visit is recorded by the server | 1 short |
 | Checking | `CHECKING` + card UID | - |
 | Allowed | top row: the card number (small, left) and the name (small, right; a long name is shortened to `Ramesh S.`); then the days left as the biggest number with `DAYS LEFT` under it (`1` / `DAY LEFT`, `LAST` / `DAY` on the last day, `OK` / `NO LIMIT` for open-ended plans). A second tap today looks the same. No `ALLOW`, `WELCOME` or `ALREADY IN` word | 1 short |
@@ -240,14 +240,21 @@ linear scan, which is slower but still correct.
   live card is on the list with its status (allowed, dues, expired, frozen,
   not started, no membership, left); allowed ones carry the last day they may
   enter, which is how `N Days Left` is worked out offline. The new list
-  replaces the old one only after the last page arrives. A failed sync retries after 1 minute.
+  replaces the old one only after the last page arrives. A failed sync retries after
+  1, 2, 4, 8, then every 10 minutes (fw 1.4.2), and no background request starts
+  within 15 s of a tap, so weak WiFi cannot hold up the next member.
 - **Cache-first (fw 1.3.0).** A card the list says is allowed opens the door at
   once with no server round trip (an HTTPS call cost 3-5 s). The tap is queued
   and uploaded within ~30 s. The screen shows the card number, the cached name and
-  the days left. This needs a sync newer than ~7 minutes and a valid clock;
-  otherwise, and for every card that is not a clean allow (unknown, expired,
-  dues, staff), the reader asks the server as before. Trade-off: a card
-  revoked or newly in arrears still opens the door for up to one sync interval.
+  the days left. Since fw 1.4.2 this needs only a valid clock and a list synced
+  within the last 3 org days (`CACHE_TRUST_DAYS`), counted from the sync day kept
+  in flash, so it works straight after a reboot and on bad WiFi. (1.3.0-1.4.1
+  wanted a sync newer than ~7 minutes, and taps went back to the slow server
+  call whenever WiFi was too weak to sync.) For every card that is not a clean
+  allow (unknown, expired, dues, frozen) the reader asks the server as before.
+  Trade-off: end dates are still checked locally, but a card frozen, newly in
+  arrears or removed keeps opening the door until the next good sync (at most
+  3 days). The web page shows "Last good sync" and whether cache-first is ON.
 - **Staff cards (fw 1.3.0).** The list also carries staff cards as status `S`,
   only for active staff who may enter at this reader's branch (owners anywhere).
   With a fresh list a staff tap is as fast as a member's: the door opens from the
@@ -306,10 +313,11 @@ screen and in the Serial log) or `http://rfid-reader.local/`. Set `WEB_PASSWORD`
 in `config.h` to turn it on; **an empty password turns the page off**. Username
 is `WEB_USER` (default `admin`).
 
-- **Can do:** Offline test on/off, Relay on/off, Open time, Sound, Door QR on/off, Sync now.
-  Shows firmware, clock, WiFi, cards cached, last sync, queued taps and the last
-  10 taps (time, last 4 hex of the UID, result). `/status.json` has the same
-  status for scripts.
+- **Can do:** Offline test on/off, Relay on/off, Open time, Sound, Door QR on/off, Sync now,
+  auto-reboot schedule, Reboot now (fw 1.4.1).
+  Shows firmware, clock, WiFi, cards cached, last sync, queued taps, card reader
+  health and the last 10 taps (time, last 4 hex of the UID, result). `/status.json`
+  has the same status for scripts.
 - **Cannot do:** open the door. There is no relay-test route; that stays on the
   keypad and USB serial.
 - **Protection:** HTTP Basic password; 5 wrong passwords lock the page for 60 s;
@@ -318,6 +326,37 @@ is `WEB_USER` (default `admin`).
 - **Limit:** it is plain HTTP (the ESP32 does not serve HTTPS here), so the
   password crosses the LAN unencrypted. Use a long password used nowhere else and
   keep the reader's WiFi trusted.
+
+## Read reliability, auto reboot and WiFi updates (fw 1.4.1)
+
+The RC522 can stop seeing cards without crashing: a supply dip (relay, WiFi
+transmit) resets its registers, so the antenna is off or the gain is back to the
+default while the chip still answers. Before 1.4.1 only a dead chip was noticed
+(once a minute), so the reader could stay deaf until power was cut.
+
+- **Health check every 10 s:** chip version, antenna on, receive gain. Anything
+  wrong -> re-initialised. The web page shows repairs since boot and the last one.
+- **Routine refresh:** the RC522 is re-initialised every 5 min while idle (no card
+  for 3 s). A card left on the reader is not counted again afterwards.
+- **Full receive gain** (48 dB instead of the library's 33 dB): longer read range.
+- **Cards read during the result screen:** a different card cuts it short.
+- **Auto reboot:** Off / Daily / Weekly (day) at a chosen hour, set on the web page,
+  saved in `/reboot.bin`. Default **daily 04:00**. Runs only when idle (no tap for
+  15 s, door shut, uptime over 30 min) and with a valid clock; once per day at most.
+- **Reboot now** button on the web page (the door stays locked).
+- **WiFi firmware update (OTA):** port 3232, password = `WEB_PASSWORD` (empty
+  password = no web page and no OTA). Arduino IDE: Tools -> Port -> network port
+  `rfid-reader`. arduino-cli:
+
+  ```sh
+  arduino-cli compile --fqbn esp32:esp32:esp32 .
+  arduino-cli upload  --fqbn esp32:esp32:esp32 -p rfid-reader.local --protocol network \
+    --upload-field password=<WEB_PASSWORD> .
+  ```
+
+  The OLED shows `UPDATING`; a failed upload keeps the old firmware. Settings, the
+  card list and queued taps live in LittleFS and survive an update. Needs the
+  default partition scheme (two app slots).
 
 ## QR protocol (door-display QR check-in, server side live; firmware 1.4.0)
 
@@ -522,7 +561,7 @@ Going forward again, 1.4.0 reads the 1.3.0 settings file and turns the QR on.
 | OLED stays blank, Serial says `OLED 0x3C MISSING` | Some boards use **0x3D**. Change `OLED_ADDR` near the top of the `.ino`. Check SDA=21, SCL=22. |
 | 1.3" OLED shows noise or a 2-pixel-shifted image | Many 1.3" modules are **SH1106**, not SSD1306. Use the Adafruit SH110X library (`Adafruit_SH1106G`) instead. |
 | `[rc522] version 0x00` or `0xFF` | RC522 not answering: check the 7 SPI wires, and that it is on **3.3 V** (never 5 V). Versions 0x91/0x92 (or 0x88/0xB2 on clones) are fine. |
-| Cards not detected but version is fine | Hold the card flat and still for ~1 s; keep metal away from the antenna. |
+| Cards not detected but version is fine | Hold the card flat and still for ~1 s; keep metal away from the antenna. On fw 1.4.1 check "Card reader" on the web page: repairs climbing = supply dips (use a solid 5 V supply, add a 100-470 uF capacitor across the RC522 3.3 V/GND). Reboot from the web page; the daily auto reboot covers the rest. |
 | Idle shows `Clock not set` / `--:--` | RTC lost time (coin cell flat or missing). Replace the CR2032; the clock is reset from NTP once WiFi is up. |
 | `RTC error` | DS3231 not found on I2C (0x68). Check wiring. |
 | Clock drifts or is wrong after power cuts | Replace the RTC battery. Some cheap DS3231 boards have a charging circuit meant for LIR2032 cells; with a CR2032 remove the charging diode/resistor. |

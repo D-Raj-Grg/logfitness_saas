@@ -276,6 +276,16 @@ Context: `PLANNING.md` (architecture) · `docs/PRD.md` (product).
 
 ## Discovered
 
+### RFID reader fw 1.4.1: read reliability, auto reboot, OTA (2026-11-27)
+
+- [x] RC522 health check every 10 s (version, antenna, gain) + 5-min idle refresh + max gain
+- [x] Read a new card during the result screen
+- [x] Auto reboot schedule (off/daily/weekly + hour) and Reboot now on the web page
+- [x] WiFi firmware update (ArduinoOTA, port 3232, password = WEB_PASSWORD)
+- [x] Flashed to the Front Desk reader over USB, OTA update verified (2026-11-27)
+- [x] Door QR defaults to OFF until the member app ships; toggle on the web page / keypad menu
+- [ ] Watch "Repairs since boot" on the web page for a few days: climbing count = power problem (supply / capacitor)
+
 ### Gym schedule, attendance calendar, renewal read (backend B1, 2026-11-09)
 
 - [x] `org_holidays` (RLS: staff read own org; audited) + `add_org_holiday(p_on_date, p_name)` / `remove_org_holiday(p_id)` (owner/manager only).
