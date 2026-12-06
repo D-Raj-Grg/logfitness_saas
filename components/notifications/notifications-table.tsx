@@ -1,3 +1,5 @@
+import { CheckCheck, X } from 'lucide-react'
+
 import { NotificationRowActions } from '@/components/notifications/notification-row-actions'
 import { Badge } from '@/components/ui/badge'
 import {
@@ -216,6 +218,23 @@ export function NotificationsTable({
                   />
                   {STATUS_LABELS[row.status]}
                 </Badge>
+                {/* The network's delivery report, for SIM messages sent with one
+                    asked for: "sent" only means the SIM handed it over. */}
+                {row.status === 'sent' && row.delivery_status === 'delivered' ? (
+                  <div
+                    className="mt-1 inline-flex items-center gap-1 text-xs text-emerald-700 dark:text-emerald-400"
+                    title={row.delivered_at ? `Delivered ${formatDateTime(row.delivered_at)}` : undefined}
+                  >
+                    <CheckCheck className="size-3.5" aria-hidden />
+                    Delivered
+                  </div>
+                ) : null}
+                {row.status === 'sent' && row.delivery_status === 'failed' ? (
+                  <div className="mt-1 inline-flex items-center gap-1 text-xs text-destructive">
+                    <X className="size-3.5" aria-hidden />
+                    Not delivered
+                  </div>
+                ) : null}
                 {row.last_error ? (
                   <div
                     className="mt-1 line-clamp-2 break-words text-xs text-muted-foreground"

@@ -8,11 +8,13 @@ import {
   SidebarProvider,
   SidebarTrigger,
 } from '@/components/ui/sidebar'
+import { PhoneLiveAlerts } from '@/components/phone/phone-live-alerts'
 import { RenewalLiveAlerts } from '@/components/renewals/renewal-live-alerts'
 import { Skeleton } from '@/components/ui/skeleton'
 import { requireStaff, type CurrentStaff } from '@/lib/auth'
+import { phoneUnreadCounts } from '@/lib/db/phone'
 import { countPendingRenewalRequests } from '@/lib/db/renewal-requests'
-import { canViewMembers } from '@/lib/roles'
+import { canUsePhone, canViewMembers } from '@/lib/roles'
 import { resolveBranchScope } from '@/lib/scope'
 
 /**
@@ -37,8 +39,16 @@ async function BranchSwitcherSlot({ staff }: { staff: CurrentStaff }) {
  */
 async function AppSidebarSlot({ staff }: { staff: CurrentStaff }) {
   const scope = await resolveBranchScope({}, staff)
-  const renewalRequests = await countPendingRenewalRequests(scope.branchIds).catch(() => 0)
-  return <AppSidebar staff={staff} badges={{ renewalRequests }} />
+  // Phone is the owner's and managers' only; the RPC refuses everyone else.
+  const [renewalRequests, phone] = await Promise.all([
+    countPendingRenewalRequests(scope.branchIds).catch(() => 0),
+    canUsePhone(staff)
+      ? phoneUnreadCounts()
+          .then((counts) => counts.sms + counts.calls)
+          .catch(() => 0)
+      : Promise.resolve(0),
+  ])
+  return <AppSidebar staff={staff} badges={{ renewalRequests, phone }} />
 }
 
 export default async function AppLayout({
@@ -69,6 +79,7 @@ export default async function AppLayout({
         )}
       </div>
       {canViewMembers(staff) ? <RenewalLiveAlerts /> : null}
+      {canUsePhone(staff) ? <PhoneLiveAlerts /> : null}
       <SidebarInset>
         <header className="flex h-14 min-w-0 shrink-0 items-center gap-2 border-b px-4 print:hidden">
           <SidebarTrigger className="-ml-1" />

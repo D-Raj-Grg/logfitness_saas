@@ -38,6 +38,10 @@ export const canViewReports = (staff: CurrentStaff) =>
  */
 export const canViewMembers = (staff: CurrentStaff) => staff.role !== 'trainer'
 
+/** The gym SIM's inbox and call log (/phone): owner and managers, never the desk. */
+export const canUsePhone = (staff: CurrentStaff) =>
+  staff.role === 'owner' || staff.role === 'manager'
+
 /**
  * Roles a staff member may hand out. Owners appoint anyone; managers staff
  * their own floor but cannot create peers or superiors. The RLS insert policy

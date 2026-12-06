@@ -10,6 +10,7 @@ import {
   DoorOpen,
   IdCard,
   LayoutDashboard,
+  MessageSquare,
   ScanLine,
   Settings,
   Tags,
@@ -27,7 +28,7 @@ export type NavItem = {
   icon: LucideIcon
   roles: StaffRole[]
   /** Which live count (if any) hangs on this link; the layout supplies the numbers. */
-  badgeKey?: 'renewalRequests'
+  badgeKey?: 'renewalRequests' | 'phone'
 }
 
 const ALL_ROLES: StaffRole[] = ['owner', 'manager', 'front_desk', 'trainer']
@@ -101,6 +102,15 @@ export const NAV_ITEMS: NavItem[] = [
     href: '/notifications',
     icon: Bell,
     roles: ['owner', 'manager'],
+  },
+  // The gym SIM's inbox and call log. The desk never sees it: replies speak for
+  // the gym, and forwarding is the owner's call.
+  {
+    title: 'Phone',
+    href: '/phone',
+    icon: MessageSquare,
+    roles: ['owner', 'manager'],
+    badgeKey: 'phone',
   },
   {
     title: 'Announcements',
