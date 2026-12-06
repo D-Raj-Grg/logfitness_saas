@@ -120,8 +120,17 @@ export const reversePaymentSchema = z.object({
 
 export const membershipIdSchema = z.object({ membershipId: z.uuid() })
 
+/**
+ * A freeze carries the day the membership resumes. The nightly sweep unfreezes
+ * it on that day; the RPC refuses a date that is not after today or more than a
+ * year out, so the form only checks the shape here.
+ */
 export const freezeMembershipSchema = membershipIdSchema.extend({
   notes: notesSchema,
+  frozenUntil: z
+    .string()
+    .trim()
+    .refine(isRealIsoDate, 'Pick the day the membership resumes'),
 })
 
 /**

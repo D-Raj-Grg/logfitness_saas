@@ -266,21 +266,30 @@ export async function freezeMembership(
   const parsed = freezeMembershipSchema.safeParse({
     membershipId: formData.get('membershipId'),
     notes: optional(formData, 'notes'),
+    frozenUntil: formData.get('frozenUntil'),
   })
 
   if (!parsed.success) {
     return { fieldErrors: z.flattenError(parsed.error).fieldErrors }
   }
 
+  let result: Awaited<ReturnType<typeof freezeMembershipRow>>
   try {
-    await freezeMembershipRow(parsed.data.membershipId, parsed.data.notes)
+    result = await freezeMembershipRow(
+      parsed.data.membershipId,
+      parsed.data.notes,
+      parsed.data.frozenUntil
+    )
   } catch (error) {
     return { error: rpcErrorMessage(error, 'The membership could not be frozen.') }
   }
 
   if (memberId.success) revalidateMember(memberId.data)
 
-  return { success: 'Membership frozen. The clock stops until it is unfrozen.' }
+  const days = result.days ?? 0
+  return {
+    success: `Membership frozen for ${days} day${days === 1 ? '' : 's'}. It unfreezes on its own on ${formatDate(parsed.data.frozenUntil)}.`,
+  }
 }
 
 export async function unfreezeMembership(

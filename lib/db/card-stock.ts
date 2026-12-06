@@ -1,7 +1,7 @@
 import { createClient } from '@/lib/supabase/server'
 import { isRangeNotSatisfiable, lastPageFor } from '@/lib/db/paging'
 import type { Database } from '@/lib/types/database'
-import type { CardStockFilter, CardStockStatus } from '@/lib/validation/cards'
+import type { CardHolderFilter, CardStockFilter, CardStockStatus } from '@/lib/validation/cards'
 
 export type CardStockRow = Database['public']['Tables']['card_stock']['Row']
 export type MemberCardRow = Database['public']['Tables']['member_cards']['Row']
@@ -236,4 +236,110 @@ export async function findCardStockByUids(uids: string[]) {
     if (row.card_uid) found.set(row.card_uid, { card_no: row.card_no, status: row.status })
   }
   return found
+}
+
+
+export type CardHolderKind = 'printed' | 'old' | 'none'
+
+export type CardHolderRow = {
+  member_id: string
+  full_name: string
+  member_code: string
+  phone: string
+  member_status: Database['public']['Enums']['member_status']
+  card_uid: string | null
+  card_since: string | null
+  card_no: number | null
+  card_no_text: string | null
+  card_kind: CardHolderKind
+}
+
+export type CardsInUseSummary = {
+  /** Members holding a live card, printed or not. */
+  withCard: number
+  printed: number
+  /** Chips linked to a member before printed cards: no number on them. */
+  old: number
+  /** Active or frozen members with no card at all. */
+  currentWithoutCard: number
+  /** Live staff cards (what this staff member may see of them). */
+  staff: number
+}
+
+/**
+ * Every card a member actually holds, printed or not. card_stock only knows
+ * printed cards; most members still carry an older chip linked straight to
+ * them, so the printed counts alone undercount the cards in use.
+ */
+export async function cardsInUseSummary(): Promise<CardsInUseSummary> {
+  const supabase = await createClient()
+  const [holders, staff] = await Promise.all([
+    supabase.from('member_card_holders').select('card_kind, member_status'),
+    supabase.from('staff_cards').select('id', { count: 'exact', head: true }).is('revoked_at', null),
+  ])
+  if (holders.error) throw holders.error
+
+  const summary: CardsInUseSummary = {
+    withCard: 0,
+    printed: 0,
+    old: 0,
+    currentWithoutCard: 0,
+    staff: staff.count ?? 0,
+  }
+  for (const row of (holders.data ?? []) as { card_kind: CardHolderKind }[]) {
+    if (row.card_kind === 'none') summary.currentWithoutCard += 1
+    else {
+      summary.withCard += 1
+      summary[row.card_kind] += 1
+    }
+  }
+  return summary
+}
+
+/** The cards-in-use list: members with a card, and current members without. */
+export async function listCardHolders(args: {
+  q: string
+  status: CardHolderFilter
+  page: number
+  pageSize: number
+}) {
+  const supabase = await createClient()
+
+  const build = () => {
+    let request = supabase.from('member_card_holders').select('*', { count: 'exact' })
+
+    if (args.status !== 'all') request = request.eq('card_kind', args.status)
+
+    const term = args.q.trim().replace(/[%_,()]/g, ' ').trim()
+    if (term) {
+      const hex = term.replace(/[^0-9A-Fa-f]/g, '').toUpperCase()
+      const uidClause = hex.length >= 2 && hex.length === term.length ? `,card_uid.ilike.${hex}%` : ''
+      const digits = term.replace(/^no\.?\s*/i, '')
+      const noClause = /^\d{1,4}$/.test(digits) ? `,card_no_text.like.${digits.padStart(4, '0')}%` : ''
+      request = request.or(
+        `full_name.ilike.%${term}%,member_code.ilike.${term}%,phone.ilike.%${term}%${uidClause}${noClause}`
+      )
+    }
+
+    return request.order('full_name', { ascending: true }).order('member_id', { ascending: true })
+  }
+
+  let page = args.page
+  let from = (page - 1) * args.pageSize
+  let { data, error, count } = await build().range(from, from + args.pageSize - 1)
+
+  if (error && isRangeNotSatisfiable(error)) {
+    const { count: total } = await build().range(0, 0)
+    page = lastPageFor(total ?? 0, args.pageSize)
+    from = (page - 1) * args.pageSize
+    ;({ data, error, count } = await build().range(from, from + args.pageSize - 1))
+  }
+  if (error) throw error
+
+  return {
+    rows: (data ?? []) as CardHolderRow[],
+    total: count ?? 0,
+    page,
+    pageSize: args.pageSize,
+  }
 }

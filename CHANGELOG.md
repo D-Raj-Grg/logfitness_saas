@@ -61,6 +61,54 @@ Two conventions worth knowing while reading:
 
 ---
 
+## 2026-12-02 — Cards in use, and a clearer Freezes tab
+
+### Added
+
+- **Cards screen counts every card members carry**, not only printed stock.
+  New tiles: members with a card (split old / printed), old cards with no
+  number, current members with no card, and staff cards. A **Cards in use**
+  view lists each member with their card (printed number, "Old card, no
+  number", or "No card") and chip UID, searchable and filterable. Printed
+  stock is the second view, unchanged.
+
+### Changed
+
+- **Freezes tab** opens with a summary panel: total days frozen (large), number
+  of freezes, and whether the member is frozen right now with the resume date
+  and days left. Days from freezes before history started are counted and
+  called out, so the total matches the rows.
+
+### Database
+
+- New view `member_card_holders` (security_invoker; staff-only via the
+  members / member_cards / card_stock RLS).
+
+## 2026-12-02 — Freeze for a set number of days, unfreezes on its own
+
+### Added
+
+- **Freeze now asks how long.** Quick buttons for **3, 7, 14 and 30 days**, or
+  pick any resume date (up to a year). The dialog shows the day count, the
+  frozen span, the day the member is active again and where the end date moves.
+- **Auto-unfreeze.** The nightly sweep (02:00 Nepal time) unfreezes the
+  membership on its resume date and adds exactly the booked days to the end
+  date. Unfreezing early still works and credits only the days actually paused.
+- **Freezes tab** on the member profile: total days frozen, and one row per
+  freeze with plan, dates, days and how it ended (Auto, Unfrozen early,
+  Cancelled). The current-plan panel shows "Frozen 7 days, 3 left" and the
+  resume date.
+
+### Database
+
+- `memberships.frozen_until`; `freeze_membership` gains `p_frozen_until`;
+  `sweep_membership_expiry` unfreezes due freezes first and returns `unfrozen`.
+- New `membership_freezes` history table (RLS, staff read only), written by a
+  trigger on `memberships`. Freezes before 2026-12-02 were never stored one by
+  one; their days still count in the total via `frozen_days`.
+
+---
+
 ## 2026-12-04 — RFID reader firmware 1.4.2: taps never wait for WiFi
 
 ### Fixed

@@ -17,10 +17,14 @@ import {
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { ATTENDANCE_METHOD_LABELS, attendanceActorLabel, formatMinutesIn } from '@/lib/attendance'
 import type { AttendanceDetailRow } from '@/lib/db/attendance'
-import type { listInvoicesForMember, listMembershipsForMember } from '@/lib/db/memberships'
+import type {
+  listFreezesForMember,
+  listInvoicesForMember,
+  listMembershipsForMember,
+} from '@/lib/db/memberships'
 import type { listNotificationsForMember, NotificationStatus } from '@/lib/db/notifications'
 import type { listPaymentsForMember } from '@/lib/db/payments'
-import { formatDate, formatDateTime, formatMoney, formatTime } from '@/lib/format'
+import { addDays, daysBetween, formatDate, formatDateTime, formatMoney, formatTime } from '@/lib/format'
 import {
   INVOICE_STATUS_LABELS,
   MEMBERSHIP_STATUS_LABELS,
@@ -37,6 +41,7 @@ type Memberships = Awaited<ReturnType<typeof listMembershipsForMember>>
 type Invoices = Awaited<ReturnType<typeof listInvoicesForMember>>
 type Payments = Awaited<ReturnType<typeof listPaymentsForMember>>
 type Messages = Awaited<ReturnType<typeof listNotificationsForMember>>
+type Freezes = Awaited<ReturnType<typeof listFreezesForMember>>
 
 const MEMBERSHIP_TONE: Record<MembershipStatus, 'default' | 'secondary' | 'destructive' | 'outline'> = {
   active: 'default',
@@ -140,7 +145,7 @@ function AttendancePager({
   )
 }
 
-export type HistoryTab = 'profile' | 'memberships' | 'payments' | 'invoices' | 'attendance' | 'messages'
+export type HistoryTab = 'profile' | 'memberships' | 'payments' | 'invoices' | 'attendance' | 'freezes' | 'messages'
 
 export function MemberHistoryTabs({
   memberships,
@@ -160,10 +165,13 @@ export function MemberHistoryTabs({
   profile,
   messages,
   branchNames,
+  freezes,
 }: {
   memberships: Memberships
   invoices: Invoices
   payments: Payments
+  /** Every freeze on record, newest first (history starts 2026-12-02). */
+  freezes: Freezes
   /** One page of the member's check-ins, newest first. */
   attendance: AttendanceDetailRow[]
   /** Every check-in they have ever had, whatever the date filter says. */
@@ -191,6 +199,19 @@ export function MemberHistoryTabs({
   // drawer actually kept.
   const netPaid = payments.reduce((sum, row) => sum + row.amount_paisa, 0)
 
+  // Days already credited live on the memberships (frozen_days), which also
+  // covers freezes from before the history table. A running freeze adds the
+  // days it has paused so far.
+  const creditedDays = memberships.reduce((sum, row) => sum + (row.frozen_days ?? 0), 0)
+  const runningDays = memberships.reduce(
+    (sum, row) =>
+      row.status === 'frozen' && row.frozen_on
+        ? sum + Math.max(daysBetween(row.frozen_on, today), 0)
+        : sum,
+    0
+  )
+  const totalFrozenDays = creditedDays + runningDays
+
   return (
     <Tabs defaultValue={defaultTab}>
       {/* Six labels with counts do not fit a phone. They scroll sideways
@@ -203,6 +224,7 @@ export function MemberHistoryTabs({
           <TabsTrigger value="payments">Payments ({payments.length})</TabsTrigger>
           <TabsTrigger value="invoices">Invoices ({invoices.length})</TabsTrigger>
           <TabsTrigger value="attendance">Attendance ({attendanceTotal})</TabsTrigger>
+          <TabsTrigger value="freezes">Freezes ({freezes.length})</TabsTrigger>
           <TabsTrigger value="messages">Messages ({messages.length})</TabsTrigger>
         </TabsList>
       </div>
@@ -551,6 +573,10 @@ export function MemberHistoryTabs({
           ) : null}
         </div>
       </TabsContent>
+      <TabsContent value="freezes">
+        <FreezesTab freezes={freezes} totalFrozenDays={totalFrozenDays} today={today} />
+      </TabsContent>
+
       <TabsContent value="messages">
         {messages.length === 0 ? (
           <EmptyTab>
@@ -619,6 +645,159 @@ export function MemberHistoryTabs({
 /**
  * Opens in a new tab so the profile stays where it was behind the print view.
  */
+const FREEZE_ENDED_LABELS: Record<string, string> = {
+  auto: 'Auto',
+  staff: 'Unfrozen early',
+  cancelled: 'Cancelled',
+}
+
+function freezeDays(row: Freezes[number], today: string) {
+  if (row.resumed_on !== null) return row.days ?? 0
+  return row.planned_until
+    ? daysBetween(row.frozen_on, row.planned_until)
+    : Math.max(daysBetween(row.frozen_on, today), 0)
+}
+
+/**
+ * The numbers the desk is asked for, big and on the tab itself: how many days
+ * this member has been frozen in total, how many times, and whether they are
+ * frozen right now. Days from before the history table existed are counted in
+ * the total and called out, so the total never disagrees with the rows
+ * without saying why.
+ */
+function FreezeSummary({
+  freezes,
+  totalFrozenDays,
+  today,
+}: {
+  freezes: Freezes
+  totalFrozenDays: number
+  today: string
+}) {
+  // Days the rows below account for so far: closed rows count what they
+  // credited, an open row only what has elapsed (the total does the same).
+  const rowDays = freezes.reduce(
+    (sum, row) =>
+      sum +
+      (row.resumed_on !== null ? (row.days ?? 0) : Math.max(daysBetween(row.frozen_on, today), 0)),
+    0
+  )
+  const earlierDays = Math.max(totalFrozenDays - rowDays, 0)
+  const open = freezes.find((row) => row.resumed_on === null) ?? null
+
+  return (
+    <div className="grid gap-px overflow-hidden rounded-lg border bg-border sm:grid-cols-3">
+      <div className="flex flex-col gap-1 bg-card p-4">
+        <span className="text-xs font-medium tracking-wide text-muted-foreground uppercase">
+          Total days frozen
+        </span>
+        <span className="text-4xl font-semibold tabular-nums">{totalFrozenDays}</span>
+        <span className="text-xs text-muted-foreground">
+          {earlierDays > 0
+            ? `Includes ${earlierDays} day${earlierDays === 1 ? '' : 's'} from freezes before 2 Dec 2026, not listed below`
+            : 'Added to the end date when each freeze ends'}
+        </span>
+      </div>
+      <div className="flex flex-col gap-1 bg-card p-4">
+        <span className="text-xs font-medium tracking-wide text-muted-foreground uppercase">
+          Freezes on record
+        </span>
+        <span className="text-4xl font-semibold tabular-nums">{freezes.length}</span>
+      </div>
+      <div className="flex flex-col gap-1 bg-card p-4">
+        <span className="text-xs font-medium tracking-wide text-muted-foreground uppercase">
+          Right now
+        </span>
+        {open ? (
+          <>
+            <span className="text-2xl font-semibold">Frozen</span>
+            <span className="text-sm text-muted-foreground">
+              {open.planned_until
+                ? `Resumes ${formatDate(open.planned_until)} · ${Math.max(daysBetween(today, open.planned_until), 0)} day${daysBetween(today, open.planned_until) === 1 ? '' : 's'} left`
+                : `${freezeDays(open, today)} days so far · no end date, unfreeze by hand`}
+            </span>
+          </>
+        ) : (
+          <span className="text-2xl font-semibold text-muted-foreground">Not frozen</span>
+        )}
+      </div>
+    </div>
+  )
+}
+
+function FreezesTab({
+  freezes,
+  totalFrozenDays,
+  today,
+}: {
+  freezes: Freezes
+  totalFrozenDays: number
+  today: string
+}) {
+  return (
+    <div className="flex flex-col gap-4">
+      <FreezeSummary freezes={freezes} totalFrozenDays={totalFrozenDays} today={today} />
+      {freezes.length === 0 ? (
+        <EmptyTab>
+          No freezes on record. Freeze a membership from the Current plan panel.
+        </EmptyTab>
+      ) : (
+        <div className="overflow-x-auto rounded-lg border">
+          <Table>
+            <TableHeader>
+              <TableRow>
+                <TableHead>Plan</TableHead>
+                <TableHead>Frozen</TableHead>
+                <TableHead>Resumes</TableHead>
+                <TableHead className="text-right">Days</TableHead>
+                <TableHead>Status</TableHead>
+                <TableHead>Notes</TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {freezes.map((row) => {
+                const ongoing = row.resumed_on === null
+                const days = freezeDays(row, today)
+                const resumes = row.resumed_on ?? row.planned_until
+                return (
+                  <TableRow key={row.id}>
+                    <TableCell className="font-medium">
+                      {row.membership?.plan_name ?? '--'}
+                    </TableCell>
+                    <TableCell className="whitespace-nowrap text-muted-foreground">
+                      {formatDate(row.frozen_on)}
+                      {!resumes ? ' – open' : resumes > row.frozen_on ? ` – ${formatDate(addDays(resumes, -1))}` : ''}
+                    </TableCell>
+                    <TableCell className="whitespace-nowrap">
+                      {resumes ? formatDate(resumes) : 'When unfrozen'}
+                    </TableCell>
+                    <TableCell className="text-right tabular-nums">
+                      {days}
+                      {ongoing && row.planned_until ? (
+                        <span className="block text-xs text-muted-foreground">
+                          {Math.max(daysBetween(today, row.planned_until), 0)} left
+                        </span>
+                      ) : null}
+                    </TableCell>
+                    <TableCell>
+                      <Badge variant={ongoing ? 'secondary' : 'outline'}>
+                        {ongoing ? 'Frozen now' : (FREEZE_ENDED_LABELS[row.ended_by ?? ''] ?? '--')}
+                      </Badge>
+                    </TableCell>
+                    <TableCell className="max-w-56 truncate text-muted-foreground">
+                      {row.notes ?? ''}
+                    </TableCell>
+                  </TableRow>
+                )
+              })}
+            </TableBody>
+          </Table>
+        </div>
+      )}
+    </div>
+  )
+}
+
 function PrintLink({ href, label }: { href: string; label: string }) {
   return (
     <Button

@@ -315,6 +315,23 @@ Wiring: `firmware/door-lock-8266/wiring.pdf`.
 - [x] Flashed to the Front Desk reader over USB, OTA update verified (2026-11-27)
 - [x] Door QR defaults to OFF until the member app ships; toggle on the web page / keypad menu
 - [ ] Watch "Repairs since boot" on the web page for a few days: climbing count = power problem (supply / capacitor)
+### Cards in use + Freezes summary (2026-12-02)
+
+- [x] View `member_card_holders` (member + live card + printed number if any; `card_kind` printed / old / none; current members without a card included). Cross-tenant assertion in `member_spine.sql`.
+- [x] Cards screen: "Cards in use" tiles (with a card, old, current without card, staff) + Cards in use / Printed stock views.
+- [x] Freezes tab summary panel (total days, freezes on record, right now).
+- [ ] Old unnumbered cards (55 on 2026-12-02): swap for printed cards as members come in, or link each old chip into `card_stock` if they get numbers.
+
+### Freeze with a resume date, auto-unfreeze, freeze history (2026-12-02)
+
+- [x] `memberships.frozen_until` (resume date; null = legacy open-ended freeze) + check `frozen_until > frozen_on`.
+- [x] `freeze_membership(p_membership_id, p_notes, p_frozen_until)` -- resume date after today, at most a year out; returns `days`. `unfreeze_membership` clears `frozen_until`.
+- [x] `sweep_membership_expiry()` unfreezes on the resume date first, crediting exactly `frozen_until - frozen_on` (a late sweep never over-credits); returns `unfrozen`. Cron unchanged (02:00 NPT).
+- [x] `membership_freezes` history (RLS staff read own org; no client writes), written by trigger `memberships_record_freeze` on freeze / staff unfreeze / auto unfreeze / cancel. Backfilled the 6 freezes running on 2026-12-02; earlier freezes survive only as `frozen_days`.
+- [x] Console: freeze dialog with 3 / 7 / 14 / 30 day chips + resume date, live day count and new end date; panel shows "Frozen N days, M left" + Resumes; new **Freezes** tab (total frozen days, per-freeze rows, `?tab=freezes`).
+- [x] Gate: `supabase/tests/member_spine.sql` freeze block (bounds, auto-unfreeze, early unfreeze, history rows, direct-write refusal, cross-tenant read).
+- [ ] Flutter staff app parity: freeze still calls the 2-arg form (open-ended), which keeps working.
+- [ ] Member app / balance page could show "Frozen until <date>".
 
 ### Gym schedule, attendance calendar, renewal read (backend B1, 2026-11-09)
 
@@ -324,7 +341,7 @@ Wiring: `firmware/door-lock-8266/wiring.pdf`.
 - [x] Gate `supabase/tests/attendance_calendar.sql` (in `db:test`); `lib/types/database.ts` regenerated.
 - [x] **Fixed:** `set_org_setting` null-unsafe owner guard let a member principal change org settings (`20261109130100`).
 - [ ] Console: Settings "Gym schedule" section (workstream C). Calendar UI in the Flutter app (E2).
-- [ ] Past freeze periods are not stored, so a past frozen span can show red (only the *current* freeze is neutral). Needs a freeze-period table.
+- [ ] Past freeze periods can still show red in `my_attendance_calendar` (only the *current* freeze is neutral). The freeze-period table now exists (`membership_freezes`, 2026-12-02); the calendar still has to read it.
 ### Door-display QR check-in, backend (built 2026-11-09; firmware 1.4.0 + member app pending)
 
 The reader's OLED shows a QR that rotates every 30 s; the member scans it in the app, `member_door_check_in` runs the same allow/deny rules as a card tap, records a `qr` visit and queues an unlock that the reader fetches with `rfid-poll`. Protocol (code formula, test vector, JSON shapes): `firmware/rfid-check-in/README.md` "QR protocol". Migration `20261109131000_door_qr.sql`.
@@ -1688,6 +1705,11 @@ service_role-only grants):
       a staff screen, mirroring `member_card_sheet.dart`. Web only today.
 - [ ] Staff attendance in reports (hours per person per month, late/absent). Not
       requested; this phase only records presence. Payroll/HR stays out of scope.
+
+- [x] Cards page: "Assign to member" only showed on chip-linked cards, so a fresh
+      batch (168 of 170 unlinked) had no assign button anywhere. It now shows on every
+      free card; an unlinked one also asks for the chip (tap picker) and the existing
+      `assign_card_stock_to_member` RPC links and assigns in one step.
 
 ## Open questions (from the PRD)
 

@@ -117,3 +117,15 @@ export const cardStockListQuerySchema = z.object({
 })
 
 export type CardStockListQuery = z.infer<typeof cardStockListQuerySchema>
+
+/** Which members the cards-in-use list shows. */
+export const CARD_HOLDER_FILTERS = ['all', 'old', 'printed', 'none'] as const
+export type CardHolderFilter = (typeof CARD_HOLDER_FILTERS)[number]
+
+export const cardHolderListQuerySchema = z.object({
+  q: z.string().trim().max(120).optional().default(''),
+  status: z.enum(CARD_HOLDER_FILTERS).optional().default('all'),
+  page: pageSchema,
+})
+
+export type CardHolderListQuery = z.infer<typeof cardHolderListQuerySchema>
