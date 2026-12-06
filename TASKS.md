@@ -276,6 +276,24 @@ Context: `PLANNING.md` (architecture) · `docs/PRD.md` (product).
 
 ## Discovered
 
+### Women-side gate lock, ESP8266 fw 8266-1.0.0 (2026-12-06)
+
+Second door, same branch, any valid member (no backend change). Screenless ESP8266 sketch in
+`firmware/door-lock-8266/` speaking the same `rfid-check` / `rfid-sync` protocol as the ESP32 reader
+(logic ported from fw 1.4.2: cache-first, offline queue, backoff, RC522 health, daily reboot, OTA 8266, web page).
+
+- [x] Sketch + `config.h.example` + README (wiring: relay on D1 = boot-safe pin)
+- [x] Compiles (esp8266 3.1.2, 160 MHz, 4M2M): RAM 46 %, flash 45 %
+- [x] Bare NodeMCU on the bench: WiFi (-79 dBm at desk), NTP, HTTPS to `rfid-sync` answers (401 with placeholder key), heap 39 KB after TLS
+- [ ] Register "Women Gate" reader in console (Settings -> Devices), put the key in `config.h`, re-flash
+- [ ] Wire RC522 + relay + Tiny RTC (LIR2032 or remove charge diode) + exit button; check `[rc522] version 0x92`, sync N cards
+- [ ] Door test: valid card opens < 0.5 s, expired card stays shut, attendance row "Device · Women Gate", WiFi off -> cache opens + queue uploads, reboot does not click the relay, one OTA update
+- [ ] Measure WiFi RSSI at the actual gate (Front Desk sits at -85 dBm; add an extender if worse than -80)
+
+### SIM800L SMS gateway (requested 2026-12-06, planning)
+
+- [ ] Use the SIM800L (+ an ESP board) as an SMS gateway for the SaaS notifications/marketing: device pulls queued SMS from Supabase, sends via SIM, reports status; local web UI (signal, SIM, balance, queue, test SMS, restart SIM). Plan first: board, power (4 V / 2 A for SIM800L), 2G coverage, adapter alongside Sparrow/Aakash/SMSPasal.
+
 ### RFID reader fw 1.4.1: read reliability, auto reboot, OTA (2026-11-27)
 
 - [x] RC522 health check every 10 s (version, antenna, gain) + 5-min idle refresh + max gain

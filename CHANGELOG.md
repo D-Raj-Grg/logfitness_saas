@@ -17,6 +17,22 @@ Two conventions worth knowing while reading:
 
 ---
 
+## 2026-12-06 — Door lock for the women-side gate (ESP8266)
+
+### Added
+
+- **`firmware/door-lock-8266/`**, a screenless card lock for a second door on a
+  NodeMCU (ESP8266) + RC522 + 5 V relay + optional DS1307. It speaks the same
+  `rfid-check` / `rfid-sync` protocol as the Front Desk reader, so the backend
+  needs no change: same allow/deny rules, attendance and staff clock-in. Ported
+  from fw 1.4.2: cache-first taps, offline queue, sync backoff, RC522 health
+  check, daily 04:00 reboot, OTA (port 8266), and a password-protected status page.
+  The relay sits on D1 because it is one of only two ESP8266 pins that stay LOW at
+  boot, so the door cannot click open on power-up. Bench-checked on a bare board
+  (WiFi, NTP, HTTPS); not yet wired or fitted to the door.
+
+---
+
 ## 2026-12-04 — RFID reader firmware 1.4.2: taps never wait for WiFi
 
 ### Fixed
