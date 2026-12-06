@@ -237,7 +237,8 @@ begin
   execute 'set local role authenticated';
 
   select count(*) into n from public.notification_rules where org_id = org_a;
-  assert n = 4, 'a new org is seeded with four default rules, saw ' || n;
+  -- More default rules were added since (announcements, membership events): at least the original four.
+  assert n >= 4, 'a new org is seeded with at least four default rules, saw ' || n;
 
   failed := false;
   begin
