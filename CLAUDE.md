@@ -52,6 +52,13 @@ login, no payment, no phone or dues on the page. The card designer (`/cards/desi
 place a PDF library runs (`pdf-lib` + `qrcode`, browser only); invoices and receipts still print
 from the browser.
 
+**Two-way SMS and a call log on the gym's own SIM came in on 2026-12-06**, a fourth explicit
+scope decision. The SIM800L modem on the women-gate board relays inbound SMS, delivery reports
+and incoming calls; the console's **Phone** page (owner + manager) shows threads, replies, the
+call log, call forwarding to the owner's phone (operator forward-on-no-answer) and STOP/START
+opt-outs from offers. It is not a CRM: no voice on the SIM, no inbound through the paid
+gateways, no campaigns beyond the existing announcements. Contract: `docs/sms-modem.md` § Phone.
+
 
 1. Always read the PLANNING.md at the start of every new conversation 
 2. Check TASKS.md before starting your work

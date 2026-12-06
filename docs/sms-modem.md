@@ -199,3 +199,76 @@ These are the places where door-lock-8266 fw 8266-1.1.0 differs from, or adds to
 - **`test_sms` runs while paused.** Pause only stops claims. `test_sms` numbers are normalised on the device too: 10 digits `9[678]…` get the `977` prefix.
 - **Command list size.** At most 3 commands are taken from one heartbeat. The rest stay `picked` on the server.
 - **Automatic SIM restarts back off.** Restarts triggered by the firmware (3 timeouts, 5 min unregistered, no answer) wait 0, 5, 10 and 20 minutes, then every 30 minutes, until the SIM registers again. Manual restarts from the console or the web page happen at once.
+
+## Phone: inbound SMS, calls, call forwarding, delivery reports (fw 8266-1.2.0, 2026-12-06)
+
+Owner + manager read and reply on the console **Phone** page; forwarding, delivery-report
+switch and opt-out removal are owner-only. The firmware never decodes inbound PDUs: it relays
+raw hex and the Edge Function decodes with `npm:node-pdu@2.1.2`. Times come from the device
+clock (`at`, unix seconds UTC), not the PDU's SCTS.
+
+### Edge Function op `inbound`
+`POST {op:"inbound", items:[...]}` with 1..10 items, each one of:
+- `{"k":"sms","at":<unix>,"pdu":"<hex as read by AT+CMGR/CMGL, SCA included>"}` (pdu ≤ 400 hex chars)
+- `{"k":"dlr","at":<unix>,"pdu":"<hex of the +CDS line>"}`
+- `{"k":"call","at":<unix start>,"end":<unix end>,"from":"<+CLIP number, may be empty>","rings":<int>}`
+
+Reply `200 {"decision":"ok","accepted":<n>}`. Items are idempotent: the server
+dedupes SMS/DLR on sha256(pdu) per device and calls on (device, from, at). So the firmware
+deletes an item from its queue only after a 200; a retry of the same batch is harmless. An
+item the server cannot decode is counted as accepted and logged (not retried forever).
+Other statuses as for every op (401/403/400/500).
+
+### Heartbeat reply additions
+`delivery_reports` (bool, default true), `forward` = `{"number":"98XXXXXXXX"|null,"after_sec":15,"state":"off|pending|on|failed"}`.
+Firmware sets TP-SRR on new sends while `delivery_reports` is true. Forward state is changed
+only through commands below; the heartbeat values are informational.
+
+### New device commands (`device_command_kind`)
+- `set_call_forward` args `{"number":"98XXXXXXXX","after_sec":5..30}` →
+  `AT+CCFC=2,3,"+97798XXXXXXXX",145,1,<after_sec>`; done ok/failed with the modem reply.
+- `clear_call_forward` args `{}` → `AT+CCFC=2,4`.
+- `check_call_forward` args `{}` → `AT+CCFC=2,2`; result text `on +97798…/15` or `off`.
+`command_done` result for these three is parsed by the server to update `sms_modems.forward_state`.
+
+### Report change
+`report` results' `ref` may now be up to 40 chars: comma-separated TP-MR per part in part
+order (e.g. `"12,13,14"`). The server stores them as `notification_messages.sim_refs smallint[]`.
+
+### Firmware behaviour
+- Init (and after every SIM restart, once READY): `AT+CLIP=1`, `AT+CNMI=2,1,0,1,0`, `AT+CPMS="SM","SM","SM"`.
+  Then `AT+CMGL=4` sweeps stored messages.
+- `+CMTI: "SM",<n>` → `AT+CMGR=<n>` → the line after `+CMGR:` is the PDU → queue `sms` item → `AT+CMGD=<n>`.
+- `+CDS: <len>` → the next line is the status-report PDU → queue `dlr` item.
+- `RING` / `+CLIP: "<num>",...` → call in progress (no `ATH` any more; the network forwards on
+  no-answer). Call ends at `NO CARRIER` or 8 s without `RING` → queue `call` item.
+- Queue persists in LittleFS (`/inbox.q`, cap 100 items, oldest dropped), uploaded by the gateway
+  loop after `report` and before `heartbeat`.
+
+### Server behaviour (migration 20261206130*)
+- `sms`: multipart parts (UDH ref/total/seq) are held in `sms_inbound_parts` and assembled into
+  one `sms_inbound` row when complete, or after 10 min with `[part missing]`. Sender matched to
+  a member (then visitor) by `normalise_msisdn(phone)`.
+- Keywords (whole message, case-insensitive, trimmed): `STOP`, `UNSUBSCRIBE`, `BAND`, `बन्द` →
+  row in `sms_opt_outs` and one confirmation SMS; `START` removes it and confirms.
+  Opted-out numbers get no `announcement` SMS (row `skipped`, `last_error='opted out'`);
+  reminders and receipts still go.
+- `dlr`: matched to this device's `route='sim'` `notification_messages` row with the same
+  `to_address` and the MR in `sim_refs`, sent in the last 3 days, newest first. TP-ST 0x00 →
+  part delivered; all parts → `delivery_status='delivered'`, `delivered_at`. TP-ST ≥ 0x40 →
+  `delivery_status='failed'`. 0x20–0x3F (still trying) ignored.
+- `call`: row in `sim_calls` with `forward_to` = the forwarding number at that moment.
+
+### Firmware deviations (1.2.0)
+These are the places where door-lock-8266 fw 8266-1.2.0 differs from, or adds to, the Phone section above.
+- **The sweep finds messages but does not relay them.** `AT+CMGL=4` collects the indexes of received messages (stat 0/1). Each message is then read again with `AT+CMGR=<n>`, saved to `/inbox.q`, and only then deleted with `AT+CMGD=<n>`. The reason is that a LittleFS write in the middle of a long CMGL listing would stall the loop long enough to overflow the SoftwareSerial buffer. With one `AT+CMGR`, the modem has nothing more to send after the PDU line. Indexes waiting to be read or deleted are kept in RAM bitmaps (0..255).
+- **The sweep repeats every 10 min**, as well as after each SIM (re)start. This recovers a `+CMTI` that was lost on the UART and keeps the SIM storage from filling up.
+- **Stored MO messages are left alone.** Stat 2/3 messages (stored unsent or sent, for example from a phone the SIM was in before) are not relayed and not deleted.
+- **A status report found in SIM storage is sent as `dlr`.** A PDU read by CMGR/CMT is queued as `dlr` when its TP-MTI is 2, and as `sms` otherwise.
+- **`+CMT` is handled too.** A message the modem delivers directly instead of storing it (for example class 0) is queued as `sms`.
+- **Damaged PDUs are dropped.** A PDU line must be hex, and its length must match `1 + SCA + <len>` from the `+CMGR` / `+CMT` / `+CDS` header. A damaged `+CMGR` read stays on the SIM and is read again on the next sweep. A damaged `+CDS` report is lost. Because `+CDS` is unsolicited, it can arrive during a TLS request, and bytes may then be lost. The firmware holds HTTPS back only while its own `AT+CMGR` / `AT+CMGL` is running.
+- **Batches are limited by size as well.** A batch holds at most 10 items and about 1.6 KB of JSON (`INBOX_BATCH_BYTES`), so in practice about 4 SMS PDUs, or 10 calls or reports, go per request. This is to protect the TLS heap. Items are stored as ready-made JSON lines and sent verbatim.
+- **HTTP 400 drops the oldest item after 3 tries.** When `inbound` gets HTTP 400 three times in a row, the oldest item is dropped so that a bad record cannot block the queue. Other non-200 codes retry after 30 s, and 401/403/404 use the usual 5-minute backoff.
+- **`at` / `end` are 0 without a clock.** They are 0 only if the device has no time from any source (NTP, GSM or `server_time`). A call's `end` is the time of the last `RING` when the ringing stopped (8 s timeout), or the time of `NO CARRIER`. `rings` is at least 1. `from` keeps only `0-9 + * #`.
+- **Results of the forwarding commands.** An ok `set_call_forward` reports `on +977XXXXXXXXXX/<after_sec>`, an ok `clear_call_forward` reports `off`, and `check_call_forward` reports `on +977…/<time>` (just `on +977…` when the network gives no time) or `off`. Only `+CCFC` lines with class bit 1 (voice) count. A failure reports the modem's error text (for example `+CME ERROR: …`) or `timeout`. `after_sec` is clamped to 5..30 (default 15). The number goes through the same normalisation as `test_sms`. These commands are refused at once when the SIM is not ready or not registered.
+- **Inbound and dropped counts are local.** The inbound queue length and the number of items dropped as overflow are shown on the web page and in `/status.json`, but they are not sent in the heartbeat.

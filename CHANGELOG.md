@@ -17,6 +17,34 @@ Two conventions worth knowing while reading:
 
 ---
 
+## 2026-12-06 — Phone: SMS replies, call log, call forwarding, delivered ticks
+
+### Added
+
+- **Phone page** (`/phone`, owner + manager): SMS threads per number with the member's
+  name, replies from the console (SIM first, gateway fallback), ✓ sent / ✓✓ delivered /
+  ✗ not delivered on each message, a call log of who rang the gym SIM, and live toasts
+  plus a sidebar badge for new SMS and missed calls. Settings: forward unanswered calls
+  to the owner's phone after 5–30 s (operator call forwarding), delivery reports on/off,
+  and the list of numbers opted out of offers.
+- **STOP / UNSUBSCRIBE / BAND / बन्द** from a member opts their number out of
+  announcements (reminders and receipts still go); START opts back in. Both send one
+  confirmation SMS.
+- **Firmware 8266-1.2.0**: reads incoming SMS and delivery reports off the SIM, logs
+  calls (no more auto hang-up, so the network can forward), runs the forwarding
+  commands, and relays everything through a LittleFS queue that survives reboots. PDUs
+  are decoded in the `sms-modem` Edge Function with `node-pdu`, not on the board.
+
+### Database
+
+- Migrations `20261206130000` … `20261206130300` (applied): `sms_inbound`,
+  `sms_inbound_parts`, `sim_calls`, `sms_opt_outs`, `sms_modem_receipts`, delivery
+  columns on `notification_messages`, forwarding columns on `sms_modems`, the
+  `sms_modem_inbound` device RPC and the `phone_*` staff RPCs. Gate:
+  `supabase/tests/sms_phone.sql`.
+
+---
+
 ## 2026-12-06 — SIM800L SMS gateway on the women-gate board
 
 ### Added
