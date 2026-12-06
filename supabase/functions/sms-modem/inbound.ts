@@ -7,7 +7,7 @@
 type Pdu = any
 
 export type InboundItem =
-  | { k: 'sms'; hash: string; at?: number; from: string; text: string; concat?: { ref: number; total: number; seq: number } }
+  | { k: 'sms'; hash: string; at?: number; from: string; alpha: boolean; text: string; concat?: { ref: number; total: number; seq: number } }
   | { k: 'dlr'; hash: string; at?: number; to: string; mr: number; st: number }
   | { k: 'call'; hash: string; at?: number; end?: number; from: string; rings: number }
   | { k: 'bad'; hash: string }
@@ -78,7 +78,10 @@ export function decodeItem(P: Pdu, it: Record<string, unknown>, hash: string): I
     const total = header?.getSegments?.()
     const seq = header?.getCurrent?.()
     const ref = header?.getPointer?.()
-    const item: InboundItem = { k: 'sms', hash, at, from: String(m.address?.phone ?? ''), text }
+    // Type-of-number 5 is a text sender name ("NTC", or digits a bulk-SMS service
+    // chose): never treated as a phone number by the database.
+    const alpha = m.address?.type?.type === 5
+    const item: InboundItem = { k: 'sms', hash, at, from: String(m.address?.phone ?? ''), alpha, text }
     if (typeof total === 'number' && total > 1 && typeof seq === 'number' && typeof ref === 'number') {
       item.concat = { ref, total, seq }
     }
