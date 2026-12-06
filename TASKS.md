@@ -276,6 +276,8 @@ Context: `PLANNING.md` (architecture) · `docs/PRD.md` (product).
 
 ## Discovered
 
+- [x] Settings: route-based tab bar (General, Notifications, Fees, Gym schedule, Devices) in a shared `settings/layout.tsx`, role-filtered; replaces the link cards and per-page back links.
+
 ### Women-side gate lock, ESP8266 fw 8266-1.0.0 (2026-12-06)
 
 Second door, same branch, any valid member (no backend change). Screenless ESP8266 sketch in
@@ -290,9 +292,19 @@ Second door, same branch, any valid member (no backend change). Screenless ESP82
 - [ ] Door test: valid card opens < 0.5 s, expired card stays shut, attendance row "Device · Women Gate", WiFi off -> cache opens + queue uploads, reboot does not click the relay, one OTA update
 - [ ] Measure WiFi RSSI at the actual gate (Front Desk sits at -85 dBm; add an extender if worse than -80)
 
-### SIM800L SMS gateway (requested 2026-12-06, planning)
+### SIM800L SMS gateway on the women-gate board, fw 8266-1.1.0 (2026-12-06)
 
-- [ ] Use the SIM800L (+ an ESP board) as an SMS gateway for the SaaS notifications/marketing: device pulls queued SMS from Supabase, sends via SIM, reports status; local web UI (signal, SIM, balance, queue, test SMS, restart SIM). Plan first: board, power (4 V / 2 A for SIM800L), 2G coverage, adapter alongside Sparrow/Aakash/SMSPasal.
+SIM first, paid gateway as fallback, owner-only control. Contract: `docs/sms-modem.md`.
+Wiring: `firmware/door-lock-8266/wiring.pdf`.
+
+- [x] Backend: `device_sim` provider, `sms_modems`, `device_commands`, routing in `send_notification_batch`, device RPCs, Edge Function `sms-modem`, gate test `sms_modem.sql`
+- [x] Security: owner-only modem control and key rotation; enabling a modem replaces the key; row lock against the rotate/enable race
+- [x] Console: SMS routing card (status, settings, Restart SIM / balance / test SMS), Via column + filter, SIM modem toggle with new-key dialog
+- [x] Firmware 8266-1.1.0: AT engine, PDU GSM-7/UCS2 multipart, heartbeat/claim/report, SIM restart, network time, local SIM page; flashed to bench board
+- [ ] Hardware: buck set to 4.0 V, wire per `wiring.pdf`, SIM PIN lock off, NET LED blinks every 3 s (2G registered)
+- [ ] Owner registers "Women Gate", turns SIM modem on, flashes the new key
+- [ ] First real SMS: local Test SMS, console "Send test SMS via SIM", a reminder shows "Via SIM"; unplug SIM -> falls back to the paid gateway after 10 min
+- [ ] Later: delivery reports, inbound STOP handling over the SIM
 
 ### RFID reader fw 1.4.1: read reliability, auto reboot, OTA (2026-11-27)
 

@@ -17,6 +17,34 @@ Two conventions worth knowing while reading:
 
 ---
 
+## 2026-12-06 — SIM800L SMS gateway on the women-gate board
+
+### Added
+
+- **The gym's own SIM as SMS route** (d37798c, eb7fc02, a935418). The women-gate
+  NodeMCU drives a SIM800L and pulls queued SMS through the `sms-modem` Edge
+  Function with its device key. SIM goes first while online and under its daily
+  limit; the paid gateway takes anything older than `fallback_after_min` or past
+  `max_sim_attempts`. Console: Settings → Notifications → SMS routing card with
+  live status and Restart SIM / Check balance / Test SMS, a "Via" column in the
+  delivery log, and a SIM modem toggle on Devices. Firmware 8266-1.1.0 adds the
+  AT engine, PDU (GSM-7 + UCS2 Nepali, multipart), network time in place of the
+  DS1307, and a SIM section on `http://women-gate.local/`. Wiring guide:
+  `firmware/door-lock-8266/wiring.pdf`.
+
+### Security
+
+- **SIM modem control is owner-only** (b550ad0, 51926a6, f7e7a34). A modem reads
+  every SMS of the org, so only the owner can turn it on, change its settings or
+  rotate its key; turning a reader into a modem replaces its key (shown once to
+  the owner), and a row lock closes the race with a concurrent manager rotation.
+
+### Database
+
+- Migrations `20261206120000` … `20261206120700` (applied).
+
+---
+
 ## 2026-12-06 — Door lock for the women-side gate (ESP8266)
 
 ### Added
