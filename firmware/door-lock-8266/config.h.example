@@ -20,6 +20,7 @@
 // ---- Backend (do not change unless the Supabase project changes) ----------
 #define RFID_ENDPOINT      "https://hefptanjhwxcuhikuhwd.supabase.co/functions/v1/rfid-check"
 #define RFID_SYNC_ENDPOINT "https://hefptanjhwxcuhikuhwd.supabase.co/functions/v1/rfid-sync"
+#define SMS_MODEM_ENDPOINT "https://hefptanjhwxcuhikuhwd.supabase.co/functions/v1/sms-modem"
 
 // ---- Pins (GPIO numbers; NodeMCU label in brackets) -----------------------
 // The relay sits on GPIO5 because GPIO4/5 are the only pins that stay LOW
@@ -28,14 +29,25 @@
 #define RELAY_ACTIVE_HIGH  1    // 0 for a "low-level trigger" relay board
 #define RC522_SS_PIN       15   // [D8]  SCK=D5 MISO=D6 MOSI=D7 are fixed (hardware SPI)
 #define RC522_RST_PIN      0    // [D3]
-#define I2C_SDA_PIN        4    // [D2]  Tiny RTC SDA
-#define I2C_SCL_PIN        2    // [D4]  Tiny RTC SCL
 // Exit button inside the door. On GPIO16 [D0] wire the button between D0 and
 // 3V3 (that pin has a pull-down, not a pull-up). -1 = no button.
 #define EXIT_BTN_PIN       16
 // Optional active buzzer. -1 = none (the relay click is the only signal).
+// With the SIM800L fitted there is no free pin for it.
 #define BUZZER_PIN         -1
 #define BUZZER_ACTIVE_HIGH 1
+
+// ---- SIM800L SMS gateway (fw 8266-1.1.0, docs/sms-modem.md) ---------------
+// The DS1307 RTC is gone: D2/D4 are the SIM UART now. GPIO3 (RX0) drives the
+// SIM reset, so the USB serial port only prints logs (no serial commands).
+#define SIM_ENABLED        1    // 0 = no SIM800L fitted (serial commands come back)
+#define SIM_RX_PIN         2    // [D4] <- SIM TXD
+#define SIM_TX_PIN         4    // [D2] -> SIM RXD through a 1k/2k divider
+#define SIM_RST_PIN        3    // [RX] -> SIM RST
+// Balance USSD code for the web page button until the console's
+// "balance code" (sms_modems.balance_ussd) arrives with a heartbeat.
+#define SIM_BALANCE_USSD   ""   // e.g. "*400#"
+// #define SMS_MAX_PARTS   6    // longer texts are left to the paid gateway
 
 // ---- Door timing (defaults; also changeable on the web page) --------------
 #define RELAY_OPEN_MS  3000

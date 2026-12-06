@@ -184,3 +184,18 @@ Managers keep every other door-reader action.
   flashed with it, and refuses cards until then. So the setup order is: register the reader,
   turn on its SIM modem, copy the key, flash. No device was a modem when this was applied, so
   no existing modem key needed a one-off rotation.
+
+## Firmware deviations
+These are the places where door-lock-8266 fw 8266-1.1.0 differs from, or adds to, the text above.
+- **Reports go one message at a time.** Each SMS is reported right after it is sent, so a reboot in the middle of a batch cannot lead to a duplicate send. A report that fails is kept (8 at most) and retried after 30 s. No new claim is made while any report is waiting.
+- **Heartbeat runs while paused or while the SIM is down.** It still goes out every 60 s, so the console can show why. A modem that does not answer reports `sim_state: "ERROR"` with `reg_state: "unknown"`, and `last_error` says why (for example `modem not answering (power, wiring?)`). `balance_text` is sent only once after a new balance reading. The heartbeat is skipped while a console command is still running.
+- **Unstarted claims are failed after 8 min.** A claimed SMS is reported `ok:false` when it has not started within 8 minutes of the claim, because door taps kept the gateway quiet or the SIM dropped. The error is `not started within 8 min`. This happens before the server's 10-minute reaper, so the gateway gets the SMS rather than a late duplicate. In the same way, claimed rows are failed at once with `paused on the device` or `SIM not ready`.
+- **`server_time` is a third clock source.** The order is NTP, then GSM network time (`AT+CLTS=1` and `AT+CCLK?`; after NTP syncs, the firmware also writes the time back with `AT+CCLK=`), then the heartbeat's `server_time`. The non-NTP sources are used only until NTP has answered once.
+- **Back off 5 min on 404 too.** As well as 401 and 403, a 404 (function not deployed) or a `decision: "deny"` pauses the gateway for 5 min. The door's own requests are not affected.
+- **Door sync waits while an SMS is sending.** The card sync, the tap upload and gateway HTTPS all wait while an SMS or a USSD reply is in flight. A TLS stall of several seconds would overflow the SoftwareSerial buffer. A tap's own `rfid-check` is never held back. The gateway also skips its turn if the largest free heap block is under 20 KB.
+- **The offline test does not stop the gateway.** It stops only the card server calls.
+- **Limits.** `SMS_MAX_PARTS` is 6 (918 GSM-7 or 402 UCS2 characters), and bodies are capped at 1000 bytes of UTF-8. A longer SMS is reported `ok:false, error:"too long for the SIM"` and goes to the gateway. UCS2 covers the BMP only: emoji are sent as U+FFFD. GSM-7 uses its extension table (`^{}\[~]|€`), and an escape pair is never split across parts.
+- **`parts` and `ref` on reports.** On failure, `parts` is the number of parts already accepted by the network (0..n-1). `ref` lists the `+CMGS` references joined by commas, e.g. `"12,13"`.
+- **`test_sms` runs while paused.** Pause only stops claims. `test_sms` numbers are normalised on the device too: 10 digits `9[678]…` get the `977` prefix.
+- **Command list size.** At most 3 commands are taken from one heartbeat. The rest stay `picked` on the server.
+- **Automatic SIM restarts back off.** Restarts triggered by the firmware (3 timeouts, 5 min unregistered, no answer) wait 0, 5, 10 and 20 minutes, then every 30 minutes, until the SIM registers again. Manual restarts from the console or the web page happen at once.
