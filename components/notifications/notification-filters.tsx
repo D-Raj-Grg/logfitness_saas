@@ -6,6 +6,7 @@ import { Input } from '@/components/ui/input'
 import {
   NOTIFICATION_CHANNELS,
   NOTIFICATION_EVENTS,
+  NOTIFICATION_ROUTES,
   NOTIFICATION_STATUSES,
 } from '@/lib/notifications/labels'
 import { Label } from '@/components/ui/label'
@@ -34,11 +35,13 @@ export function NotificationFilters({
   status,
   event,
   channel,
+  via,
   q,
 }: {
   status: keyof typeof NOTIFICATION_STATUSES
   event: keyof typeof NOTIFICATION_EVENTS
   channel: keyof typeof NOTIFICATION_CHANNELS
+  via: keyof typeof NOTIFICATION_ROUTES
   q: string
 }) {
   const router = useRouter()
@@ -99,6 +102,22 @@ export function NotificationFilters({
           </SelectTrigger>
           <SelectContent>
             {Object.entries(NOTIFICATION_CHANNELS).map(([value, label]) => (
+              <SelectItem key={value} value={value}>
+                {label}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+      </div>
+
+      <div className="flex flex-col gap-2">
+        <Label htmlFor="notification-via">Via</Label>
+        <Select value={via} onValueChange={(value) => navigate({ via: String(value) })}>
+          <SelectTrigger id="notification-via" className="w-44">
+            <SelectValue>{NOTIFICATION_ROUTES[via]}</SelectValue>
+          </SelectTrigger>
+          <SelectContent>
+            {Object.entries(NOTIFICATION_ROUTES).map(([value, label]) => (
               <SelectItem key={value} value={value}>
                 {label}
               </SelectItem>

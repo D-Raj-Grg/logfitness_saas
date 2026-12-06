@@ -7,6 +7,7 @@ import { NotificationsTable } from '@/components/notifications/notifications-tab
 import { Badge } from '@/components/ui/badge'
 import { requireRole } from '@/lib/auth'
 import { listBranches } from '@/lib/db/branches'
+import { listDevices } from '@/lib/db/devices'
 import { listStaff } from '@/lib/db/staff'
 import {
   listNotificationProviders,
@@ -16,6 +17,7 @@ import {
 import {
   NOTIFICATION_CHANNELS,
   NOTIFICATION_EVENTS,
+  NOTIFICATION_ROUTES,
   NOTIFICATION_STATUSES,
   NOTIFICATION_STATUS_SHORT,
 } from '@/lib/notifications/labels'
@@ -52,18 +54,20 @@ export default async function NotificationsPage({
     status: first(raw.status),
     event: first(raw.event),
     channel: first(raw.channel),
+    via: first(raw.via),
     q: first(raw.q),
     page: first(raw.page),
     pageSize: first(raw.pageSize),
   })
   const query = parsed.success ? parsed.data : notificationListQuerySchema.parse({})
 
-  const [result, counts, branches, staffList, providers] = await Promise.all([
+  const [result, counts, branches, staffList, providers, devices] = await Promise.all([
     listNotifications({
       branchIds: scope.branchIds,
       status: query.status === 'all' ? undefined : query.status,
       event: query.event === 'all' ? undefined : query.event,
       channel: query.channel === 'all' ? undefined : query.channel,
+      via: query.via === 'all' ? undefined : query.via,
       q: query.q,
       page: query.page,
       pageSize: query.pageSize,
@@ -75,10 +79,13 @@ export default async function NotificationsPage({
     // Managers cannot read gateway rows -- RLS is owner-only -- so this comes
     // back empty for them, and the "set one up" banner is owner-only too.
     staff.role === 'owner' ? listNotificationProviders() : Promise.resolve([]),
+    // Names for the "SIM" badge on rows a door modem sent.
+    listDevices(),
   ])
 
   const branchNames = Object.fromEntries(branches.map((branch) => [branch.id, branch.name]))
   const staffNames = Object.fromEntries(staffList.map((member) => [member.id, member.full_name]))
+  const deviceNames = Object.fromEntries(devices.map((device) => [device.id, device.name]))
   const hasGateway = providers.some((provider) => provider.is_active)
 
   return (
@@ -136,6 +143,7 @@ export default async function NotificationsPage({
         status={query.status as keyof typeof NOTIFICATION_STATUSES}
         event={query.event as keyof typeof NOTIFICATION_EVENTS}
         channel={query.channel as keyof typeof NOTIFICATION_CHANNELS}
+        via={query.via as keyof typeof NOTIFICATION_ROUTES}
         q={query.q}
       />
 
@@ -143,6 +151,7 @@ export default async function NotificationsPage({
         rows={result.rows}
         branchNames={branchNames}
         staffNames={staffNames}
+        deviceNames={deviceNames}
         canAct={staff.role === 'owner' || staff.role === 'manager'}
       />
 
@@ -155,6 +164,7 @@ export default async function NotificationsPage({
           status: query.status === 'all' ? undefined : query.status,
           event: query.event === 'all' ? undefined : query.event,
           channel: query.channel === 'all' ? undefined : query.channel,
+          via: query.via === 'all' ? undefined : query.via,
           q: query.q || undefined,
           branch: first(raw.branch),
           pageSize: first(raw.pageSize),

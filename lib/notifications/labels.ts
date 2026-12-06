@@ -51,3 +51,22 @@ export const NOTIFICATION_CHANNELS = {
   viber: 'Viber',
   email: 'Email',
 } as const
+
+/** What carried a message, by `notification_messages.provider`. */
+export const NOTIFICATION_PROVIDERS = {
+  sparrow_sms: 'Sparrow SMS',
+  aakash_sms: 'Aakash SMS',
+  smspasal_sms: 'SMSPasal',
+  viber_business: 'Viber Business',
+  resend_email: 'Resend',
+  custom_http: 'Custom gateway',
+  log_only: 'Log only',
+  device_sim: 'SIM (on device)',
+} as const
+
+/** The delivery log's "Via" filter, over `notification_messages.route`. */
+export const NOTIFICATION_ROUTES = {
+  all: 'Any route',
+  sim: 'SIM (on device)',
+  gateway: 'Paid gateway',
+} as const

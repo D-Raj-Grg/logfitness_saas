@@ -22,6 +22,11 @@ export type NotificationListFilter = {
   status?: NotificationStatus
   event?: NotificationEvent
   channel?: NotificationChannel
+  /**
+   * Which route carried it. `gateway` also takes rows from before the SIM
+   * route existed: no route recorded, but a gateway provider set.
+   */
+  via?: 'sim' | 'gateway'
   /** Free text over the recipient address and the message itself. */
   q?: string
   page: number
@@ -65,6 +70,12 @@ export async function listNotifications(
   if (filter.status) request = request.eq('status', filter.status)
   if (filter.event) request = request.eq('event', filter.event)
   if (filter.channel) request = request.eq('channel', filter.channel)
+  if (filter.via === 'sim') request = request.eq('route', 'sim')
+  if (filter.via === 'gateway') {
+    request = request.or(
+      'route.eq.gateway,and(route.is.null,provider.not.is.null,provider.neq.device_sim)'
+    )
+  }
 
   const term = filter.q?.trim()
   if (term) {

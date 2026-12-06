@@ -9,7 +9,9 @@ import {
   rotateDeviceKey as rotateDeviceKeyRpc,
   updateDevice,
 } from '@/lib/db/devices'
+import { setDeviceSmsModem as setDeviceSmsModemRpc } from '@/lib/db/sms-modem'
 import { rpcErrorMessage } from '@/lib/rpc-error'
+import { setDeviceSmsModemSchema } from '@/lib/validation/notifications'
 import {
   deviceIdSchema,
   registerDeviceSchema,
@@ -129,5 +131,34 @@ export async function setDeviceStatus(
   revalidatePath('/settings/devices')
   return {
     success: parsed.data.status === 'disabled' ? 'Reader disabled.' : 'Reader enabled.',
+  }
+}
+
+/**
+ * Mark a reader as also carrying a SIM (docs/sms-modem.md). Turning it on
+ * does not send anything by itself: the device starts pulling SMS once it
+ * runs the SMS firmware and its SIM reports ready.
+ */
+export async function setDeviceSmsModem(
+  deviceId: string,
+  on: boolean
+): Promise<DeviceFormState> {
+  await requireRole(...DEVICE_ROLES)
+
+  const parsed = setDeviceSmsModemSchema.safeParse({ deviceId, on })
+  if (!parsed.success) return { error: 'That reader does not exist.' }
+
+  try {
+    await setDeviceSmsModemRpc(parsed.data.deviceId, parsed.data.on)
+  } catch (error) {
+    return { error: rpcErrorMessage(error, 'The SIM modem setting could not be changed.') }
+  }
+
+  revalidatePath('/settings/devices')
+  revalidatePath('/settings/notifications')
+  return {
+    success: parsed.data.on
+      ? 'SIM modem on. Set it up under Settings → Notifications.'
+      : 'SIM modem off. SMS go through the gateway.',
   }
 }

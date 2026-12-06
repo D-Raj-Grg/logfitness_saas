@@ -25,7 +25,7 @@ export default async function DeviceSettingsPage() {
   return (
     <div className="flex flex-col gap-6">
       <div>
-        <h1 className="text-2xl font-semibold">Devices</h1>
+        <h2 className="text-lg font-semibold">Devices</h2>
         <p className="text-sm text-muted-foreground">
           RFID readers at the door. A member taps their card and is checked in if their
           membership is active and nothing is owed.

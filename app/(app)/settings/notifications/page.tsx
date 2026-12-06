@@ -2,6 +2,7 @@ import Link from 'next/link'
 
 import { ProviderForm } from '@/components/notifications/provider-form'
 import { RulesForm } from '@/components/notifications/rules-form'
+import { SmsRoutingCard } from '@/components/notifications/sms-routing-card'
 import {
   TemplateEditor,
   type TemplateSlot,
@@ -17,6 +18,9 @@ import {
   type NotificationChannel,
   type NotificationEvent,
 } from '@/lib/db/notifications'
+import { listSmsModemDevices } from '@/lib/db/sms-modem'
+import { DEFAULT_TIMEZONE, todayInTimezone } from '@/lib/format'
+import { NOTIFICATION_PROVIDERS } from '@/lib/notifications/labels'
 
 const CHANNELS: NotificationChannel[] = ['sms', 'viber', 'email']
 const CHANNEL_LABELS: Record<NotificationChannel, string> = {
@@ -37,13 +41,22 @@ const EDITABLE_EVENTS: NotificationEvent[] = [
   // event is out: a template saved for it would break that app's template list.
 ]
 
+/**
+ * The instant the page rendered, handed to the SMS routing card so its first
+ * client render judges "online" against the same clock as the server did.
+ */
+function serverNow() {
+  return Date.now()
+}
+
 export default async function NotificationSettingsPage() {
   const staff = await requireRole('owner')
 
-  const [providers, rules, templates] = await Promise.all([
+  const [providers, rules, templates, modemDevices] = await Promise.all([
     listNotificationProviders(),
     listNotificationRules(),
     listNotificationTemplates(),
+    listSmsModemDevices(),
   ])
 
   // The credential flags and the template previews both depend on the first
@@ -95,10 +108,13 @@ export default async function NotificationSettingsPage() {
     })
   ) as Record<NotificationChannel, (typeof providers)[number] | null>
 
+  const smsGateway = byChannel.sms
+  const renderedAt = serverNow()
+
   return (
     <div className="flex flex-col gap-6">
       <div>
-        <h1 className="text-2xl font-semibold">Notifications</h1>
+        <h2 className="text-lg font-semibold">Notifications</h2>
         <p className="text-sm text-muted-foreground">
           Which gateway carries your messages, when reminders go out, and what
           they say.{' '}
@@ -109,13 +125,27 @@ export default async function NotificationSettingsPage() {
         </p>
       </div>
 
+      <SmsRoutingCard
+        devices={modemDevices}
+        gateway={
+          smsGateway
+            ? {
+                label: NOTIFICATION_PROVIDERS[smsGateway.provider] ?? smsGateway.provider,
+                active: smsGateway.is_active,
+              }
+            : null
+        }
+        today={todayInTimezone(DEFAULT_TIMEZONE)}
+        renderedAt={renderedAt}
+      />
+
       <div className="rounded-lg border border-dashed p-4 text-sm text-muted-foreground">
         Every gym uses its own SMS account, so the credits and the sender ID are
         yours. Tokens are stored encrypted and cannot be read back from this
         screen, only replaced or cleared.
       </div>
 
-      <Tabs defaultValue="sms" className="gap-4">
+      <Tabs id="sms-gateway" defaultValue="sms" className="scroll-mt-6 gap-4">
         {/* The state of all three channels is on the tabs themselves. A gym that
             has SMS working and email half-configured should not have to click
             twice to find that out. */}

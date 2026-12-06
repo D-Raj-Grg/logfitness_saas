@@ -19,12 +19,21 @@ import {
   upsertNotificationTemplate,
 } from '@/lib/db/notifications'
 import type { GatewayBalance } from '@/lib/db/notifications'
+import {
+  queueDeviceCommand,
+  readDeviceCommand,
+  updateSmsModemSettings,
+} from '@/lib/db/sms-modem'
+import type { DeviceCommandView } from '@/lib/notifications/sms-modem'
+import { rpcErrorMessage } from '@/lib/rpc-error'
 import type { Json } from '@/lib/types/database'
 import {
   notificationProviderFormSchema,
   notificationRuleFormSchema,
   notificationTemplateFormSchema,
   notificationTestSendSchema,
+  smsModemCommandSchema,
+  smsModemSettingsSchema,
   type NotificationProviderInput,
 } from '@/lib/validation/notifications'
 
@@ -393,5 +402,101 @@ export async function pollGatewayBalance(
     return await readGatewayBalance(parsed.data)
   } catch (error) {
     return { pending: false, routes: null, error: dbErrorMessage(error), checked_at: null }
+  }
+}
+
+// --------------------------------------------------------------------------
+// SIM modem (docs/sms-modem.md). Owners and managers, the same pair the
+// queue_device_command and update_sms_modem_settings RPCs allow.
+// --------------------------------------------------------------------------
+
+const MODEM_ROLES = ['owner', 'manager'] as const
+
+const MODEM_FIELD_LABELS: Record<string, string> = {
+  dailyLimit: 'Daily limit',
+  fallbackAfterMin: 'Hand over after',
+  maxSimAttempts: 'SIM tries',
+  balanceUssd: 'Balance code',
+}
+
+export async function saveSmsModemSettings(
+  _prevState: NotificationSettingsState,
+  formData: FormData
+): Promise<NotificationSettingsState> {
+  await requireRole(...MODEM_ROLES)
+
+  const parsed = smsModemSettingsSchema.safeParse({
+    deviceId: formData.get('deviceId'),
+    enabled: formData.get('enabled') === 'on',
+    dailyLimit: formData.get('dailyLimit'),
+    fallbackAfterMin: formData.get('fallbackAfterMin'),
+    maxSimAttempts: formData.get('maxSimAttempts'),
+    balanceUssd: formData.get('balanceUssd'),
+  })
+  if (!parsed.success) {
+    const fieldErrors = z.flattenError(parsed.error).fieldErrors
+    const first = Object.entries(fieldErrors).find(([, messages]) => messages?.length)
+    return {
+      error: first
+        ? `${MODEM_FIELD_LABELS[first[0]] ?? first[0]}: ${first[1]?.[0]}`
+        : 'That did not save. Check the form and try again.',
+      fieldErrors,
+    }
+  }
+
+  try {
+    await updateSmsModemSettings(parsed.data)
+  } catch (error) {
+    return { error: rpcErrorMessage(error, 'The SIM settings could not be saved.') }
+  }
+
+  revalidatePath('/settings/notifications')
+  return {
+    success: parsed.data.enabled
+      ? 'SIM settings saved.'
+      : 'Saved. The SIM is off, so every SMS goes through the gateway.',
+  }
+}
+
+/**
+ * Queue one command for the modem. The device pulls it on its next heartbeat
+ * (every 60 s), so the result is collected by pollDeviceCommand afterwards.
+ */
+export async function queueSmsModemCommand(
+  input: unknown
+): Promise<{ command?: DeviceCommandView; error?: string }> {
+  await requireRole(...MODEM_ROLES)
+
+  const parsed = smsModemCommandSchema.safeParse(input)
+  if (!parsed.success) {
+    const issue = parsed.error.issues[0]
+    return { error: issue?.message ?? 'That command is not valid.' }
+  }
+
+  const args =
+    parsed.data.command === 'test_sms'
+      ? { to: parsed.data.to.replace(/[\s-]/g, ''), body: parsed.data.body }
+      : {}
+
+  try {
+    const command = await queueDeviceCommand(parsed.data.deviceId, parsed.data.command, args)
+    return { command }
+  } catch (error) {
+    return { error: rpcErrorMessage(error, 'The command could not be queued.') }
+  }
+}
+
+export async function pollDeviceCommand(
+  commandId: string
+): Promise<{ command: DeviceCommandView | null; error?: string }> {
+  await requireRole(...MODEM_ROLES)
+
+  const parsed = z.uuid().safeParse(commandId)
+  if (!parsed.success) return { command: null, error: 'That command does not exist.' }
+
+  try {
+    return { command: await readDeviceCommand(parsed.data) }
+  } catch (error) {
+    return { command: null, error: rpcErrorMessage(error, 'Could not read the command.') }
   }
 }
