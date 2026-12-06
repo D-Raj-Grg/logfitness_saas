@@ -48,6 +48,8 @@
 // "balance code" (sms_modems.balance_ussd) arrives with a heartbeat.
 #define SIM_BALANCE_USSD   ""   // e.g. "*400#"
 // #define SMS_MAX_PARTS   6    // longer texts are left to the paid gateway
+// fw 8266-1.2.0 phone features (inbound SMS, calls, call forwarding, delivery
+// reports) need no settings here: they are on with the SIM, configured from the console.
 
 // ---- Door timing (defaults; also changeable on the web page) --------------
 #define RELAY_OPEN_MS  3000

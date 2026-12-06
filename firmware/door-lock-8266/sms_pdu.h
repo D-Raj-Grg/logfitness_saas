@@ -11,6 +11,7 @@
 //   153 septets (GSM-7, one fill bit after the UDH) or 67 UCS2 characters a part.
 //   An escape pair is never split across two parts.
 // - No validity period (first octet 0x01, or 0x41 with a UDH), SMSC from the SIM ("00").
+//   With `srr` (fw 8266-1.2.0) TP-SRR asks for a delivery report: 0x21, or 0x61 with a UDH.
 
 #ifndef SMS_PDU_H
 #define SMS_PDU_H
@@ -197,8 +198,9 @@ struct BitPack {
 
 // Builds part `part` (0-based) as a hex PDU in `out`. Returns the TPDU length for
 // AT+CMGS (octets after the SMSC field), 0 on error. `to` = digits only.
+// `srr` sets TP-SRR (status report request).
 inline int buildPart(const char *to, const char *text, const Plan &p, uint8_t part,
-                     uint8_t ref, char *out, size_t outSize) {
+                     uint8_t ref, char *out, size_t outSize, bool srr = false) {
   if (p.parts == 0 || part >= p.parts || outSize < 4) return 0;
   size_t digits = strlen(to);
   if (digits < 3 || digits > 15) return 0;
@@ -208,7 +210,7 @@ inline int buildPart(const char *to, const char *text, const Plan &p, uint8_t pa
   HexOut h = { out, outSize, 0, true };
   out[0] = '\0';
   h.byte(0x00);                      // SMSC: use the one stored on the SIM
-  h.byte(multi ? 0x41 : 0x01);       // SMS-SUBMIT, UDHI if multipart, no VP
+  h.byte((uint8_t)((multi ? 0x41 : 0x01) | (srr ? 0x20 : 0x00)));  // SMS-SUBMIT, UDHI if multipart, SRR, no VP
   h.byte(0x00);                      // message reference (set by the phone)
   h.byte((uint8_t)digits);           // destination length in digits
   h.byte(0x91);                      // international, ISDN

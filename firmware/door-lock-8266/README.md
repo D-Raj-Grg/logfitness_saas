@@ -23,6 +23,9 @@ Logic is ported from rfid-check-in **fw 1.4.2**:
 - **SMS gateway (fw 8266-1.1.0):** a SIM800L on the same board sends the gym's SMS
   from its own SIM first; the paid gateway is the fallback. See "SIM800L SMS
   gateway" below and the contract in `docs/sms-modem.md`.
+- **Phone line (fw 8266-1.2.0):** inbound SMS, delivery reports and incoming calls
+  are relayed to the console. Calls are forwarded by the network on no-answer, and the
+  forwarding is set from the console. See "Phone" below.
 
 There is no OLED, keypad or door QR (the QR needs a screen). The relay click is the
 member's answer. A buzzer is optional (see Pins).
@@ -80,7 +83,7 @@ the 1000 µF capacitor right at the module's VCC/GND. `UNDER-VOLTAGE` in the log
 
 **Boot check (GPIO2):** D4/GPIO2 must be HIGH while the ESP8266 boots, and the SIM's
 TXD now sits on it. With everything wired, power-cycle the board 3 times: it must boot
-every time (`[boot] ... fw 8266-1.1.0` in the log). If it hangs with a blank log, the
+every time (`[boot] ... fw 8266-1.2.0` in the log). If it hangs with a blank log, the
 SIM is pulling D4 low at power-up (usually: SIM unpowered while the ESP is powered).
 Power both from the same switch, or add a 10 kΩ pull-up from D4 to 3V3.
 
@@ -119,7 +122,7 @@ arduino-cli upload  --fqbn "esp8266:esp8266:nodemcuv2:xtal=160,eesz=4M2M" -p /de
 3. Flash over USB and open the Serial Monitor at 115200. A good boot looks like this:
 
    ```
-   [boot] Lord of Gyms door lock fw 8266-1.1.0, label "Women Gate"
+   [boot] Lord of Gyms door lock fw 8266-1.2.0, label "Women Gate"
    [sim] SIM800L on RX GPIO2 / TX GPIO4 / RST GPIO3, 9600 baud
    [rc522] version 0x92
    [wifi] connected, IP 192.168.100.x, RSSI -6x dBm
@@ -198,6 +201,43 @@ ok/error). Buttons: **Restart SIM**, **Check balance**, **Pause / Resume SMS**
 (saved; the paid gateway takes everything while paused). **Test SMS** sends from the
 SIM at once; it is only logged on the page, not reported to the server.
 
+### Phone: inbox, calls, forwarding, delivery reports (fw 8266-1.2.0)
+
+The SIM is also the gym's phone line (contract: `docs/sms-modem.md`, "Phone"). The owner
+and managers read and reply on the console **Phone** page.
+
+- **Setup after every SIM (re)start:** `AT+CLIP=1` (caller id), `AT+CNMI=2,1,0,1,0`
+  (new SMS → `+CMTI` index, delivery reports → `+CDS`), `AT+CPMS="SM","SM","SM"`,
+  then `AT+CMGL=4` sweeps what is already stored. The sweep runs again every 10 min.
+- **Inbound SMS:** each stored message is read with `AT+CMGR=<n>`. The raw PDU hex is
+  saved to the inbox and only then deleted from the SIM (`AT+CMGD=<n>`). The device never
+  decodes the text, because the server does. The PDU length is checked against the
+  `+CMGR` header, so a read damaged on the UART stays on the SIM for the next sweep.
+  Door sync and gateway HTTPS wait while a read is in flight.
+- **Delivery reports:** while the heartbeat's `delivery_reports` is true (the default),
+  every SMS sent asks for a report (TP-SRR). A `+CDS` report PDU goes to the inbox as
+  `dlr`. `report` now carries every part's reference (`"12,13,14"`).
+- **Calls:** a call is never answered, and there is no `ATH` any more, so the network
+  can forward it on no-answer. `RING` / `+CLIP` start a call. It ends at `NO CARRIER`, or
+  8 s after the last `RING`. It then goes to the inbox as `call` with the number
+  (empty if withheld) and the ring count.
+- **Call forwarding** from the console: `set_call_forward` → `AT+CCFC=2,3,"+977…",145,1,<s>`,
+  `clear_call_forward` → `AT+CCFC=2,4`, `check_call_forward` → `AT+CCFC=2,2`. The result
+  is `on +97798…/15` or `off`, or the modem's error. These commands need the SIM ready
+  and registered, and allow 30 s for the network.
+- **Inbox** `/inbox.q` in LittleFS: one JSON item a line, at most 100 (the oldest is
+  dropped). It survives reboots and updates. The gateway sends it after reports and
+  before the heartbeat, `op:"inbound"`, up to 10 items or ~1.6 KB a request. An item is
+  removed only after HTTP 200. If the server returns HTTP 400 three times in a row, the
+  oldest item is dropped so that one bad record cannot block the rest.
+
+The web page adds **Inbound waiting** (and "ringing" during a call), **Delivery reports**,
+and a **Recent inbound** list of the last 10. Each row has the time, the number masked
+(`98xxxxx123`, or `name` for an alphanumeric sender) and one of: `SMS (n chars hex)`,
+`call, n rings`, or `report #ref delivered / pending / failed`. `/status.json` adds
+`sim.inbound`, `sim.inbox_queued`, `sim.inbox_dropped`, `sim.call_active` and
+`sim.delivery_reports`.
+
 ## Security
 
 These are the same trade-offs as the ESP32 reader (`../rfid-check-in/README.md`
@@ -222,6 +262,8 @@ wires can open the door without a card.
 | Signal under ~ -95 dBm (csq < 9) | Antenna not fitted or inside a metal box |
 | SMS fail `+CMS ERROR: 500` / `no +CMGS reply` | Network refused it: no credit, or the SIM has no SMSC; check the balance and try a Test SMS |
 | SMS fail `+CMS ERROR: 304` / `PDU encoding failed` | A firmware bug: note the text and report it |
+| `[inbox] SMS PDU damaged on the UART` | Bytes were lost on the SIM serial line (noise, or a long stall). The message stays on the SIM and is read again within 10 min |
+| `check_call_forward` fails with `+CME ERROR` | The operator does not offer forwarding on no-answer for this SIM, or there is no credit |
 | Balance `USSD not supported` / `no USSD reply` | Wrong code for the operator (NTC `*400#`, Ncell `*101#`), or the network is busy: try again |
 | Web page: gateway `HTTP 403 ... retry in 5 min` | The device is not marked **SIM modem** in the console, or the reader is disabled |
 | Web page: gateway `HTTP 404` | The `sms-modem` Edge Function is not deployed yet |
