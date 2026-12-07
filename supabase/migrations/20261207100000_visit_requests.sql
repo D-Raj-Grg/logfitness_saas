@@ -19,6 +19,13 @@
 -- a repeat answers ok, writes no new row and moves that booking to the newly
 -- asked day. The answer never depends on whether the phone is a member's or an
 -- earlier visitor's.
+--
+-- Superseded in part (this file is as applied; read these with it):
+--   * 20261207100100 sets Hetauda's opens_at/closes_at back to null -- the
+--     door QR (member_door_check_in) reads them. Booking uses the 21:15 fallback.
+--   * 20261207100200: a repeat no longer moves the open booking (no update at
+--     all), one org-level lock covers dedupe + cap + insert, and
+--     mark_visitor_arrived refuses anything but an un-arrived app booking.
 
 -- 1. Columns ------------------------------------------------------------------
 alter table public.visitors

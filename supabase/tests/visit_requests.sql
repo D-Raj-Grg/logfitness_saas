@@ -113,6 +113,9 @@ begin
   t := 'public.send_visitor_welcome(public.visitors)';
   assert not has_function_privilege('anon', t, 'execute'), 'anon can send a welcome';
   assert not has_function_privilege('authenticated', t, 'execute'), 'authenticated can send a welcome';
+  t := 'public.visit_booking_context(text)';
+  assert not has_function_privilege('anon', t, 'execute'), 'anon can read the booking context';
+  assert not has_function_privilege('authenticated', t, 'execute'), 'authenticated can read the booking context';
 
   -- as the Edge Function ----------------------------------------------------------
   execute 'set local role service_role';
@@ -167,17 +170,22 @@ begin
   assert v.branch_id = br_a1, 'not the single active branch';
   assert v.note like '%12 months%' and v.note like '%Morning, please%', format('note: %s', v.note);
 
-  -- a repeat within 24 h: ok, still one row (the latest day wins)
-  result := public.public_visit_request('visit-alpha-test', 'Sita Rai', '9841111111', first_a);
+  -- a repeat within 24 h: the stranger's answer for the asked day, nothing written,
+  -- the open booking untouched (a phone number alone cannot move someone's visit)
+  t := v.note;
+  result := public.public_visit_request('visit-alpha-test', 'Someone Else', '9841111111', first_a,
+                                        '1 month', 'Move it please');
   assert result = jsonb_build_object('result', 'ok', 'visit_on', first_a::text), format('repeat: %s', result);
   select count(*) into n from public.visitors where org_id = org_a and phone = '9841111111';
   assert n = 1, format('a repeat made %s rows', n);
-  result := public.public_visit_request('visit-alpha-test', 'Sita Rai', '9841111111', good_a);
-  assert result ->> 'result' = 'ok', format('second repeat: %s', result);
+  result := public.public_visit_request('visit-alpha-test', 'Sita Rai', '+9779841111111', good_a);
+  assert result = jsonb_build_object('result', 'ok', 'visit_on', good_a::text), format('second repeat: %s', result);
   select count(*) into n from public.visitors where org_id = org_a and phone = '9841111111';
   assert n = 1, format('a second repeat made %s rows', n);
   select * into v from public.visitors where org_id = org_a and phone = '9841111111';
-  assert v.visited_on = good_a, 'the repeat did not move the day';
+  assert v.visited_on = good_a, format('a repeat moved the day to %s', v.visited_on);
+  assert v.note = t, format('a repeat rewrote the note: %s', v.note);
+  assert v.full_name = 'Sita Rai', format('a repeat rewrote the name: %s', v.full_name);
 
   -- refusals: nothing is written ---------------------------------------------------------
   select count(*) into n from public.visitors where org_id = org_a;
@@ -255,6 +263,25 @@ begin
   select source into t from public.visitors where id = desk_b;
   assert t = 'desk', format('desk default source: %s', t);
 
+  -- Arrived is only for an app booking: a desk visitor is refused, no second welcome
+  perform set_config('request.jwt.claims', json_build_object(
+    'sub', gen_random_uuid()::text, 'role', 'authenticated',
+    'org_id', org_b::text, 'staff_id', st_b_desk::text,
+    'staff_role', 'front_desk', 'branch_ids', json_build_array(br_b1::text)
+  )::text, true);
+  execute 'set local role authenticated';
+  failed := false;
+  begin
+    perform public.mark_visitor_arrived(desk_b);
+  exception when check_violation then failed := true;
+  end;
+  assert failed, 'a desk visitor was marked arrived';
+  execute 'reset role';
+  select count(*) into n from public.notification_messages where visitor_id = desk_b;
+  assert n = 1, format('refusing a desk visitor left %s messages', n);
+  select arrived_at is null into failed from public.visitors where id = desk_b;
+  assert failed, 'the refused desk visitor got an arrived_at';
+
   -- the desk marks the app booking arrived ----------------------------------------------------
   -- a trainer may not
   perform set_config('request.jwt.claims', json_build_object(
@@ -309,7 +336,13 @@ begin
   )::text, true);
   execute 'set local role authenticated';
   perform public.mark_visitor_arrived(app_b);
-  perform public.mark_visitor_arrived(app_b);  -- a second tap changes nothing
+  -- a second tap is refused and sends nothing more
+  failed := false;
+  begin
+    perform public.mark_visitor_arrived(app_b);
+  exception when check_violation then failed := true;
+  end;
+  assert failed, 'an already-arrived booking was marked arrived again';
   execute 'reset role';
 
   select * into v from public.visitors where id = app_b;
