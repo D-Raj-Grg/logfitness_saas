@@ -28,7 +28,7 @@ export type NavItem = {
   icon: LucideIcon
   roles: StaffRole[]
   /** Which live count (if any) hangs on this link; the layout supplies the numbers. */
-  badgeKey?: 'renewalRequests' | 'phone'
+  badgeKey?: 'renewalRequests' | 'phone' | 'visitRequests'
 }
 
 const ALL_ROLES: StaffRole[] = ['owner', 'manager', 'front_desk', 'trainer']
@@ -45,6 +45,8 @@ export const NAV_ITEMS: NavItem[] = [
     href: '/visitors',
     icon: DoorOpen,
     roles: ALL_ROLES,
+    // Visits booked in the members' app that nobody has acted on yet.
+    badgeKey: 'visitRequests',
   },
   {
     title: 'Members',

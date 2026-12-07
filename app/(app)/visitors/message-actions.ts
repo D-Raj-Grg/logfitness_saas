@@ -9,6 +9,8 @@ import {
   sendVisitorNotification,
   type VisitorMessagePreview,
 } from '@/lib/db/notifications'
+import { getVisitor } from '@/lib/db/visitors'
+import { isPendingAppBooking } from '@/lib/visitor-booking'
 import {
   visitorMessageEventSchema,
   visitorMessageSchema,
@@ -41,6 +43,28 @@ function dbErrorMessage(error: unknown) {
  */
 const MESSAGE_ROLES = ['owner', 'manager', 'front_desk'] as const
 
+/**
+ * Owner decision (2026-12-07): someone who booked a visit in the app gets no
+ * text of any kind until the desk marks them Arrived. Postgres enforces it
+ * (`visitor_message_target` refuses, which is what Gym Tross hits too); this
+ * says it before the round trip, in the database's own words, and the row menu
+ * hides the actions. Returns the sentence to show, or null when the visitor may
+ * be messaged. A booking that has become a member is not "waiting": the
+ * database answers that one ("message them from their profile").
+ */
+async function pendingBookingRefusal(visitorId: string) {
+  try {
+    const visitor = await getVisitor(visitorId)
+    if (visitor && isPendingAppBooking(visitor)) {
+      return 'That visitor booked in the app and has not arrived yet -- mark them Arrived first'
+    }
+    return null
+  } catch {
+    // Could not tell: the rule is the owner's, so nothing is sent on a guess.
+    return 'Something went wrong. Try again.'
+  }
+}
+
 export type VisitorMessagePreviewResult =
   | { preview: VisitorMessagePreview; error?: never }
   | { preview?: never; error: string }
@@ -60,6 +84,9 @@ export async function previewVisitorMessage(
     .object({ visitorId: z.uuid(), event: visitorMessageEventSchema })
     .safeParse({ visitorId, event })
   if (!parsed.success) return { error: 'There is nothing to send.' }
+
+  const refusal = await pendingBookingRefusal(parsed.data.visitorId)
+  if (refusal) return { error: refusal }
 
   try {
     const preview = await previewVisitorNotification(parsed.data.visitorId, parsed.data.event)
@@ -90,6 +117,9 @@ export async function sendVisitorMessage(
   if (!parsed.success) {
     return { fieldErrors: z.flattenError(parsed.error).fieldErrors }
   }
+
+  const refusal = await pendingBookingRefusal(parsed.data.visitorId)
+  if (refusal) return { error: refusal }
 
   try {
     await sendVisitorNotification({
@@ -124,6 +154,9 @@ export async function sendVisitorWelcome(
   if (!parsed.success) {
     return { error: 'That visitor could not be found.' }
   }
+
+  const refusal = await pendingBookingRefusal(parsed.data.visitorId)
+  if (refusal) return { error: refusal }
 
   try {
     // No body: `send_visitor_notification` renders the template itself, which

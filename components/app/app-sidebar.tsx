@@ -27,6 +27,7 @@ export type SidebarBadges = Partial<Record<NonNullable<NavItem['badgeKey']>, num
 const BADGE_NOUNS = {
   renewalRequests: 'pending renewal request',
   phone: 'unread SMS or missed call',
+  visitRequests: 'new app visit booking',
 } as const
 
 export function AppSidebar({

@@ -17,6 +17,43 @@ Two conventions worth knowing while reading:
 
 ---
 
+## 2026-12-07 — App visit bookings on the Visitors list
+
+### Added
+
+- **Visits booked in the members' app** (branch `feat/visit-requests`). A signed-out person
+  picks a day in the app and the booking lands on **Visitors** as a row marked **App**, reading
+  "Wants to visit {date}" (and "Wanted to visit" once the day has gone by without them). The new
+  **Source** filter "From app" lists the soonest day first. **Arrived** (owner, manager, front
+  desk) is one tap when they walk in: the visit is dated today, a new row becomes contacted and
+  the welcome SMS goes out if the gym's rule is on. A sidebar badge on Visitors counts app
+  bookings still `new`.
+- **Match hint for the desk**: an app row says "Matches member M00xxx" when the number is a
+  member's and "Visited before" when an earlier desk visitor (or arrived booking) has it, matched
+  on the normalised number. Staff only; the booking endpoint answers a member and a stranger
+  identically.
+- **Edge Function `visit-request`**: `GET ?org=<slug>` (or `POST {action:"days"}`) returns the
+  bookable days, a `POST` books. Per-IP limits of 60 reads and 5 bookings an hour; keyed on
+  `sb-forwarded-for`.
+
+### Changed
+
+- **No text reaches an app booker before Arrived** (owner decision). The welcome on insert, the
+  daily follow-ups and visitor announcements (and their audience count) skip an un-arrived app
+  booking, and so does a by-hand send: `visitor_message_target` now refuses an un-arrived
+  booking, which covers the console and Gym Tross alike. The row menu hides "Send welcome SMS"
+  and "Send message…" for it.
+
+### Database
+
+- Migrations `20261207100000` … `20261207100300` (applied): `visitors.source` and
+  `visitors.arrived_at`, `public_visit_days`, `public_visit_request` (service role only),
+  `mark_visitor_arrived`, `send_visitor_welcome`; `visitor_message_target` refuses an
+  un-arrived app booking. LOG's Saturday weekly-off is set. Gate:
+  `supabase/tests/visit_requests.sql`.
+
+---
+
 ## 2026-12-06 — Phone: SMS replies, call log, call forwarding, delivered ticks
 
 ### Added

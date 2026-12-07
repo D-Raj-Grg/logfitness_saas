@@ -8,7 +8,7 @@ import { VisitorsTable } from '@/components/visitors/visitors-table'
 import { requireStaff } from '@/lib/auth'
 import { listBranches } from '@/lib/db/branches'
 import { listPlans } from '@/lib/db/plans'
-import { listVisitors, type VisitorStatus } from '@/lib/db/visitors'
+import { listAppBookingHints, listVisitors, type VisitorStatus } from '@/lib/db/visitors'
 import { todayInTimezone } from '@/lib/format'
 import { resolveBranchScope } from '@/lib/scope'
 import {
@@ -43,6 +43,7 @@ export default async function VisitorsPage({
   const parsed = visitorListQuerySchema.safeParse({
     view: first(raw.view),
     kind: first(raw.kind),
+    source: first(raw.source),
     q: first(raw.q),
     page: first(raw.page),
     pageSize: first(raw.pageSize),
@@ -54,6 +55,7 @@ export default async function VisitorsPage({
       branchIds: scope.branchIds,
       status: VIEWS[query.view],
       kind: query.kind === 'all' ? undefined : query.kind,
+      source: query.source === 'all' ? undefined : query.source,
       q: query.q,
       page: query.page,
       pageSize: query.pageSize,
@@ -61,6 +63,10 @@ export default async function VisitorsPage({
     listBranches(),
     listPlans(),
   ])
+
+  // Staff-only: whether an app booking's number is a member's, or an earlier
+  // visitor's. Never computed anywhere the booking's own caller can reach.
+  const hints = await listAppBookingHints(result.rows)
 
   const branchNames = Object.fromEntries(branches.map((branch) => [branch.id, branch.name]))
   const planNames = Object.fromEntries(plans.map((plan) => [plan.id, plan.name]))
@@ -71,6 +77,12 @@ export default async function VisitorsPage({
     staff.role === 'owner'
       ? branches
       : branches.filter((branch) => staff.branchIds.includes(branch.id))
+
+  // Owner, manager and front desk work the callback list; a trainer logs the
+  // walk-in and stops there. `visitor_message_target` and
+  // `mark_visitor_arrived` draw the same line.
+  const canWorkCallbacks =
+    staff.role === 'owner' || staff.role === 'manager' || staff.role === 'front_desk'
 
   const context: VisitorFormContext = {
     branches: writableBranches.map(({ id, name }) => ({ id, name })),
@@ -94,7 +106,12 @@ export default async function VisitorsPage({
         <NewVisitorButton context={context} />
       </div>
 
-      <VisitorFilters view={query.view} kind={query.kind} q={query.q} />
+      <VisitorFilters
+        view={query.view}
+        kind={query.kind}
+        source={query.source}
+        q={query.q}
+      />
 
       <VisitorsTable
         rows={result.rows}
@@ -102,13 +119,10 @@ export default async function VisitorsPage({
         showBranch={branches.length > 1}
         planNames={planNames}
         canDelete={staff.role === 'owner' || staff.role === 'manager'}
-        // The desk chases callbacks; a trainer logs the walk-in and stops
-        // there. `visitor_message_target` draws the same line.
-        canMessage={
-          staff.role === 'owner' ||
-          staff.role === 'manager' ||
-          staff.role === 'front_desk'
-        }
+        canMessage={canWorkCallbacks}
+        canMarkArrived={canWorkCallbacks}
+        hints={hints}
+        today={context.today}
       />
 
       <Pagination
@@ -121,6 +135,7 @@ export default async function VisitorsPage({
           // list to the default view.
           view: query.view === 'open' ? undefined : query.view,
           kind: query.kind === 'all' ? undefined : query.kind,
+          source: query.source === 'all' ? undefined : query.source,
           q: query.q || undefined,
           branch: first(raw.branch),
           pageSize: first(raw.pageSize),
