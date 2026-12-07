@@ -40,14 +40,16 @@ Two conventions worth knowing while reading:
 
 - **No text reaches an app booker before Arrived** (owner decision). The welcome on insert, the
   daily follow-ups and visitor announcements (and their audience count) skip an un-arrived app
-  booking. The row menu hides "Send welcome SMS" and "Send message…" for it, and the message
-  server actions refuse it.
+  booking, and so does a by-hand send: `visitor_message_target` now refuses an un-arrived
+  booking, which covers the console and Gym Tross alike. The row menu hides "Send welcome SMS"
+  and "Send message…" for it.
 
 ### Database
 
-- Migrations `20261207100000` … `20261207100200` (applied): `visitors.source` and
+- Migrations `20261207100000` … `20261207100300` (applied): `visitors.source` and
   `visitors.arrived_at`, `public_visit_days`, `public_visit_request` (service role only),
-  `mark_visitor_arrived`, `send_visitor_welcome`. LOG's Saturday weekly-off is set. Gate:
+  `mark_visitor_arrived`, `send_visitor_welcome`; `visitor_message_target` refuses an
+  un-arrived app booking. LOG's Saturday weekly-off is set. Gate:
   `supabase/tests/visit_requests.sql`.
 
 ---

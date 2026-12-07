@@ -3,7 +3,9 @@
 -- public_visit_request() with the service role. The row is a `visitors` row with
 -- source = 'app' that receives no SMS of any kind -- no welcome, no follow-up,
 -- no announcement -- until the desk marks it Arrived (mark_visitor_arrived),
--- after which it is an ordinary visitor.
+-- after which it is an ordinary visitor. That includes the desk's by-hand sends
+-- (preview / send_visitor_notification, which Gym Tross calls): they are refused
+-- for an un-arrived app booking inside visitor_message_target and work after Arrived.
 --
 -- Seeds three orgs, drives the real RPCs as the Edge Function (service_role, no
 -- JWT claims) and as desk staff, asserts, then removes its fixtures. A failed
@@ -113,6 +115,9 @@ begin
   t := 'public.send_visitor_welcome(public.visitors)';
   assert not has_function_privilege('anon', t, 'execute'), 'anon can send a welcome';
   assert not has_function_privilege('authenticated', t, 'execute'), 'authenticated can send a welcome';
+  t := 'public.visitor_message_target(uuid, public.notification_channel)';
+  assert not has_function_privilege('anon', t, 'execute'), 'anon can call the visitor message guard';
+  assert not has_function_privilege('authenticated', t, 'execute'), 'authenticated can call the visitor message guard';
   t := 'public.visit_booking_context(text)';
   assert not has_function_privilege('anon', t, 'execute'), 'anon can read the booking context';
   assert not has_function_privilege('authenticated', t, 'execute'), 'authenticated can read the booking context';
@@ -328,6 +333,58 @@ begin
   assert failed, 'another org marked a visitor arrived';
   execute 'reset role';
 
+  -- by-hand SMS to an un-arrived app booking is refused in the database (the staff
+  -- Flutter app cannot hide a button): preview, every send, and the guard itself
+  perform set_config('request.jwt.claims', json_build_object(
+    'sub', gen_random_uuid()::text, 'role', 'authenticated',
+    'org_id', org_b::text, 'staff_id', st_b_desk::text,
+    'staff_role', 'front_desk', 'branch_ids', json_build_array(br_b1::text)
+  )::text, true);
+  execute 'set local role authenticated';
+  failed := false;
+  begin
+    perform * from public.visitor_notification_preview(app_b, 'visitor_welcome'::public.notification_event);
+  exception when check_violation then failed := true;
+  end;
+  assert failed, 'a welcome preview was built for an un-arrived app booking';
+  failed := false;
+  begin
+    perform public.send_visitor_notification(app_b, 'visitor_welcome'::public.notification_event);
+  exception when check_violation then failed := true;
+  end;
+  assert failed, 'a welcome was sent to an un-arrived app booking';
+  failed := false;
+  begin
+    perform public.send_visitor_notification(app_b, 'visitor_follow_up'::public.notification_event);
+  exception when check_violation then failed := true;
+  end;
+  assert failed, 'a follow-up was sent to an un-arrived app booking';
+  failed := false;
+  begin
+    perform public.send_visitor_notification(app_b, 'custom_message'::public.notification_event,
+                                             'sms'::public.notification_channel, 'Hello before arriving');
+  exception when check_violation then failed := true;
+  end;
+  assert failed, 'a custom message was sent to an un-arrived app booking';
+  execute 'reset role';
+  -- the guard itself, as the definer sees it (still the desk's claims)
+  failed := false;
+  begin
+    perform * from public.visitor_message_target(app_b);
+  exception when check_violation then failed := true;
+  end;
+  assert failed, 'visitor_message_target answered for an un-arrived app booking';
+  select count(*) into n from public.notification_messages where visitor_id = app_b;
+  assert n = 0, format('a refused by-hand send left %s messages', n);
+
+  -- a desk visitor is unaffected by the rule
+  execute 'set local role authenticated';
+  perform public.send_visitor_notification(desk_b, 'custom_message'::public.notification_event,
+                                           'sms'::public.notification_channel, 'Hello desk visitor');
+  execute 'reset role';
+  select count(*) into n from public.notification_messages where visitor_id = desk_b;
+  assert n = 2, format('a by-hand send to a desk visitor left %s messages', n);
+
   -- the branch's desk can
   perform set_config('request.jwt.claims', json_build_object(
     'sub', gen_random_uuid()::text, 'role', 'authenticated',
@@ -361,6 +418,20 @@ begin
     org_b, null, 'visitors'::public.announcement_audience, null, null, 'sms'::public.notification_channel) a
    where a.recipient_id = app_b;
   assert n = 1, 'an arrived app booking is missing from the announcement audience';
+
+  -- ... and by-hand sends work again, through the same functions Gym Tross calls
+  perform set_config('request.jwt.claims', json_build_object(
+    'sub', gen_random_uuid()::text, 'role', 'authenticated',
+    'org_id', org_b::text, 'staff_id', st_b_desk::text,
+    'staff_role', 'front_desk', 'branch_ids', json_build_array(br_b1::text)
+  )::text, true);
+  execute 'set local role authenticated';
+  perform * from public.visitor_notification_preview(app_b, 'visitor_follow_up'::public.notification_event);
+  perform public.send_visitor_notification(app_b, 'custom_message'::public.notification_event,
+                                           'sms'::public.notification_channel, 'Hello after arriving');
+  execute 'reset role';
+  select count(*) into n from public.notification_messages where visitor_id = app_b;
+  assert n = 2, format('a by-hand send after arrival left %s messages in all', n);
 
   -- the org-wide hourly cap: the 31st app booking in an hour is refused ---------------------
   execute 'set local role service_role';

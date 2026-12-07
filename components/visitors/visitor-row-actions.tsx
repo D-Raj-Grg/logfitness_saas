@@ -100,7 +100,7 @@ export function VisitorRowActions({
         <span className="text-xs text-muted-foreground">{welcomeState.success}</span>
       ) : null}
 
-      {awaitingArrival && canMarkArrived && !converted ? (
+      {awaitingArrival && canMarkArrived ? (
         // One tap, no confirmation: it is the first thing the desk does when
         // someone who booked walks in, and the welcome SMS (if the gym's rule is on)
         // goes out with it.

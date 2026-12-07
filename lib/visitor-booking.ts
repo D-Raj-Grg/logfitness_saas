@@ -2,18 +2,29 @@
  * Visits booked in the members' app. A booking is a visitors row with
  * source = 'app' that the desk has not yet marked Arrived (arrived_at is
  * null). Until then it is a promise, not a visit: it gets no SMS of any kind
- * (owner decision, 2026-12-07) and its date is the day the person wants to come.
+ * (owner decision, 2026-12-07; enforced in Postgres) and its date is the day
+ * the person wants to come.
  * Pure helpers, so the table, the row menu and the server actions agree.
  */
 
 export type BookingFields = {
   source: string
   arrived_at: string | null
+  status: string
 }
 
-/** Booked in the app and not yet walked in. The one state the desk acts on. */
+/**
+ * Booked in the app and not yet walked in: the one state the desk acts on. A
+ * booking that has since become a member (`converted`) is not waiting for
+ * anything -- it is a member's record now, and message and Arrived rules for
+ * visitors no longer apply to it.
+ */
 export function isPendingAppBooking(visitor: BookingFields) {
-  return visitor.source === 'app' && visitor.arrived_at === null
+  return (
+    visitor.source === 'app' &&
+    visitor.arrived_at === null &&
+    visitor.status !== 'converted'
+  )
 }
 
 /**

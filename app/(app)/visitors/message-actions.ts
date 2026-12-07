@@ -45,16 +45,18 @@ const MESSAGE_ROLES = ['owner', 'manager', 'front_desk'] as const
 
 /**
  * Owner decision (2026-12-07): someone who booked a visit in the app gets no
- * text of any kind until the desk marks them Arrived. The row menu hides the
- * message actions for them; this is the same rule stated where it cannot be
- * walked around by a stale tab. The automatic texts are excluded in Postgres.
- * Returns the sentence to show, or null when the visitor may be messaged.
+ * text of any kind until the desk marks them Arrived. Postgres enforces it
+ * (`visitor_message_target` refuses, which is what Gym Tross hits too); this
+ * says it before the round trip, in the database's own words, and the row menu
+ * hides the actions. Returns the sentence to show, or null when the visitor may
+ * be messaged. A booking that has become a member is not "waiting": the
+ * database answers that one ("message them from their profile").
  */
 async function pendingBookingRefusal(visitorId: string) {
   try {
     const visitor = await getVisitor(visitorId)
     if (visitor && isPendingAppBooking(visitor)) {
-      return 'This person booked in the app and has not arrived yet. Mark them Arrived first; no texts go out before that.'
+      return 'That visitor booked in the app and has not arrived yet -- mark them Arrived first'
     }
     return null
   } catch {

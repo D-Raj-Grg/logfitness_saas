@@ -51,14 +51,22 @@ export async function listVisitors(filter: VisitorListFilter): Promise<VisitorLi
   // The id tiebreak is what makes paging safe: rows written in one
   // transaction share created_at, and without a unique final sort key a row
   // can land on two pages while another lands on none.
-  const ascending = filter.source === 'app'
-  request = request
-    .order('visited_on', { ascending })
-    .order('created_at', { ascending })
-    .order('id', { ascending })
-
-  if (filter.source) {
-    request = request.eq('source', filter.source)
+  if (filter.source === 'app') {
+    // Who is still to come first -- an un-arrived booking has a null
+    // arrived_at, and nulls lead a descending sort -- soonest day first; then
+    // the ones who did arrive, latest arrival first. Old no-shows still sort
+    // by their day among the waiting rows, which is the desk's cue to clear them.
+    request = request
+      .eq('source', 'app')
+      .order('arrived_at', { ascending: false, nullsFirst: true })
+      .order('visited_on', { ascending: true })
+      .order('created_at', { ascending: true })
+      .order('id', { ascending: true })
+  } else {
+    request = request
+      .order('visited_on', { ascending: false })
+      .order('created_at', { ascending: false })
+      .order('id', { ascending: false })
   }
 
   if (filter.branchIds) {
@@ -187,10 +195,11 @@ export async function convertVisitor(visitorId: string, memberId: string) {
 }
 
 /**
- * How many app bookings nobody has acted on yet -- the sidebar badge. Same
- * rule as the "Not yet actioned" alert: `source = 'app' and status = 'new'`.
- * `branchIds` is the header's branch scope (null/undefined = every branch RLS
- * allows), so the count agrees with the list it points at.
+ * How many app bookings nobody has acted on yet -- the sidebar badge:
+ * `source = 'app' and status = 'new'` (spec §6, "not yet actioned"). There is
+ * no dashboard alert for these yet. `branchIds` is the header's branch scope
+ * (null/undefined = every branch RLS allows), so the count agrees with the
+ * list it points at.
  */
 export async function countNewAppBookings(branchIds?: string[] | null): Promise<number> {
   const supabase = await createClient()
@@ -262,6 +271,30 @@ export async function listAppBookingHints(
   try {
     const supabase = await createClient()
 
+    const chunks: string[] = []
+    for (let at = 0; at < phones.length; at += HINT_CHUNK) {
+      chunks.push(
+        phones
+          .slice(at, at + HINT_CHUNK)
+          .map((phone) => `phone.ilike.${looseMsisdnPattern(phone)}`)
+          .join(',')
+      )
+    }
+
+    // `members`, not member_overview: the view computes dues and visit history
+    // per row, and a hint needs only the code and the number.
+    const results = await Promise.all(
+      chunks.map((filter) =>
+        Promise.all([
+          supabase.from('members').select('id, member_code, phone').or(filter),
+          supabase
+            .from('visitors')
+            .select('id, phone, created_at, source, arrived_at')
+            .or(filter),
+        ])
+      )
+    )
+
     const members = new Map<string, { id: string; memberCode: string }>()
     const others: {
       id: string
@@ -271,25 +304,13 @@ export async function listAppBookingHints(
       arrived_at: string | null
     }[] = []
 
-    for (let at = 0; at < phones.length; at += HINT_CHUNK) {
-      const filter = phones
-        .slice(at, at + HINT_CHUNK)
-        .map((phone) => `phone.ilike.${looseMsisdnPattern(phone)}`)
-        .join(',')
-
-      const [memberResult, visitorResult] = await Promise.all([
-        supabase.from('member_overview').select('id, member_code, phone').or(filter),
-        supabase
-          .from('visitors')
-          .select('id, phone, created_at, source, arrived_at')
-          .or(filter),
-      ])
+    for (const [memberResult, visitorResult] of results) {
       if (memberResult.error) throw memberResult.error
       if (visitorResult.error) throw visitorResult.error
 
       for (const member of memberResult.data ?? []) {
         const phone = normaliseMsisdn(member.phone)
-        if (phone && member.id && member.member_code && !members.has(phone)) {
+        if (phone && !members.has(phone)) {
           members.set(phone, { id: member.id, memberCode: member.member_code })
         }
       }

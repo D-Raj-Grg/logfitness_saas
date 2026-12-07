@@ -286,15 +286,17 @@ welcome, not the follow-ups, not visitor announcements. Spec:
 `../logfitness_membership_flutter/docs/superpowers/specs/2026-12-07-guest-marketing-home-design.md` §3, §4, §6.
 Branch `feat/visit-requests`.
 
-- [x] Migrations `20261207100000` … `100200` (applied): `visitors.source` ('desk' | 'app') + `arrived_at`,
+- [x] Migrations `20261207100000` … `100300` (applied): `visitors.source` ('desk' | 'app') + `arrived_at`,
       `public_visit_days` / `public_visit_request` (service role only: bookable days, 24 h per-phone dedupe, 30/org/hour cap),
-      un-arrived bookings excluded from the welcome trigger, daily follow-ups and announcement audiences, `mark_visitor_arrived`.
+      un-arrived bookings excluded from the welcome trigger, daily follow-ups and announcement audiences, `mark_visitor_arrived`;
+      `100300`: `visitor_message_target` refuses an un-arrived app booking, so by-hand sends (preview / `send_visitor_notification`, which Gym Tross calls) are refused in Postgres too.
       Gate `supabase/tests/visit_requests.sql` (now in `npm run db:test`)
 - [x] Edge Function `visit-request` (`verify_jwt: false`): `GET ?org=` / `POST {action:"days"}` list the bookable days, a POST books; per-IP 60 reads + 5 bookings an hour
 - [x] Console Visitors: "App" badge; an un-arrived booking reads "Wants to visit {date}" ("Wanted to visit" once the day has passed); Source filter "From app" lists soonest day first
 - [x] Row action **Arrived** (owner, manager, front desk) calls `mark_visitor_arrived`: visit dated today, new -> contacted, welcome SMS if the rule is on
-- [x] "Send welcome SMS" / "Send message…" are hidden for an un-arrived booking, and the message server actions refuse it too (the database does not enforce this for manual sends)
+- [x] "Send welcome SMS" / "Send message…" are hidden for an un-arrived booking; the console actions and Gym Tross are refused by the database itself (`100300`)
 - [x] Staff-only match hint on app rows: "Matches member M00xxx" (links to the member) and "Visited before" -- looked up by normalised phone, only on this staff page, never on a public path
+- [x] Under "From app": waiting bookings first (soonest day first), then arrived ones, latest arrival first
 - [x] Sidebar badge on Visitors: app bookings with status `new` in the branch scope
 - [ ] Walk it in a browser as staff (not done when built: no console login in the build session): book from the app, see the badge + row + hint, tap Arrived, confirm the welcome SMS is queued only then
 - [ ] Live toast + realtime for new app bookings like `RenewalLiveAlerts` (the badge refreshes on navigation only); no migration adds `visitors` to the realtime publication
