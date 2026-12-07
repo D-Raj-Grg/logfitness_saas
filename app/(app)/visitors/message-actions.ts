@@ -9,6 +9,8 @@ import {
   sendVisitorNotification,
   type VisitorMessagePreview,
 } from '@/lib/db/notifications'
+import { getVisitor } from '@/lib/db/visitors'
+import { isPendingAppBooking } from '@/lib/visitor-booking'
 import {
   visitorMessageEventSchema,
   visitorMessageSchema,
@@ -41,6 +43,26 @@ function dbErrorMessage(error: unknown) {
  */
 const MESSAGE_ROLES = ['owner', 'manager', 'front_desk'] as const
 
+/**
+ * Owner decision (2026-12-07): someone who booked a visit in the app gets no
+ * text of any kind until the desk marks them Arrived. The row menu hides the
+ * message actions for them; this is the same rule stated where it cannot be
+ * walked around by a stale tab. The automatic texts are excluded in Postgres.
+ * Returns the sentence to show, or null when the visitor may be messaged.
+ */
+async function pendingBookingRefusal(visitorId: string) {
+  try {
+    const visitor = await getVisitor(visitorId)
+    if (visitor && isPendingAppBooking(visitor)) {
+      return 'This person booked in the app and has not arrived yet. Mark them Arrived first; no texts go out before that.'
+    }
+    return null
+  } catch {
+    // Could not tell: the rule is the owner's, so nothing is sent on a guess.
+    return 'Something went wrong. Try again.'
+  }
+}
+
 export type VisitorMessagePreviewResult =
   | { preview: VisitorMessagePreview; error?: never }
   | { preview?: never; error: string }
@@ -60,6 +82,9 @@ export async function previewVisitorMessage(
     .object({ visitorId: z.uuid(), event: visitorMessageEventSchema })
     .safeParse({ visitorId, event })
   if (!parsed.success) return { error: 'There is nothing to send.' }
+
+  const refusal = await pendingBookingRefusal(parsed.data.visitorId)
+  if (refusal) return { error: refusal }
 
   try {
     const preview = await previewVisitorNotification(parsed.data.visitorId, parsed.data.event)
@@ -90,6 +115,9 @@ export async function sendVisitorMessage(
   if (!parsed.success) {
     return { fieldErrors: z.flattenError(parsed.error).fieldErrors }
   }
+
+  const refusal = await pendingBookingRefusal(parsed.data.visitorId)
+  if (refusal) return { error: refusal }
 
   try {
     await sendVisitorNotification({
@@ -124,6 +152,9 @@ export async function sendVisitorWelcome(
   if (!parsed.success) {
     return { error: 'That visitor could not be found.' }
   }
+
+  const refusal = await pendingBookingRefusal(parsed.data.visitorId)
+  if (refusal) return { error: refusal }
 
   try {
     // No body: `send_visitor_notification` renders the template itself, which

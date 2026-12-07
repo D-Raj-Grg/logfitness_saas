@@ -14,6 +14,7 @@ import { Skeleton } from '@/components/ui/skeleton'
 import { requireStaff, type CurrentStaff } from '@/lib/auth'
 import { phoneUnreadCounts } from '@/lib/db/phone'
 import { countPendingRenewalRequests } from '@/lib/db/renewal-requests'
+import { countNewAppBookings } from '@/lib/db/visitors'
 import { canUsePhone, canViewMembers } from '@/lib/roles'
 import { resolveBranchScope } from '@/lib/scope'
 
@@ -33,22 +34,24 @@ async function BranchSwitcherSlot({ staff }: { staff: CurrentStaff }) {
 
 /**
  * The sidebar paints at once with no badge; this swaps in the same sidebar with
- * the pending-renewal count once the count lands. The count follows the branch
- * the header switcher remembers (its cookie), like every other list. A failed
- * count shows no badge rather than taking the navigation down.
+ * the pending-renewal and new app-booking counts once they land. The counts
+ * follow the branch the header switcher remembers (its cookie), like every
+ * other list. A failed count shows no badge rather than taking the navigation
+ * down.
  */
 async function AppSidebarSlot({ staff }: { staff: CurrentStaff }) {
   const scope = await resolveBranchScope({}, staff)
   // Phone is the owner's and managers' only; the RPC refuses everyone else.
-  const [renewalRequests, phone] = await Promise.all([
+  const [renewalRequests, visitRequests, phone] = await Promise.all([
     countPendingRenewalRequests(scope.branchIds).catch(() => 0),
+    countNewAppBookings(scope.branchIds).catch(() => 0),
     canUsePhone(staff)
       ? phoneUnreadCounts()
           .then((counts) => counts.sms + counts.calls)
           .catch(() => 0)
       : Promise.resolve(0),
   ])
-  return <AppSidebar staff={staff} badges={{ renewalRequests, phone }} />
+  return <AppSidebar staff={staff} badges={{ renewalRequests, visitRequests, phone }} />
 }
 
 export default async function AppLayout({

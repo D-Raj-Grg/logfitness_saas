@@ -12,6 +12,20 @@ export function isNepaliMobile(value: string | null | undefined): value is strin
   return !!value && NEPALI_MOBILE.test(value)
 }
 
+/**
+ * A Nepali mobile as ten digits starting 9, or null -- the TypeScript twin of
+ * `public.normalise_msisdn`: every non-digit goes, then 00977 (or 977, when
+ * more than ten digits remain) is stripped. Numbers are typed by hand, so this
+ * is how "98123 45678", "+977 9812345678" and "9812345678" come out equal.
+ */
+export function normaliseMsisdn(value: string | null | undefined): string | null {
+  if (!value) return null
+  let digits = value.replace(/[^0-9]/g, '')
+  if (digits.startsWith('00977')) digits = digits.slice(5)
+  else if (digits.startsWith('977') && digits.length > 10) digits = digits.slice(3)
+  return NEPALI_MOBILE.test(digits) ? digits : null
+}
+
 /** 9841234567 → 9841-234-567. */
 export function formatMsisdn(value: string | null | undefined) {
   if (!value) return 'Unknown number'

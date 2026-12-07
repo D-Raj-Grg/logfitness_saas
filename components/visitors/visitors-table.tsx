@@ -1,5 +1,7 @@
 'use client'
 
+import Link from 'next/link'
+
 import { Badge } from '@/components/ui/badge'
 import {
   Table,
@@ -11,8 +13,9 @@ import {
 } from '@/components/ui/table'
 import { VISITOR_KIND_LABELS } from '@/components/visitors/visitor-form'
 import { VisitorRowActions } from '@/components/visitors/visitor-row-actions'
-import type { VisitorRow, VisitorStatus } from '@/lib/db/visitors'
+import type { AppBookingHint, VisitorRow, VisitorStatus } from '@/lib/db/visitors'
 import { formatDate } from '@/lib/format'
+import { isPendingAppBooking, visitDateLabel } from '@/lib/visitor-booking'
 
 const STATUS_LABELS: Record<VisitorStatus, string> = {
   new: 'New',
@@ -40,6 +43,9 @@ export function VisitorsTable({
   planNames,
   canDelete,
   canMessage,
+  canMarkArrived,
+  hints,
+  today,
 }: {
   rows: VisitorRow[]
   branchNames: Record<string, string>
@@ -49,6 +55,12 @@ export function VisitorsTable({
   /** Owner-only, mirroring the RLS delete policy. */
   canDelete: boolean
   canMessage: boolean
+  /** Owner, manager and front desk: the people who may tap Arrived. */
+  canMarkArrived: boolean
+  /** Staff-only match notes for app bookings, by visitor id. */
+  hints: Record<string, AppBookingHint>
+  /** The gym's today (YYYY-MM-DD): a booked day before it was a no-show. */
+  today: string
 }) {
   if (rows.length === 0) {
     return (
@@ -65,7 +77,7 @@ export function VisitorsTable({
         <TableRow>
           <TableHead>Name</TableHead>
           <TableHead>Mobile</TableHead>
-          <TableHead>Visited</TableHead>
+          <TableHead>Visit</TableHead>
           <TableHead>Why</TableHead>
           {showBranch ? <TableHead>Branch</TableHead> : null}
           <TableHead>Interested in</TableHead>
@@ -74,13 +86,40 @@ export function VisitorsTable({
         </TableRow>
       </TableHeader>
       <TableBody>
-        {rows.map((visitor) => (
+        {rows.map((visitor) => {
+          const hint = hints[visitor.id]
+          const pendingBooking = isPendingAppBooking(visitor)
+
+          return (
             <TableRow key={visitor.id}>
               <TableCell>
-                <span className="block font-medium">{visitor.full_name}</span>
+                <span className="flex items-center gap-2">
+                  <span className="font-medium">{visitor.full_name}</span>
+                  {visitor.source === 'app' ? (
+                    <Badge variant="outline" title="Booked in the members' app">
+                      App
+                    </Badge>
+                  ) : null}
+                </span>
                 {visitor.note ? (
-                  <span className="block max-w-xs truncate text-xs text-muted-foreground">
+                  <span
+                    className="block max-w-xs truncate text-xs text-muted-foreground"
+                    title={visitor.note}
+                  >
                     {visitor.note}
+                  </span>
+                ) : null}
+                {hint?.member ? (
+                  <Link
+                    href={`/members/${hint.member.id}`}
+                    className="block text-xs text-muted-foreground hover:underline"
+                  >
+                    Matches member {hint.member.memberCode}
+                  </Link>
+                ) : null}
+                {hint?.visitedBefore ? (
+                  <span className="block text-xs text-muted-foreground">
+                    Visited before
                   </span>
                 ) : null}
               </TableCell>
@@ -90,7 +129,16 @@ export function VisitorsTable({
                 </a>
               </TableCell>
               <TableCell className="whitespace-nowrap">
-                {formatDate(visitor.visited_on)}
+                {pendingBooking ? (
+                  <>
+                    <span className="block text-xs text-muted-foreground">
+                      {visitDateLabel(visitor, today)}
+                    </span>
+                    {formatDate(visitor.visited_on)}
+                  </>
+                ) : (
+                  formatDate(visitor.visited_on)
+                )}
               </TableCell>
               <TableCell>
                 <span title={VISITOR_KIND_LABELS[visitor.kind]}>
@@ -117,10 +165,12 @@ export function VisitorsTable({
                   visitor={visitor}
                   canDelete={canDelete}
                   canMessage={canMessage}
+                  canMarkArrived={canMarkArrived}
                 />
               </TableCell>
             </TableRow>
-        ))}
+          )
+        })}
       </TableBody>
     </Table>
   )

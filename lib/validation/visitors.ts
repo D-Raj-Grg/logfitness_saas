@@ -53,6 +53,8 @@ export const visitorSchema = z.object({
 export const visitorListQuerySchema = z.object({
   view: z.enum(['open', 'all', 'converted', 'lost']).catch('open').default('open'),
   kind: z.enum(['all', 'enquiry', 'guest']).catch('all').default('all'),
+  // Where the visitor came from. 'app' is the bookings made in the members' app.
+  source: z.enum(['all', 'app']).catch('all').default('all'),
   q: z.string().trim().max(120).optional().default(''),
   page: pageSchema,
   pageSize: pageSizeSchema,

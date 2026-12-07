@@ -278,6 +278,35 @@ Context: `PLANNING.md` (architecture) · `docs/PRD.md` (product).
 
 - [x] Settings: route-based tab bar (General, Notifications, Fees, Gym schedule, Devices) in a shared `settings/layout.tsx`, role-filtered; replaces the link cards and per-page back links.
 
+### App visit bookings: guest "Book a visit" in the members' app, console side (2026-12-07)
+
+A signed-out person books a visit from the app; it lands on the Visitors list as a row with
+`source = 'app'`. **No SMS of any kind until the desk taps Arrived** (owner decision): not the
+welcome, not the follow-ups, not visitor announcements. Spec:
+`../logfitness_membership_flutter/docs/superpowers/specs/2026-12-07-guest-marketing-home-design.md` §3, §4, §6.
+Branch `feat/visit-requests`.
+
+- [x] Migrations `20261207100000` … `100200` (applied): `visitors.source` ('desk' | 'app') + `arrived_at`,
+      `public_visit_days` / `public_visit_request` (service role only: bookable days, 24 h per-phone dedupe, 30/org/hour cap),
+      un-arrived bookings excluded from the welcome trigger, daily follow-ups and announcement audiences, `mark_visitor_arrived`.
+      Gate `supabase/tests/visit_requests.sql` (now in `npm run db:test`)
+- [x] Edge Function `visit-request` (`verify_jwt: false`): `GET ?org=` / `POST {action:"days"}` list the bookable days, a POST books; per-IP 60 reads + 5 bookings an hour
+- [x] Console Visitors: "App" badge; an un-arrived booking reads "Wants to visit {date}" ("Wanted to visit" once the day has passed); Source filter "From app" lists soonest day first
+- [x] Row action **Arrived** (owner, manager, front desk) calls `mark_visitor_arrived`: visit dated today, new -> contacted, welcome SMS if the rule is on
+- [x] "Send welcome SMS" / "Send message…" are hidden for an un-arrived booking, and the message server actions refuse it too (the database does not enforce this for manual sends)
+- [x] Staff-only match hint on app rows: "Matches member M00xxx" (links to the member) and "Visited before" -- looked up by normalised phone, only on this staff page, never on a public path
+- [x] Sidebar badge on Visitors: app bookings with status `new` in the branch scope
+- [ ] Walk it in a browser as staff (not done when built: no console login in the build session): book from the app, see the badge + row + hint, tap Arrived, confirm the welcome SMS is queued only then
+- [ ] Live toast + realtime for new app bookings like `RenewalLiveAlerts` (the badge refreshes on navigation only); no migration adds `visitors` to the realtime publication
+- [ ] A booking nobody turns up for stays `new` and keeps counting in the badge until the desk marks it "Not joining" -- decide whether the badge should count only today and later
+- [ ] Dashboard card for un-actioned bookings (spec §4 allows badge + filter only; skipped)
+
+- [ ] **Client-IP rule in `public-balance` and `member-login` is ineffective.** Both key their per-IP window on the *last* `x-forwarded-for`
+      hop, which was Supabase's proxy appending the caller. That last hop is now a rotating proxy address (13.248.105.40-46); the caller is the
+      two entries before it, so each window is split about seven ways and never trips. `visit-request` keys on `sb-forwarded-for` (set and
+      overwritten by Supabase's gateway), then `cf-connecting-ip`, then the last hop as a last resort -- port `clientIp()` from
+      `supabase/functions/visit-request/index.ts` to both and redeploy. (The DB-side lockouts and caps are the real backstop, so nothing is open today.)
+
 ### Women-side gate lock, ESP8266 fw 8266-1.0.0 (2026-12-06)
 
 Second door, same branch, any valid member (no backend change). Screenless ESP8266 sketch in

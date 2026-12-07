@@ -6,6 +6,7 @@ import { MoreHorizontal } from 'lucide-react'
 
 import {
   deleteVisitor,
+  markVisitorArrived,
   setVisitorStatus,
   type VisitorFormState,
 } from '@/app/(app)/visitors/actions'
@@ -33,6 +34,7 @@ import {
 } from '@/components/ui/dropdown-menu'
 import { VisitorMessageDialog } from '@/components/visitors/visitor-message-dialog'
 import type { VisitorRow, VisitorStatus } from '@/lib/db/visitors'
+import { isPendingAppBooking } from '@/lib/visitor-booking'
 
 type StatusChoice = Exclude<VisitorStatus, 'converted'>
 
@@ -51,11 +53,14 @@ export function VisitorRowActions({
   visitor,
   canDelete,
   canMessage,
+  canMarkArrived,
 }: {
   visitor: VisitorRow
   canDelete: boolean
   /** Owner, manager and front desk. A trainer logs walk-ins but does not text them. */
   canMessage: boolean
+  /** Same three roles: `mark_visitor_arrived` refuses a trainer. */
+  canMarkArrived: boolean
 }) {
   const [confirmingDelete, setConfirmingDelete] = useState(false)
   const [messaging, setMessaging] = useState(false)
@@ -72,19 +77,39 @@ export function VisitorRowActions({
     VisitorMessageState,
     FormData
   >(sendVisitorWelcome, {})
+  const [arrivedState, arrivedAction, arrivedPending] = useActionState<
+    VisitorFormState,
+    FormData
+  >(markVisitorArrived, {})
 
   const converted = visitor.status === 'converted'
+  // Booked in the app and not here yet: no text of any kind until the desk
+  // taps Arrived (owner decision, 2026-12-07). After that it is an ordinary
+  // visitor and every action below applies.
+  const awaitingArrival = isPendingAppBooking(visitor)
 
   return (
     <div className="inline-flex items-center justify-end gap-1">
-      {statusState.error ?? welcomeState.error ? (
+      {statusState.error ?? welcomeState.error ?? arrivedState.error ? (
         <span className="text-xs text-destructive">
-          {statusState.error ?? welcomeState.error}
+          {statusState.error ?? welcomeState.error ?? arrivedState.error}
         </span>
       ) : null}
 
       {welcomeState.success ? (
         <span className="text-xs text-muted-foreground">{welcomeState.success}</span>
+      ) : null}
+
+      {awaitingArrival && canMarkArrived && !converted ? (
+        // One tap, no confirmation: it is the first thing the desk does when
+        // someone who booked walks in, and the welcome SMS (if the gym's rule is on)
+        // goes out with it.
+        <form action={arrivedAction}>
+          <input type="hidden" name="visitorId" value={visitor.id} />
+          <Button type="submit" size="sm" disabled={arrivedPending}>
+            {arrivedPending ? 'Working…' : 'Arrived'}
+          </Button>
+        </form>
       ) : null}
 
       {converted ? (
@@ -117,7 +142,7 @@ export function VisitorRowActions({
           {/* A walk-in who has joined is a member now, with a member's history
               and a member's opt-out; the database refuses this and the menu
               points at the profile instead. */}
-          {canMessage && !converted ? (
+          {canMessage && !converted && !awaitingArrival ? (
             <>
               {/* One click, no preview: the gym's own welcome, rendered in
                   Postgres, for a desk clearing a morning's walk-ins. */}

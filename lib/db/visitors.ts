@@ -1,5 +1,7 @@
+import { normaliseMsisdn } from '@/lib/phone/format'
 import { createClient } from '@/lib/supabase/server'
 import type { Database } from '@/lib/types/database'
+import { looseMsisdnPattern } from '@/lib/visitor-booking'
 
 export type VisitorRow = Database['public']['Tables']['visitors']['Row']
 export type VisitorInsert = Database['public']['Tables']['visitors']['Insert']
@@ -12,6 +14,11 @@ export type VisitorListFilter = {
   branchIds: string[] | null
   status?: VisitorStatus | 'open'
   kind?: VisitorKind
+  /**
+   * 'app' = bookings made in the members' app. They are listed soonest day
+   * first: the desk is looking ahead at who is coming, not back at who came.
+   */
+  source?: 'app'
   /** Free text over name and phone. */
   q?: string
   page: number
@@ -26,9 +33,10 @@ export type VisitorListResult = {
 }
 
 /**
- * The log, newest visit first. RLS bounds it to the org; `branchIds` is the
- * branch switcher's filter on top of that. `total` counts the whole filtered
- * set, not the page, so the footer can say what is being left out.
+ * The log, newest visit first -- or, under the app filter, the soonest booking
+ * first. RLS bounds it to the org; `branchIds` is the branch switcher's filter
+ * on top of that. `total` counts the whole filtered set, not the page, so the
+ * footer can say what is being left out.
  */
 export async function listVisitors(filter: VisitorListFilter): Promise<VisitorListResult> {
   const supabase = await createClient()
@@ -39,12 +47,19 @@ export async function listVisitors(filter: VisitorListFilter): Promise<VisitorLi
     // loads, rather than through an embed: two composite foreign keys point at
     // the same rows and the join hint is a worse thing to maintain than a map.
     .select('*', { count: 'exact' })
-    .order('visited_on', { ascending: false })
-    .order('created_at', { ascending: false })
-    // The last tiebreak is what makes paging safe: rows written in one
-    // transaction share created_at, and without a unique final sort key a row
-    // can land on two pages while another lands on none.
-    .order('id', { ascending: false })
+
+  // The id tiebreak is what makes paging safe: rows written in one
+  // transaction share created_at, and without a unique final sort key a row
+  // can land on two pages while another lands on none.
+  const ascending = filter.source === 'app'
+  request = request
+    .order('visited_on', { ascending })
+    .order('created_at', { ascending })
+    .order('id', { ascending })
+
+  if (filter.source) {
+    request = request.eq('source', filter.source)
+  }
 
   if (filter.branchIds) {
     request = request.in('branch_id', filter.branchIds)
@@ -169,4 +184,139 @@ export async function convertVisitor(visitorId: string, memberId: string) {
   })
 
   if (error) throw error
+}
+
+/**
+ * How many app bookings nobody has acted on yet -- the sidebar badge. Same
+ * rule as the "Not yet actioned" alert: `source = 'app' and status = 'new'`.
+ * `branchIds` is the header's branch scope (null/undefined = every branch RLS
+ * allows), so the count agrees with the list it points at.
+ */
+export async function countNewAppBookings(branchIds?: string[] | null): Promise<number> {
+  const supabase = await createClient()
+
+  let request = supabase
+    .from('visitors')
+    .select('id', { head: true, count: 'exact' })
+    .eq('source', 'app')
+    .eq('status', 'new')
+  if (branchIds) request = request.in('branch_id', branchIds)
+
+  const { count, error } = await request
+  if (error) throw error
+  return count ?? 0
+}
+
+/**
+ * The desk taps Arrived when someone who booked in the app walks in. The RPC
+ * dates the visit today, moves new to contacted and sends the welcome SMS if the
+ * gym's rule is on -- the first text this person ever gets. It refuses anything
+ * but an app booking not yet marked arrived, in a sentence worth showing.
+ */
+export async function markVisitorArrived(visitorId: string) {
+  const supabase = await createClient()
+
+  const { error } = await supabase.rpc('mark_visitor_arrived', {
+    p_visitor_id: visitorId,
+  })
+
+  if (error) throw error
+}
+
+/**
+ * What the desk should know about an app booking before they ring back: is the
+ * number a member's already, and has the person been in before. STAFF ONLY --
+ * the booking endpoint answers a member and a stranger identically, so nothing
+ * here may ever be computed on, or reach, a public path.
+ */
+export type AppBookingHint = {
+  member: { id: string; memberCode: string } | null
+  visitedBefore: boolean
+}
+
+const HINT_CHUNK = 20
+
+/**
+ * Hints for the app bookings in `rows`, keyed by visitor id (other rows get no
+ * entry). Both lookups run as the signed-in staff member, so RLS decides what
+ * they may see: a member of another branch the caller cannot read is no hint.
+ *
+ * Numbers are matched by their normalised form, not their spelling: the
+ * database narrows with a loose pattern, then each candidate is normalised here
+ * and compared exactly. "Visited before" counts a desk visitor logged earlier
+ * or an app booking that was marked arrived -- a booking nobody turned up for
+ * is not a visit. A failed lookup returns no hints rather than taking the
+ * visitor list down: they are a courtesy, the list is the work.
+ */
+export async function listAppBookingHints(
+  rows: VisitorRow[]
+): Promise<Record<string, AppBookingHint>> {
+  const bookings = rows.filter((row) => row.source === 'app')
+  const phones = [
+    ...new Set(
+      bookings.map((row) => normaliseMsisdn(row.phone)).filter((phone) => phone !== null)
+    ),
+  ]
+  if (phones.length === 0) return {}
+
+  try {
+    const supabase = await createClient()
+
+    const members = new Map<string, { id: string; memberCode: string }>()
+    const others: {
+      id: string
+      phone: string
+      created_at: string
+      source: string
+      arrived_at: string | null
+    }[] = []
+
+    for (let at = 0; at < phones.length; at += HINT_CHUNK) {
+      const filter = phones
+        .slice(at, at + HINT_CHUNK)
+        .map((phone) => `phone.ilike.${looseMsisdnPattern(phone)}`)
+        .join(',')
+
+      const [memberResult, visitorResult] = await Promise.all([
+        supabase.from('member_overview').select('id, member_code, phone').or(filter),
+        supabase
+          .from('visitors')
+          .select('id, phone, created_at, source, arrived_at')
+          .or(filter),
+      ])
+      if (memberResult.error) throw memberResult.error
+      if (visitorResult.error) throw visitorResult.error
+
+      for (const member of memberResult.data ?? []) {
+        const phone = normaliseMsisdn(member.phone)
+        if (phone && member.id && member.member_code && !members.has(phone)) {
+          members.set(phone, { id: member.id, memberCode: member.member_code })
+        }
+      }
+      for (const other of visitorResult.data ?? []) {
+        const phone = normaliseMsisdn(other.phone)
+        if (phone) others.push({ ...other, phone })
+      }
+    }
+
+    const hints: Record<string, AppBookingHint> = {}
+    for (const booking of bookings) {
+      const phone = normaliseMsisdn(booking.phone)
+      if (!phone) continue
+
+      hints[booking.id] = {
+        member: members.get(phone) ?? null,
+        visitedBefore: others.some(
+          (other) =>
+            other.phone === phone &&
+            other.id !== booking.id &&
+            Date.parse(other.created_at) < Date.parse(booking.created_at) &&
+            (other.source === 'desk' || other.arrived_at !== null)
+        ),
+      }
+    }
+    return hints
+  } catch {
+    return {}
+  }
 }

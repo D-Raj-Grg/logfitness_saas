@@ -30,16 +30,27 @@ const KIND_FILTERS = {
 } as const
 
 /**
+ * Where the visitor came from. "From app" is the bookings made in the members'
+ * app, listed soonest day first so the desk sees who is due in.
+ */
+const SOURCE_FILTERS = {
+  all: 'All sources',
+  app: 'From app',
+} as const
+
+/**
  * Filters live in the URL, like the absent-members list: a call list is
  * something you bookmark or hand to whoever is making the calls.
  */
 export function VisitorFilters({
   view,
   kind,
+  source,
   q,
 }: {
   view: VisitorView
   kind: keyof typeof KIND_FILTERS
+  source: keyof typeof SOURCE_FILTERS
   q: string
 }) {
   const router = useRouter()
@@ -89,6 +100,27 @@ export function VisitorFilters({
                 {KIND_FILTERS[value]}
               </SelectItem>
             ))}
+          </SelectContent>
+        </Select>
+      </div>
+
+      <div className="flex flex-col gap-2">
+        <Label htmlFor="visitor-source">Source</Label>
+        <Select
+          value={source}
+          onValueChange={(value) => navigate({ source: String(value) })}
+        >
+          <SelectTrigger id="visitor-source" className="w-44">
+            <SelectValue>{SOURCE_FILTERS[source]}</SelectValue>
+          </SelectTrigger>
+          <SelectContent>
+            {(Object.keys(SOURCE_FILTERS) as (keyof typeof SOURCE_FILTERS)[]).map(
+              (value) => (
+                <SelectItem key={value} value={value}>
+                  {SOURCE_FILTERS[value]}
+                </SelectItem>
+              )
+            )}
           </SelectContent>
         </Select>
       </div>

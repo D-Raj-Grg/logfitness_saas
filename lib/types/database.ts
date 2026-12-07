@@ -3358,6 +3358,7 @@ export type Database = {
       }
       visitors: {
         Row: {
+          arrived_at: string | null
           branch_id: string
           converted_at: string | null
           converted_member_id: string | null
@@ -3370,11 +3371,13 @@ export type Database = {
           note: string | null
           org_id: string
           phone: string
+          source: string
           status: Database["public"]["Enums"]["visitor_status"]
           updated_at: string
           visited_on: string
         }
         Insert: {
+          arrived_at?: string | null
           branch_id: string
           converted_at?: string | null
           converted_member_id?: string | null
@@ -3387,11 +3390,13 @@ export type Database = {
           note?: string | null
           org_id: string
           phone: string
+          source?: string
           status?: Database["public"]["Enums"]["visitor_status"]
           updated_at?: string
           visited_on: string
         }
         Update: {
+          arrived_at?: string | null
           branch_id?: string
           converted_at?: string | null
           converted_member_id?: string | null
@@ -3404,6 +3409,7 @@ export type Database = {
           note?: string | null
           org_id?: string
           phone?: string
+          source?: string
           status?: Database["public"]["Enums"]["visitor_status"]
           updated_at?: string
           visited_on?: string
@@ -4335,6 +4341,7 @@ export type Database = {
         Args: { p_attended: boolean; p_booking_id: string }
         Returns: Json
       }
+      mark_visitor_arrived: { Args: { p_visitor_id: string }; Returns: undefined }
       mask_name: { Args: { p_name: string }; Returns: string }
       materialize_class_sessions: {
         Args: { p_class_id?: string; p_days?: number }

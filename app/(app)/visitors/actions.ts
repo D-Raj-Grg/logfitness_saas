@@ -3,12 +3,13 @@
 import { revalidatePath } from 'next/cache'
 import { z } from 'zod'
 
-import { requireStaff } from '@/lib/auth'
+import { requireRole, requireStaff } from '@/lib/auth'
 import {
   deleteVisitor as deleteVisitorRow,
   getVisitor,
   findVisitorByPhone,
   insertVisitor,
+  markVisitorArrived as markVisitorArrivedRow,
   updateVisitor,
 } from '@/lib/db/visitors'
 import type { CurrentStaff } from '@/lib/roles'
@@ -166,6 +167,36 @@ export async function setVisitorStatus(
 
   revalidatePath('/visitors')
   return { success: 'Updated.' }
+}
+
+/**
+ * Someone who booked a visit in the app has walked in. One tap: the RPC dates
+ * the visit today, moves new to contacted and sends the welcome SMS if the
+ * gym's rule is on. Owner, manager and front desk, as the RPC requires -- a
+ * trainer logs walk-ins but does not work the callback list.
+ */
+export async function markVisitorArrived(
+  _prevState: VisitorFormState,
+  formData: FormData
+): Promise<VisitorFormState> {
+  await requireRole('owner', 'manager', 'front_desk')
+
+  const parsed = visitorIdSchema.safeParse({ visitorId: formData.get('visitorId') })
+
+  if (!parsed.success) {
+    return { error: 'That visitor could not be found.' }
+  }
+
+  try {
+    await markVisitorArrivedRow(parsed.data.visitorId)
+  } catch (error) {
+    // The RPC raises sentences ("That visitor has already been marked
+    // arrived"), so a double tap from two desks reads as a fact, not a fault.
+    return { error: dbErrorMessage(error) }
+  }
+
+  revalidatePath('/visitors')
+  return { success: 'Marked arrived.' }
 }
 
 export async function deleteVisitor(
