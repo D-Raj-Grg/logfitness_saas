@@ -15,11 +15,15 @@ import {
   requestGatewayBalance,
   setNotificationCredential,
   updateNotificationProvider,
+  previewSendNow,
+  sendNotificationNow,
   updateNotificationRule,
   upsertNotificationTemplate,
 } from '@/lib/db/notifications'
-import type { GatewayBalance } from '@/lib/db/notifications'
+import type { GatewayBalance, SendNowPreview, SendNowResult } from '@/lib/db/notifications'
+import { sendAnnouncementTest } from '@/lib/db/announcements'
 import {
+  listSmsModemDevices,
   queueDeviceCommand,
   readDeviceCommand,
   updateSmsModemSettings,
@@ -32,6 +36,9 @@ import {
   notificationRuleFormSchema,
   notificationTemplateFormSchema,
   notificationTestSendSchema,
+  sendNowEventSchema,
+  sendNowSchema,
+  sendNowTestSchema,
   smsModemCommandSchema,
   smsModemSettingsSchema,
   type NotificationProviderInput,
@@ -343,7 +350,13 @@ export async function sendTestNotification(
   const gateway = providers.find(
     (provider) => provider.channel === parsed.data.channel && provider.is_active
   )
-  if (!gateway) {
+  // The gym's own SIM counts too: with no paid gateway it carries every SMS.
+  const sim =
+    parsed.data.channel === 'sms' &&
+    (await listSmsModemDevices()).some(
+      (device) => device.status === 'active' && device.modem?.enabled
+    )
+  if (!gateway && !sim) {
     return { error: 'There is no gateway on that channel yet, so nothing would go out.' }
   }
 
@@ -498,5 +511,51 @@ export async function pollDeviceCommand(
     return { command: await readDeviceCommand(parsed.data) }
   } catch (error) {
     return { command: null, error: rpcErrorMessage(error, 'Could not read the command.') }
+  }
+}
+
+// "Send now": the owner follows up by hand instead of waiting for the nightly
+// run. Postgres picks the people and renders each message.
+
+export async function loadSendNowPreview(
+  event: unknown
+): Promise<{ preview?: SendNowPreview; error?: string }> {
+  await requireRole('owner')
+  const parsed = sendNowEventSchema.safeParse(event)
+  if (!parsed.success) return { error: 'Unknown message.' }
+  try {
+    return { preview: await previewSendNow(parsed.data) }
+  } catch (error) {
+    return { error: rpcErrorMessage(error, 'Could not count who this would reach.') }
+  }
+}
+
+export async function runSendNow(
+  input: unknown
+): Promise<{ result?: SendNowResult; error?: string }> {
+  await requireRole('owner')
+  const parsed = sendNowSchema.safeParse(input)
+  if (!parsed.success) return { error: 'Unknown message.' }
+  try {
+    const result = await sendNotificationNow(parsed.data.event, parsed.data.includeRecent)
+    revalidatePath('/notifications')
+    return { result }
+  } catch (error) {
+    return { error: rpcErrorMessage(error, 'Nothing was sent. Try again.') }
+  }
+}
+
+export async function sendNowTest(input: unknown): Promise<{ ok?: true; error?: string }> {
+  await requireRole('owner')
+  const parsed = sendNowTestSchema.safeParse(input)
+  if (!parsed.success) {
+    return { error: parsed.error.issues[0]?.message ?? 'Check the number.' }
+  }
+  try {
+    // The sample is already rendered, so the announcement test sends it as is.
+    await sendAnnouncementTest({ body: parsed.data.body, to: parsed.data.to })
+    return { ok: true }
+  } catch (error) {
+    return { error: rpcErrorMessage(error, 'The test did not go out.') }
   }
 }

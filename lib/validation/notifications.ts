@@ -325,3 +325,22 @@ export const setDeviceSmsModemSchema = z.object({
 
 export type SmsModemSettingsInput = z.infer<typeof smsModemSettingsSchema>
 export type SmsModemCommandInput = z.infer<typeof smsModemCommandSchema>
+
+/** "Send now" from Settings: one of the four automatic messages, to everyone it applies to. */
+export const sendNowEventSchema = z.enum([
+  'renewal_reminder',
+  'dues_reminder',
+  'birthday_greeting',
+  'visitor_follow_up',
+])
+
+export const sendNowSchema = z.object({
+  event: sendNowEventSchema,
+  includeRecent: z.boolean(),
+})
+
+/** A one-off test of the exact wording to the owner's own number. */
+export const sendNowTestSchema = z.object({
+  body: z.string().trim().min(1, 'Nothing to send yet.').max(1000),
+  to: z.string().trim().min(3, 'Which number?').max(20),
+})

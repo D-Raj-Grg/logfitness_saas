@@ -276,6 +276,8 @@ Context: `PLANNING.md` (architecture) · `docs/PRD.md` (product).
 
 ## Discovered
 
+- [x] **2026-12-08** Settings -> Notifications: "Send now" for renewal, dues, birthday, visitor follow-up (owner; skip-or-include recently reminded). Tested: `supabase/tests/send_now.sql`.
+- [ ] Women-gate ESP8266 still OOMs (~4.4 KB heap under TLS; SIM init alloc fails) and reboots every few minutes. Serialise SIM work with TLS calls or shrink buffers.
 - [x] **2026-12-08** SIM-only SMS: an enabled SIM modem counts as a way to send (`org_can_send`); no paid gateway required. Migration `20261208140000_sim_only_sms`.
 - [x] **2026-12-08** Women-gate ESP8266 sync OOM: `SYNC_PAGE_LIMIT` 100 → 25 (flashed OTA, 81 cards).
 - [ ] Women-gate board reboots when the SIM transmits (registration, SMS) — suspected 5 V brownout; confirm on serial (reset reason) and fix power (cap at SIM, short thick wires).

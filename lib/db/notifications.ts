@@ -528,3 +528,52 @@ export async function sendVisitorNotification(args: {
     })
   )
 }
+
+import type { SendNowEvent } from '@/lib/notifications/send-now'
+export type { SendNowEvent }
+
+export type SendNowPreview = {
+  total: number
+  /** Got the same message in the last 3 days. */
+  recent: number
+  noNumber: number
+  canSend: boolean
+  sampleName: string | null
+  sampleBody: string | null
+}
+
+export type SendNowResult = { queued: number; noNumber: number; skippedRecent: number }
+
+/** Who "Send now" would reach, and one message worded exactly as it goes out. */
+export async function previewSendNow(event: SendNowEvent): Promise<SendNowPreview> {
+  const supabase = await createClient()
+  const raw = unwrap<Record<string, unknown>>(
+    await supabase.rpc('send_now_preview', { p_event: event })
+  )
+  return {
+    total: Number(raw.total ?? 0),
+    recent: Number(raw.recent ?? 0),
+    noNumber: Number(raw.no_number ?? 0),
+    canSend: Boolean(raw.can_send),
+    sampleName: (raw.sample_name as string | null) ?? null,
+    sampleBody: (raw.sample_body as string | null) ?? null,
+  }
+}
+
+export async function sendNotificationNow(
+  event: SendNowEvent,
+  includeRecent: boolean
+): Promise<SendNowResult> {
+  const supabase = await createClient()
+  const raw = unwrap<Record<string, unknown>>(
+    await supabase.rpc('send_notification_now', {
+      p_event: event,
+      p_include_recent: includeRecent,
+    })
+  )
+  return {
+    queued: Number(raw.queued ?? 0),
+    noNumber: Number(raw.no_number ?? 0),
+    skippedRecent: Number(raw.skipped_recent ?? 0),
+  }
+}

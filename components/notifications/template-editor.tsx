@@ -20,6 +20,8 @@ import {
 import { Label } from '@/components/ui/label'
 import { Textarea } from '@/components/ui/textarea'
 import type { NotificationEvent } from '@/lib/db/notifications'
+import { SEND_NOW_EVENTS, type SendNowEvent } from '@/lib/notifications/send-now'
+import { SendNowDialog } from '@/components/notifications/send-now-dialog'
 import { smsSegments } from '@/lib/notifications/messages'
 
 export type TemplateSlot = {
@@ -170,6 +172,13 @@ function TemplateCard({ slot }: { slot: TemplateSlot }) {
           >
             Use the standard wording
           </Button>
+        ) : null}
+        {(SEND_NOW_EVENTS as readonly NotificationEvent[]).includes(slot.event) ? (
+          <SendNowDialog
+            event={slot.event as SendNowEvent}
+            label={EVENT_LABELS[slot.event] ?? slot.event}
+            unsaved={body !== slot.body}
+          />
         ) : null}
       </div>
 

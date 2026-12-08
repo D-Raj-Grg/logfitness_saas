@@ -4894,6 +4894,17 @@ export type Database = {
         Returns: string
       }
       send_notification_batch: { Args: { p_limit?: number }; Returns: number }
+      send_notification_now: {
+        Args: {
+          p_event: Database["public"]["Enums"]["notification_event"]
+          p_include_recent?: boolean
+        }
+        Returns: Json
+      }
+      send_now_preview: {
+        Args: { p_event: Database["public"]["Enums"]["notification_event"] }
+        Returns: Json
+      }
       send_visitor_notification: {
         Args: {
           p_body?: string
