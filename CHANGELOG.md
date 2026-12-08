@@ -17,6 +17,25 @@ Two conventions worth knowing while reading:
 
 ---
 
+## 2026-12-08 — "Send now" for automatic messages
+
+### Added
+
+- **Send now** (branch `feat/send-now`) next to the renewal reminder, dues reminder, birthday
+  greeting and visitor follow-up in Settings -> Notifications. The owner sees how many people it
+  reaches, a real rendered sample and a test send, and chooses whether people who got the same
+  message in the last 3 days get it again. Wording is the saved template, rendered per person in
+  Postgres. Owner only.
+- Settings' gateway **Send test** works on the SIM alone.
+
+### Database
+
+- `20261208150000_send_now.sql`, `20261208150100_send_now_review_fixes.sql`:
+  `send_now_candidates` / `send_now_recent` (internal), `send_now_preview`,
+  `send_notification_now`. Test: `supabase/tests/send_now.sql`.
+
+---
+
 ## 2026-12-08 — SMS on the gym's own SIM alone; women-gate board sync fix
 
 ### Fixed
