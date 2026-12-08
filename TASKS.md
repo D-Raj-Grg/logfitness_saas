@@ -276,6 +276,10 @@ Context: `PLANNING.md` (architecture) · `docs/PRD.md` (product).
 
 ## Discovered
 
+- [x] **2026-12-08** SIM-only SMS: an enabled SIM modem counts as a way to send (`org_can_send`); no paid gateway required. Migration `20261208140000_sim_only_sms`.
+- [x] **2026-12-08** Women-gate ESP8266 sync OOM: `SYNC_PAGE_LIMIT` 100 → 25 (flashed OTA, 81 cards).
+- [ ] Women-gate board reboots when the SIM transmits (registration, SMS) — suspected 5 V brownout; confirm on serial (reset reason) and fix power (cap at SIM, short thick wires).
+- [ ] Run `supabase/tests/sim_only_sms.sql` against a DB (not run yet; manual test passed).
 - [x] Settings: route-based tab bar (General, Notifications, Fees, Gym schedule, Devices) in a shared `settings/layout.tsx`, role-filtered; replaces the link cards and per-page back links.
 
 ### App visit bookings: guest "Book a visit" in the members' app, console side (2026-12-07)

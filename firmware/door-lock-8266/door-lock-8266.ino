@@ -126,7 +126,7 @@
 #define UID_HEX_MAX           20
 #define EVENTS_MAX            2000
 #define UPLOAD_BATCH          50
-#define SYNC_PAGE_LIMIT       100   // ESP8266: a page is read into RAM whole (ESP32 uses 300)
+#define SYNC_PAGE_LIMIT       25    // ESP8266: a page is read into RAM whole; TLS leaves ~6.5 KB heap, 100 cards OOMed (ESP32 uses 300)
 #define SYNC_INTERVAL_SMALL_MS (3UL * 60UL * 1000UL)
 #define SYNC_INTERVAL_MID_MS   (8UL * 60UL * 1000UL)
 #define SYNC_INTERVAL_LARGE_MS (15UL * 60UL * 1000UL)
