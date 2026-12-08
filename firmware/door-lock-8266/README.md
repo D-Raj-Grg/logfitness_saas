@@ -72,6 +72,12 @@ last sync day (same as 1.0.0 without an RTC).
 LOW while the chip boots. On any other pin an active-HIGH relay would click the
 door open at every power-up, reset or firmware update.
 
+**Relay trigger level:** `RELAY_ACTIVE_HIGH` in `config.h`. The women gate's board is
+**low-level trigger** (its LED is lit while IN is LOW), so it is `0`. On a 5 V low-trigger
+board, 3.3 V on IN does not release the relay, so from fw 8266-1.2.1 "off" lets go of the
+pin (input, the board's pull-up releases it) and "on" pulls IN to GND. Symptom of the wrong
+setting: relay LED always on, no click on a tap. Test: IN to GND clicks = low trigger.
+
 **Lock:** wire the strike through the relay's **COM + NO** contacts, on the strike's
 own supply (same as the Front Desk). Fail-safe or fail-secure is a hardware choice.
 

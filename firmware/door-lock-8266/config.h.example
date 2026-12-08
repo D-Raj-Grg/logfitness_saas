@@ -26,7 +26,7 @@
 // The relay sits on GPIO5 because GPIO4/5 are the only pins that stay LOW
 // while the ESP8266 boots: any other pin would click the door open at power-up.
 #define RELAY_PIN          5    // [D1]
-#define RELAY_ACTIVE_HIGH  1    // 0 for a "low-level trigger" relay board
+#define RELAY_ACTIVE_HIGH  0    // women gate: low-level trigger board (LED lit while IN is LOW). 1 = high-level trigger
 #define RC522_SS_PIN       15   // [D8]  SCK=D5 MISO=D6 MOSI=D7 are fixed (hardware SPI)
 #define RC522_RST_PIN      0    // [D3]
 // Exit button inside the door. On GPIO16 [D0] wire the button between D0 and
