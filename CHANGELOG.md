@@ -17,6 +17,27 @@ Two conventions worth knowing while reading:
 
 ---
 
+## 2026-12-08 — SMS on the gym's own SIM alone; women-gate board sync fix
+
+### Fixed
+
+- **SIM-only SMS** (branch `fix/sim-only-sms`). With an SMS modem and no paid gateway, every
+  send path refused ("There is no sms gateway configured yet, so nothing would go out") and no
+  automatic message was queued. `public.org_can_send(org, channel)` now accepts an active gateway
+  **or** an enabled SIM modem; the 13 functions that gated on a gateway call it. With no SMS
+  gateway, a queued SMS waits for the SIM up to 24 h (batch leaves it, SIM claims past the
+  10-minute fallback window), then is skipped as before. Email still needs an email gateway.
+- **Women-gate board crashed on card sync** (fw 8266-1.2.0, ESP8266). TLS leaves ~6.5 KB heap;
+  a 100-card page came back empty, then `Unhandled C++ exception: OOM`. `SYNC_PAGE_LIMIT` 100 → 25.
+
+### Database
+
+- `20261208140000_sim_only_sms.sql`: `sms_sim_only()`, `org_can_send()`, `sms_left_for_sim()`
+  widened, `sms_modem_claim()` 24 h window in SIM-only mode, gateway gates patched in place.
+  Test: `supabase/tests/sim_only_sms.sql`.
+
+---
+
 ## 2026-12-07 — App visit bookings on the Visitors list
 
 ### Added
