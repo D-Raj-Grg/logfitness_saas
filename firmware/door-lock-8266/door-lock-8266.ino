@@ -110,7 +110,7 @@
 // ---------------------------------------------------------------------------
 // Behaviour (same values as rfid-check-in 1.4.2 unless noted)
 // ---------------------------------------------------------------------------
-#define FW_VERSION            "8266-1.2.0"
+#define FW_VERSION            "8266-1.2.1"
 #define TZ_OFFSET_SEC         (5 * 3600 + 45 * 60)  // Nepal, UTC+5:45, no DST
 #define TZ_POSIX              "<+0545>-5:45"
 #define HTTP_TIMEOUT_MS       8000
@@ -1243,7 +1243,21 @@ bool uploadStep() {
 // Relay + exit button
 // ---------------------------------------------------------------------------
 void relayWrite(bool energised) {
-  digitalWrite(RELAY_PIN, (energised == (RELAY_ACTIVE_HIGH != 0)) ? HIGH : LOW);
+#if RELAY_ACTIVE_HIGH
+  pinMode(RELAY_PIN, OUTPUT);
+  digitalWrite(RELAY_PIN, energised ? HIGH : LOW);
+#else
+  // A low-level-trigger board on 5 V: 3.3 V on IN does not switch it off (the
+  // opto LED still conducts from 5 V), so "off" lets go of the pin and the
+  // board's own pull-up releases the relay; "on" pulls IN to GND. The pin is
+  // also high-impedance while the chip boots, so the door stays shut.
+  if (energised) {
+    digitalWrite(RELAY_PIN, LOW);
+    pinMode(RELAY_PIN, OUTPUT);
+  } else {
+    pinMode(RELAY_PIN, INPUT);
+  }
+#endif
 }
 
 void relayOpen(uint16_t ms) {
@@ -3546,7 +3560,6 @@ void logStatus() {
 // ---------------------------------------------------------------------------
 void setup() {
   // The relay first: the door must never open by accident.
-  pinMode(RELAY_PIN, OUTPUT);
   relayWrite(false);
 
 #if SERIAL_RX_FREE

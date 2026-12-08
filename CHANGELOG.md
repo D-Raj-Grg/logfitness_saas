@@ -17,6 +17,17 @@ Two conventions worth knowing while reading:
 
 ---
 
+## 2026-12-08 — Women gate opens: low-trigger relay (fw 8266-1.2.1)
+
+### Fixed
+
+- **Women-gate door never opened** (branch `fix/relay-active-low`). Cards were read and allowed,
+  but the relay board is low-level trigger: idle LOW held it on, and a 3.3 V "open" could not
+  release a 5 V board. `RELAY_ACTIVE_HIGH 0` now drives IN open-drain (input = off, LOW = on),
+  which also keeps the door shut while the chip boots. Flashed over USB; door confirmed opening.
+
+---
+
 ## 2026-12-08 — "Send now" for automatic messages
 
 ### Added

@@ -276,6 +276,7 @@ Context: `PLANNING.md` (architecture) · `docs/PRD.md` (product).
 
 ## Discovered
 
+- [x] **2026-12-08** Women-gate relay is low-trigger: fw 8266-1.2.1 drives it open-drain; door opens on taps.
 - [x] **2026-12-08** Settings -> Notifications: "Send now" for renewal, dues, birthday, visitor follow-up (owner; skip-or-include recently reminded). Tested: `supabase/tests/send_now.sql`.
 - [ ] Women-gate ESP8266 still OOMs (~4.4 KB heap under TLS; SIM init alloc fails) and reboots every few minutes. Serialise SIM work with TLS calls or shrink buffers.
 - [x] **2026-12-08** SIM-only SMS: an enabled SIM modem counts as a way to send (`org_can_send`); no paid gateway required. Migration `20261208140000_sim_only_sms`.
