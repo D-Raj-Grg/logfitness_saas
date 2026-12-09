@@ -129,6 +129,7 @@ export async function updateOrgPreferences(
     notificationLocale: formData.get('notificationLocale'),
     // An unticked checkbox is simply absent from the form.
     trackCheckOut: formData.get('trackCheckOut') === 'on',
+    freezeEnabled: formData.get('freezeEnabled') === 'on',
     balanceUrl: formData.get('balanceUrl') ?? undefined,
   })
 
@@ -143,6 +144,7 @@ export async function updateOrgPreferences(
     )
     await setOrgSetting('notification_locale', parsed.data.notificationLocale)
     await setOrgSetting('track_check_out', parsed.data.trackCheckOut)
+    await setOrgSetting('freeze_enabled', parsed.data.freezeEnabled)
     // null clears it; the console's own balance page then serves the QR.
     await setOrgSetting('balance_url', parsed.data.balanceUrl)
   } catch (error) {

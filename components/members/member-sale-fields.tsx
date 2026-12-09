@@ -34,6 +34,7 @@ import {
   planTerm,
   rupees,
   type CatalogueFee,
+  planFreeze,
 } from '@/lib/plan-pricing'
 
 type PlanOption = Awaited<ReturnType<typeof loadPlansForBranch>>['plans'][number]
@@ -248,7 +249,7 @@ export function MemberSaleFields({
               <SelectContent>
                 {plans.map((item) => (
                   <SelectItem key={item.id} value={item.id}>
-                    {`${item.name} · ${planTerm(item)} · ${formatMoney(item.price_paisa)}`}
+                    {`${item.name} · ${planTerm(item)} · ${formatMoney(item.price_paisa)}${planFreeze(item) ? ` · ${planFreeze(item)}` : ''}`}
                   </SelectItem>
                 ))}
                 <SelectItem value={ADD_PLAN}>+ Add a new plan...</SelectItem>

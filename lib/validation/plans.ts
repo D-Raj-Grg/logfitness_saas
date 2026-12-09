@@ -117,6 +117,14 @@ export const planSchema = z
     // Legacy joining fee: charged only while the org's fee_catalogue_enabled is
     // false. The fees catalogue (settings/fees) replaces it.
     signupFeePaisa: optionalRupeesSchema,
+    // Free freeze days a membership on this plan may take, once. 0 = no
+    // freezing. Mirrors membership_plans_freeze_days_range.
+    freezeDays: z.coerce
+      .number()
+      .int('Whole days only')
+      .min(0, 'At least 0')
+      .max(30, 'At most 30 days')
+      .default(0),
     branchIds: z.array(z.uuid()).default([]),
     isActive: z.boolean().default(true),
   })
@@ -134,6 +142,8 @@ export const planSchema = z
     ...value,
     durationDays: value.planType === 'time' || value.durationDays ? value.durationDays ?? null : null,
     sessionCount: value.planType === 'session_pack' ? value.sessionCount ?? null : null,
+    // Session packs are not frozen.
+    freezeDays: value.planType === 'time' ? value.freezeDays : 0,
   }))
 
 export const updatePlanSchema = z.object({

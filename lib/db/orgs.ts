@@ -57,6 +57,22 @@ export async function getTrackCheckOut(orgId: string): Promise<boolean> {
   )
 }
 
+/**
+ * May the desk freeze memberships? On unless the owner turned it off (no stored
+ * value means on). freeze_membership refuses on its own when it is off; this
+ * only hides the buttons.
+ */
+export async function getFreezeEnabled(orgId: string): Promise<boolean> {
+  const org = await getOrgProfile(orgId)
+  const bag = org?.settings
+  return !(
+    typeof bag === 'object' &&
+    bag !== null &&
+    !Array.isArray(bag) &&
+    (bag as Record<string, unknown>).freeze_enabled === false
+  )
+}
+
 /** Writes are owner-only; "owners update their own org" is what enforces it. */
 export async function updateOrgProfile(orgId: string, values: OrgUpdate) {
   const supabase = await createClient()

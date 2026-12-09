@@ -42,101 +42,54 @@ function useCloseOnSuccess(state: MembershipActionState, onSuccess: Props['onSuc
   }, [state.success, state.document, onSuccess])
 }
 
-const FREEZE_PRESETS = [3, 7, 14, 30]
-
 /**
- * A freeze is booked for a length, not left open: the desk picks how long, the
- * nightly sweep unfreezes it on the resume date, and the member walks back in
- * without anyone remembering to press Unfreeze. The resume date is the first
- * day the membership counts again, so "7 days" from the 2nd resumes on the 9th
- * and the end date moves out by exactly 7.
+ * A freeze is booked for a fixed length, not picked: the plan's free freeze
+ * days, capped at 7, taken once per membership. Longer freezes were being used
+ * to stretch a paid month. The nightly sweep unfreezes it on the resume date,
+ * so "7 days" from the 2nd resumes on the 9th and the end date moves out by
+ * exactly 7. The owner can switch freezing off in Settings.
  */
 export function FreezeForm({
   memberId,
   membershipId,
   onSuccess,
   today,
+  days,
   currentEndDate,
 }: Props & {
   /** YYYY-MM-DD in the gym's time zone. */
   today: string
+  /** Length of the freeze: min(7, the plan's freeze_days). */
+  days: number
   currentEndDate: string | null
 }) {
-  const [frozenUntil, setFrozenUntil] = useState(addDays(today, 7))
+  const frozenUntil = addDays(today, days)
+  const unit = days === 1 ? 'day' : 'days'
   const [state, formAction, pending] = useActionState<MembershipActionState, FormData>(
     freezeMembership,
     {}
   )
   useCloseOnSuccess(state, onSuccess)
 
-  const valid = Boolean(frozenUntil) && frozenUntil > today
-  const days = valid ? daysBetween(today, frozenUntil) : 0
-  const tooLong = days > 365
-
   return (
     <form action={formAction} className="flex flex-col gap-4">
       <input type="hidden" name="memberId" value={memberId} />
       <input type="hidden" name="membershipId" value={membershipId} />
+      <input type="hidden" name="frozenUntil" value={frozenUntil} />
       <AuthFormMessage error={state.error} />
+      <FieldError messages={state.fieldErrors?.frozenUntil} />
 
-      <div className="flex flex-col gap-2">
-        <Label>How long</Label>
-        <div className="flex flex-wrap gap-2">
-          {FREEZE_PRESETS.map((preset) => {
-            const date = addDays(today, preset)
-            return (
-              <Button
-                key={preset}
-                type="button"
-                size="sm"
-                variant={frozenUntil === date ? 'default' : 'outline'}
-                aria-pressed={frozenUntil === date}
-                onClick={() => setFrozenUntil(date)}
-              >
-                {preset} days
-              </Button>
-            )
-          })}
-        </div>
-      </div>
-
-      <div className="flex flex-col gap-2">
-        <Label htmlFor="freeze-until">Resumes on</Label>
-        <Input
-          id="freeze-until"
-          name="frozenUntil"
-          type="date"
-          required
-          min={addDays(today, 1)}
-          max={addDays(today, 365)}
-          value={frozenUntil}
-          onChange={(event) => setFrozenUntil(event.target.value)}
-        />
-        <FieldError messages={state.fieldErrors?.frozenUntil} />
-      </div>
-
-      <div className="rounded-lg border bg-muted/40 px-3 py-2.5 text-sm" aria-live="polite">
-        {valid && !tooLong ? (
-          <>
-            <p>
-              <span className="text-2xl font-semibold tabular-nums">{days}</span>{' '}
-              <span className="font-medium">day{days === 1 ? '' : 's'} frozen</span>
-            </p>
-            <p className="text-muted-foreground">
-              {formatDate(today)} to {formatDate(addDays(frozenUntil, -1))}, active again{' '}
-              {formatDate(frozenUntil)}.
-              {currentEndDate
-                ? ` End date moves ${formatDate(currentEndDate)} → ${formatDate(addDays(currentEndDate, days))}.`
-                : ''}
-            </p>
-          </>
-        ) : (
-          <p className="text-destructive">
-            {tooLong
-              ? 'A freeze can last at most a year.'
-              : 'Pick a resume date after today.'}
-          </p>
-        )}
+      <div className="rounded-lg border bg-muted/40 px-3 py-2.5 text-sm">
+        <p>
+          <span className="text-2xl font-semibold tabular-nums">{days}</span>{' '}
+          <span className="font-medium">{unit} frozen</span>
+        </p>
+        <p className="text-muted-foreground">
+          Active again {formatDate(frozenUntil)}.
+          {currentEndDate
+            ? ` End date moves ${formatDate(currentEndDate)} → ${formatDate(addDays(currentEndDate, days))}.`
+            : ''}
+        </p>
       </div>
 
       <ReasonField
@@ -149,13 +102,13 @@ export function FreezeForm({
       />
 
       <p className="text-xs text-muted-foreground">
-        It unfreezes on its own on the resume date. Unfreezing early credits only
-        the days actually paused.
+        It unfreezes on its own after {days} {unit}. A membership can be frozen only
+        once; unfreezing early credits only the days actually paused.
       </p>
 
       <div className="flex justify-end">
-        <Button type="submit" disabled={pending || !valid || tooLong}>
-          {pending ? 'Saving...' : valid && !tooLong ? `Freeze ${days} day${days === 1 ? '' : 's'}` : 'Freeze membership'}
+        <Button type="submit" disabled={pending}>
+          {pending ? 'Saving...' : `Freeze ${days} ${unit}`}
         </Button>
       </div>
     </form>

@@ -63,9 +63,9 @@ begin
   execute 'set local role authenticated';
 
   insert into public.membership_plans
-    (org_id, name, plan_type, duration_days, price_paisa, signup_fee_paisa)
+    (org_id, name, plan_type, duration_days, price_paisa, signup_fee_paisa, freeze_days)
   values
-    (org_a, 'Monthly', 'time', 30, 250000, 50000)
+    (org_a, 'Monthly', 'time', 30, 250000, 50000, 30)
   returning id into plan_month;
 
   insert into public.membership_plans
@@ -304,12 +304,35 @@ begin
   select m.status::text into txt from public.members m where m.id = member_a;
   assert txt = 'active', 'unfreezing did not restore the member';
 
-  -- The open-ended freeze above is in the history, closed by staff with the
-  -- days it actually credited.
+  -- A freeze without a resume date (the 2-arg call) is booked for 7 days, and
+  -- the history row closed by staff carries the days it actually credited.
   select count(*) into n from public.membership_freezes f
    where f.membership_id = membership_1 and f.ended_by = 'staff' and f.days = 5
-     and f.planned_until is null and f.resumed_on = today_a;
+     and f.planned_until = today_a + 7 and f.resumed_on = today_a;
   assert n = 1, 'the staff unfreeze was not recorded in membership_freezes';
+
+  -- A membership freezes once.
+  failed := false;
+  begin
+    perform public.freeze_membership(membership_1, null, today_a + 3);
+  exception when check_violation then failed := true;
+  end;
+  assert failed, 'a second freeze of the same membership was accepted';
+
+  -- Clear the history and the frozen_days sum (privileged) so the scenarios
+  -- below can freeze again: either one counts as "frozen once".
+  execute 'reset role';
+  delete from public.membership_freezes where membership_id = membership_1;
+  assert public.membership_already_frozen(membership_1),
+    'frozen_days > 0 with no history row (a pre-2026-12-02 freeze) did not count';
+  update public.memberships set frozen_days = 0 where id = membership_1;
+  execute 'set local role authenticated';
+
+  -- A same-day freeze and unfreeze (0 days) does not use up the allowance.
+  perform public.freeze_membership(membership_1, null, today_a + 2);
+  perform public.unfreeze_membership(membership_1);
+  assert public.membership_freeze_allowance(membership_1) = 7,
+    'a 0-day freeze used up the allowance';
 
   -- freeze with a resume date, auto-unfreeze ----------------------------------
   failed := false;
@@ -321,10 +344,40 @@ begin
 
   failed := false;
   begin
-    perform public.freeze_membership(membership_1, null, today_a + 366);
+    perform public.freeze_membership(membership_1, null, today_a + 8);
   exception when check_violation then failed := true;
   end;
-  assert failed, 'a freeze longer than a year was accepted';
+  assert failed, 'a freeze longer than 7 days was accepted';
+
+  -- The owner's switch: freeze_enabled = false refuses any new freeze.
+  execute 'reset role';
+  update public.orgs set settings = jsonb_set(coalesce(settings, '{}'::jsonb), '{freeze_enabled}', 'false')
+   where id = org_a;
+  execute 'set local role authenticated';
+  failed := false;
+  begin
+    perform public.freeze_membership(membership_1, null, today_a + 3);
+  exception when check_violation then failed := true;
+  end;
+  assert failed, 'a freeze was accepted with freeze_enabled = false';
+  execute 'reset role';
+  update public.orgs set settings = settings - 'freeze_enabled' where id = org_a;
+
+  -- The allowance is copied at sale: editing the plan does not move it, and
+  -- the membership's own copy cannot be edited.
+  update public.membership_plans set freeze_days = 0 where id = plan_month;
+  assert public.membership_freeze_allowance(membership_1) = 7,
+    'editing the plan changed the allowance of a membership already sold';
+  failed := false;
+  begin
+    update public.memberships set freeze_days = 0 where id = membership_1;
+  exception when insufficient_privilege then failed := true;
+  end;
+  assert failed, 'memberships.freeze_days was edited after sale';
+  update public.membership_plans set freeze_days = 30 where id = plan_month;
+
+  -- Per-membership allowances (0, 3 days), queued renewals: freeze_rules.sql.
+  execute 'set local role authenticated';
 
   select ms.end_date into d from public.memberships ms where ms.id = membership_1;
 
@@ -372,6 +425,9 @@ begin
   select m.status::text into txt from public.members m where m.id = member_a;
   assert txt = 'active', format('auto-unfreeze left the member %L', txt);
 
+  delete from public.membership_freezes where membership_id = membership_1;
+  update public.memberships set frozen_days = 0 where id = membership_1;
+
   -- Unfreezing early credits only the days paused and closes the row as staff.
   perform set_config('request.jwt.claims', json_build_object(
     'sub', gen_random_uuid()::text, 'role', 'authenticated',
@@ -379,7 +435,7 @@ begin
     'staff_role', 'front_desk', 'branch_ids', json_build_array(br_a1::text)
   )::text, true);
   execute 'set local role authenticated';
-  perform public.freeze_membership(membership_1, null, today_a + 14);
+  perform public.freeze_membership(membership_1, null, today_a + 7);
   execute 'reset role';
   update public.memberships set frozen_on = today_a - 2, frozen_until = today_a + 12
    where id = membership_1;
@@ -399,7 +455,7 @@ begin
 
   select count(*) into n from public.membership_freezes f
    where f.membership_id = membership_1;
-  assert n = 3, format('expected 3 freezes on record, found %s', n);
+  assert n = 1, format('expected 1 freeze on record after clearing, found %s', n);
 
   -- Put the end date back so the renewal checks below keep their numbers.
   execute 'reset role';

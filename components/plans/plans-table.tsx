@@ -18,6 +18,7 @@ import {
 import type { PlanRow } from '@/lib/db/plans'
 import { formatMoney } from '@/lib/format'
 import { PLAN_TYPE_LABELS } from '@/lib/members'
+import { planFreeze } from '@/lib/plan-pricing'
 
 function planLength(plan: PlanRow) {
   if (plan.plan_type === 'time') return `${plan.duration_days} days`
@@ -75,6 +76,7 @@ export function PlansTable({
             <TableHead>Name</TableHead>
             <TableHead>Type</TableHead>
             <TableHead>Length</TableHead>
+            <TableHead>Freeze</TableHead>
             <TableHead className="text-right">Price</TableHead>
             {context.catalogueEnabled ? (
               <TableHead>Fees</TableHead>
@@ -105,6 +107,9 @@ export function PlansTable({
                 </TableCell>
                 <TableCell>{PLAN_TYPE_LABELS[plan.plan_type]}</TableCell>
                 <TableCell>{planLength(plan)}</TableCell>
+                <TableCell className="text-sm text-muted-foreground">
+                  {planFreeze(plan) ?? '--'}
+                </TableCell>
                 <TableCell className="text-right tabular-nums">
                   {formatMoney(plan.price_paisa)}
                 </TableCell>

@@ -68,6 +68,31 @@ type OpenDialog =
   | { kind: 'reverse'; paymentId: string }
   | null
 
+/** What the panel says about the membership's freeze, in one short line. */
+function freezeLine({
+  status,
+  allowance,
+  available,
+  enabled,
+  used,
+}: {
+  status: string
+  allowance: number
+  available: number
+  enabled: boolean
+  used: { days: number; frozenOn: string | null } | null
+}) {
+  if (!enabled) return 'Turned off'
+  if (allowance === 0) return 'Not on this plan'
+  if (used) {
+    const days = `${used.days} day${used.days === 1 ? '' : 's'}`
+    return used.frozenOn ? `Used: ${days}, ${formatDate(used.frozenOn)}` : `Used: ${days}`
+  }
+  const length = Math.min(7, allowance)
+  if (status === 'upcoming') return `${length} days, once it starts`
+  return available > 0 ? `${available} day${available === 1 ? '' : 's'} available` : 'Used'
+}
+
 export function MemberActionPanel({
   member,
   memberships,
@@ -78,7 +103,20 @@ export function MemberActionPanel({
   checkedInMembershipIds,
   initialAction,
   today,
+  freezeDays,
+  freezeEnabled,
+  freezeUsed,
 }: {
+  /** The owner's Settings switch, for the Freeze line's wording. */
+  freezeEnabled: boolean
+  /** The freeze this membership already used, if any (frozenOn null = before 2026-12-02). */
+  freezeUsed: { days: number; frozenOn: string | null } | null
+  /**
+   * Days the current membership may freeze for; 0 hides Freeze. 0 when the
+   * owner switched freezing off, the plan has no freeze days, or this
+   * membership was frozen before. The RPC refuses all of those anyway.
+   */
+  freezeDays: number
   /** YYYY-MM-DD in the gym's time zone. */
   today: string
   member: MemberOverviewRow
@@ -173,7 +211,7 @@ export function MemberActionPanel({
         : initialAction === 'pay'
           ? openInvoices.length > 0
           : initialAction === 'freeze'
-            ? current?.status === 'active'
+            ? freezeDays > 0 && current?.status === 'active'
             : current?.status === 'frozen'
     return allowed ? { kind: initialAction } : null
   })
@@ -285,6 +323,20 @@ export function MemberActionPanel({
                     <dd>{formatDate(current.frozen_until)}</dd>
                   </>
                 ) : null}
+                {current.plan_type === 'time' && current.status !== 'frozen' ? (
+                  <>
+                    <dt className="text-muted-foreground">Freeze</dt>
+                    <dd className={freezeDays > 0 ? '' : 'text-muted-foreground'}>
+                      {freezeLine({
+                        status: current.status,
+                        allowance: current.freeze_days,
+                        available: freezeDays,
+                        enabled: freezeEnabled,
+                        used: freezeUsed,
+                      })}
+                    </dd>
+                  </>
+                ) : null}
                 <dt className="text-muted-foreground">Dues</dt>
                 <dd className={member.due_paisa > 0 ? 'font-semibold text-destructive' : ''}>
                   {formatMoney(member.due_paisa)}
@@ -327,7 +379,7 @@ export function MemberActionPanel({
                   Record payment
                 </Button>
               ) : null}
-              {current?.status === 'active' ? (
+              {freezeDays > 0 && current?.status === 'active' ? (
                 <Button size="sm" variant="outline" onClick={() => setOpen({ kind: 'freeze' })}>
                   Freeze
                 </Button>
@@ -507,8 +559,9 @@ export function MemberActionPanel({
               <DialogHeader>
                 <DialogTitle>Freeze membership</DialogTitle>
                 <DialogDescription>
-                  Pick how long. The membership unfreezes on its own on the
-                  resume date and the days paused are added to the end date.
+                  Pauses the membership for {freezeDays} day{freezeDays === 1 ? '' : 's'}, once
+                  per membership. It unfreezes on its own and the days are added to the end
+                  date.
                 </DialogDescription>
               </DialogHeader>
               {open?.kind === 'freeze' && current ? (
@@ -516,6 +569,7 @@ export function MemberActionPanel({
                   memberId={member.id}
                   membershipId={current.id}
                   today={today}
+                  days={freezeDays}
                   currentEndDate={current.end_date}
                   onSuccess={closeWith}
                 />

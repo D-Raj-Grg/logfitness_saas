@@ -32,6 +32,15 @@ export function planTerm(plan: {
 }
 
 /**
+ * The freeze a plan includes, for the counter's plan pickers and the plans
+ * list: "7-day freeze", or null. One freeze per membership, at most 7 days.
+ */
+export function planFreeze(plan: { plan_type: PlanType; freeze_days?: number | null }) {
+  const days = plan.plan_type === 'time' ? Math.min(7, plan.freeze_days ?? 0) : 0
+  return days > 0 ? `${days}-day freeze` : null
+}
+
+/**
  * The joining fee split for one sale: what is charged, and what is waived.
  *
  * Mirrors `renew_membership` exactly -- the counter must not promise a number

@@ -122,8 +122,8 @@ export const membershipIdSchema = z.object({ membershipId: z.uuid() })
 
 /**
  * A freeze carries the day the membership resumes. The nightly sweep unfreezes
- * it on that day; the RPC refuses a date that is not after today or more than a
- * year out, so the form only checks the shape here.
+ * it on that day; the RPC refuses a date that is not after today or more than
+ * 7 days out, so the form only checks the shape here.
  */
 export const freezeMembershipSchema = membershipIdSchema.extend({
   notes: notesSchema,

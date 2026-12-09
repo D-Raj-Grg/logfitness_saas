@@ -84,7 +84,9 @@ export function MemberRowActions({
                   Record payment
                 </DropdownMenuItem>
               ) : null}
-              {row.membership_status === 'active' ? (
+              {/* member_overview.freeze_available: setting on, plan includes it,
+                  not frozen before. */}
+              {(row.freeze_available ?? 0) > 0 && row.membership_status === 'active' ? (
                 <DropdownMenuItem render={<Link href={`${profile}?action=freeze`} />}>
                   Freeze membership
                 </DropdownMenuItem>

@@ -68,6 +68,7 @@ export const orgPreferencesSchema = z.object({
     ),
   notificationLocale: z.enum(['en', 'ne'], 'Choose a language'),
   trackCheckOut: z.boolean(),
+  freezeEnabled: z.boolean(),
   /**
    * Where the QR on a printed card points (the gym's own site). Empty means
    * the console's own /balance page. https only, no c= or card_no= of its own
