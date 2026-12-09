@@ -17,6 +17,13 @@ Two conventions worth knowing while reading:
 
 ---
 
+## 2026-12-10 — SIM modem stuck on a failed send; waiting PIN messages visible
+
+- **Fix (sms-modem v4):** a send that failed before its first part (`+CMS ERROR: Network out of order`) was reported by the board with `parts: 0`; the function only took 1..10, answered 400, and the board kept re-sending that report and claimed nothing new. 64 app invites sat queued. Now 0..10 is accepted; rejected requests are logged.
+- **Notifications:** app invites and Forgot PIN texts still waiting are listed above the log with the PIN masked (`pin_messages_waiting`, migration `20261210050900`) and counted in Waiting, instead of looking missing.
+
+---
+
 ## 2026-12-10 — Who is on the member app
 
 - **Members list:** each row shows "On app" (signed in) or "Invited" (not signed in yet); the header counts active members signed in, invited and waiting, and not invited.

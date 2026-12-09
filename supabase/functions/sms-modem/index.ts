@@ -75,8 +75,10 @@ function route(body: Record<string, unknown>, keyHash: string): Call | string {
         if (!isObject(r)) return 'each result must be an object'
         if (typeof r.id !== 'string' || !UUID_RE.test(r.id)) return 'each result needs an id'
         if (typeof r.ok !== 'boolean') return 'each result needs ok: true|false'
-        if (r.parts !== undefined && (typeof r.parts !== 'number' || !Number.isInteger(r.parts) || r.parts < 1 || r.parts > 10)) {
-          return 'parts must be an integer 1..10'
+        // A send that failed before its first part reports parts: 0 (fw 8266-1.2.x).
+        // Refusing it kept the modem re-sending the same report and claiming nothing.
+        if (r.parts !== undefined && (typeof r.parts !== 'number' || !Number.isInteger(r.parts) || r.parts < 0 || r.parts > 10)) {
+          return 'parts must be an integer 0..10'
         }
         if (r.ref !== undefined && r.ref !== null && (typeof r.ref !== 'string' || r.ref.length > 100)) {
           return 'ref must be a short string'
@@ -138,6 +140,7 @@ Deno.serve(async (req: Request) => {
     call = route(body, keyHash)
   }
   if (typeof call === 'string') {
+    console.error('400', call)
     return jsonResponse({ error: call }, 400)
   }
 

@@ -4389,6 +4389,24 @@ export type Database = {
           photo_path: string
         }[]
       }
+      pin_messages_waiting: {
+        Args: { p_branch_ids?: string[] }
+        Returns: {
+          attempts: number
+          body: string
+          branch_id: string | null
+          channel: Database["public"]["Enums"]["notification_channel"]
+          created_at: string
+          created_by: string | null
+          event: Database["public"]["Enums"]["notification_event"]
+          id: string
+          last_error: string | null
+          member_id: string | null
+          route: string | null
+          status: Database["public"]["Enums"]["notification_status"]
+          to_address: string
+        }[]
+      }
       app_invite_bulk_count: {
         Args: {
           p_audience: string
