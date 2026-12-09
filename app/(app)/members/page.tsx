@@ -10,11 +10,24 @@ import { RenewalRequestsBadge } from '@/components/members/renewal-requests-badg
 import { Button } from '@/components/ui/button'
 import { requireRole, type CurrentStaff } from '@/lib/auth'
 import { listBranches } from '@/lib/db/branches'
-import { listMembers } from '@/lib/db/members'
+import { appAdoption, appStateForMembers, listMembers } from '@/lib/db/members'
 import { lastPaymentsForMembers } from '@/lib/db/payments'
 import { memberPhotoUrls } from '@/lib/db/photos'
 import { resolveBranchScope } from '@/lib/scope'
 import { memberListQuerySchema } from '@/lib/validation/members'
+
+/** Active members on the app, invited and waiting, not invited. */
+async function AppAdoptionLine({ branchIds }: { branchIds: string[] | null }) {
+  const a = await appAdoption(branchIds)
+  return (
+    <p className="mt-1 text-sm text-muted-foreground tabular-nums">
+      Member app (active members):{' '}
+      <span className="font-medium text-foreground">{a.signedIn}</span> signed in ·{' '}
+      <span className="font-medium text-foreground">{a.invitedWaiting}</span> invited, not signed in yet ·{' '}
+      {a.notInvited} not invited
+    </p>
+  )
+}
 
 type SearchParams = Promise<{ [key: string]: string | string[] | undefined }>
 type MemberQuery = ReturnType<typeof memberListQuerySchema.parse>
@@ -49,9 +62,10 @@ async function MembersList({
   ])
 
   // One signing round trip for the page, not one per row.
-  const [photoUrls, lastPayments] = await Promise.all([
+  const [photoUrls, lastPayments, appState] = await Promise.all([
     memberPhotoUrls(result.rows.map((row) => row.photo_path)),
     lastPaymentsForMembers(result.rows.map((row) => row.id)),
+    appStateForMembers(result.rows.map((row) => row.id)),
   ])
 
   // The quick-edit dialog's branch picker. One query for the page, shared by
@@ -71,6 +85,7 @@ async function MembersList({
         filtered={filtered}
         photoUrls={photoUrls}
         lastPayments={lastPayments}
+        appState={appState}
         sort={query.sort}
         dir={query.dir}
         params={listParams}
@@ -136,6 +151,9 @@ export default async function MembersPage({
           <p className="text-sm text-muted-foreground">
             Everyone registered at {staff.orgName}, across every branch.
           </p>
+          <Suspense fallback={null}>
+            <AppAdoptionLine branchIds={scope.branchIds} />
+          </Suspense>
         </div>
         <div className="flex flex-wrap items-center justify-end gap-2">
           {/* Only renders when someone is waiting; its own Suspense so the
