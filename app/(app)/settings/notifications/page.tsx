@@ -49,6 +49,9 @@ const EDITABLE_EVENTS: NotificationEvent[] = [
   'member_welcome',
   'payment_received',
   'dues_cleared',
+  'app_invite',
+  'app_invite_ios',
+  'app_invite_android',
   // 'membership_renewed' joins this list once a Flutter build that knows the
   // event is out: a template saved for it would break that app's template list.
 ]

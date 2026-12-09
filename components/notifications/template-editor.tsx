@@ -22,6 +22,13 @@ import type { NotificationEvent } from '@/lib/db/notifications'
 import { SEND_NOW_EVENTS, type SendNowEvent } from '@/lib/notifications/send-now'
 import { SendNowDialog } from '@/components/notifications/send-now-dialog'
 import { smsSegments } from '@/lib/notifications/messages'
+import { insertPlaceholder } from '@/lib/notifications/placeholders'
+import {
+  APP_INVITE_EVENTS,
+  APP_INVITE_PIN_HINT,
+  APP_INVITE_PIN_MESSAGE,
+  appInvitePinOk,
+} from '@/lib/validation/notifications'
 
 export type TemplateSlot = {
   event: NotificationEvent
@@ -41,6 +48,15 @@ const EVENT_LABELS: Partial<Record<NotificationEvent, string>> = {
   payment_received: 'Payment receipt',
   dues_cleared: 'Balance cleared',
   membership_renewed: 'Membership renewed',
+  app_invite: 'App invite',
+  app_invite_ios: 'App invite — iPhone link',
+  app_invite_android: 'App invite — Android link',
+}
+
+const INVITE_VARIABLES = ['first_name', 'member_name', 'gym_name', 'login_id', 'pin', 'app_link', 'ios_link', 'android_link']
+
+function isInvite(event: NotificationEvent) {
+  return (APP_INVITE_EVENTS as readonly string[]).includes(event)
 }
 
 /** Which placeholders actually carry a value for each reason. */
@@ -58,6 +74,11 @@ const VARIABLES: Partial<Record<NotificationEvent, string[]>> = {
   // `period` and `payment_line` are whole phrases the database builds, so a
   // session pack or an unpaid renewal still reads as a sentence.
   membership_renewed: ['member_name', 'gym_name', 'branch_name', 'plan_name', 'start_date', 'end_date', 'period', 'amount', 'due_amount', 'payment_line'],
+  // The three "Invite to the app" wordings: page (app_link), iPhone, Android.
+  // Each must keep {{pin}}; login_id is the card number, else the phone.
+  app_invite: INVITE_VARIABLES,
+  app_invite_ios: INVITE_VARIABLES,
+  app_invite_android: INVITE_VARIABLES,
 }
 
 const SAMPLE: Record<string, string> = {
@@ -76,6 +97,12 @@ const SAMPLE: Record<string, string> = {
   paid_on: '20 Sep 2026',
   period: 'from 20 Sep 2026 to 19 Oct 2026',
   payment_line: 'Received Rs 2,500, thank you.',
+  first_name: 'Ram',
+  login_id: '0042',
+  pin: '123456',
+  app_link: 'https://lordofgyms.com/app',
+  ios_link: 'https://apps.apple.com/app/id6832487768',
+  android_link: 'https://example.com/log-fitness.apk',
 }
 
 /**
@@ -120,12 +147,20 @@ function TemplateCard({ slot }: { slot: TemplateSlot }) {
             key={name}
             type="button"
             className="rounded-3xl border px-2 py-0.5 text-xs text-muted-foreground hover:bg-muted"
-            onClick={() => setBody((current) => `${current}{{${name}}}`)}
+            onClick={() => setBody((current) => insertPlaceholder(current, `{{${name}}}`).text)}
           >
             {`{{${name}}}`}
           </button>
         ))}
       </div>
+
+      {isInvite(slot.event) ? (
+        <p className={appInvitePinOk(body) ? 'text-xs text-muted-foreground' : 'text-xs text-destructive'}>
+          {appInvitePinOk(body)
+            ? `Keep {{pin}} in the text: the member needs it to sign in. ${APP_INVITE_PIN_HINT} Sent from a member’s page with Invite to the app.`
+            : `${APP_INVITE_PIN_MESSAGE} ${APP_INVITE_PIN_HINT}`}
+        </p>
+      ) : null}
 
       <Textarea
         id={`tpl-${slot.event}`}
