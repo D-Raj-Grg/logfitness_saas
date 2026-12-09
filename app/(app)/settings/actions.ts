@@ -11,8 +11,15 @@ import {
   updateOrgProfile,
   uploadOrgLogo,
 } from '@/lib/db/orgs'
+import { apkPublicUrl } from '@/lib/app-builds'
+import { listAppBuilds } from '@/lib/db/app-builds'
 import { ALLOWED_LOGO_TYPES, MAX_LOGO_BYTES, orgLogoPath } from '@/lib/org-logo'
-import { orgLetterheadSchema, orgPreferencesSchema } from '@/lib/validation/orgs'
+import {
+  memberAppLinksSchema,
+  orgLetterheadSchema,
+  orgPreferencesSchema,
+  uploadedApkSchema,
+} from '@/lib/validation/orgs'
 
 export type SettingsFormState = {
   error?: string
@@ -163,4 +170,83 @@ export async function updateOrgPreferences(
   revalidatePath('/cards', 'layout')
 
   return { success: 'Preferences saved.' }
+}
+
+/** Pages that read the app links: the public download page and the invite dialog. */
+function revalidateAppLinks() {
+  revalidatePath('/settings')
+  revalidatePath('/get-app', 'layout')
+  revalidatePath('/members', 'layout')
+}
+
+export async function updateMemberAppLinks(
+  _prevState: SettingsFormState,
+  formData: FormData
+): Promise<SettingsFormState> {
+  // Owner-only for clarity; set_org_setting raises 42501 for anyone else.
+  await requireRole('owner')
+
+  const parsed = memberAppLinksSchema.safeParse({
+    iosUrl: formData.get('iosUrl') ?? undefined,
+    androidUrl: formData.get('androidUrl') ?? undefined,
+    downloadUrl: formData.get('downloadUrl') ?? undefined,
+  })
+
+  if (!parsed.success) {
+    return { fieldErrors: z.flattenError(parsed.error).fieldErrors }
+  }
+
+  try {
+    // null clears a link; an invite that needs it then refuses with a sentence.
+    await setOrgSetting('app_ios_url', parsed.data.iosUrl)
+    await setOrgSetting('app_android_url', parsed.data.androidUrl)
+    await setOrgSetting('app_download_url', parsed.data.downloadUrl)
+  } catch (error) {
+    const { message } = (error ?? {}) as DbError
+    return { error: message ?? 'Something went wrong. Please try again.' }
+  }
+
+  revalidateAppLinks()
+  return { success: 'App links saved.' }
+}
+
+/**
+ * The browser has just uploaded an APK to app-builds/<org_id>/… with the
+ * owner's own session (the bucket's policies are the gate). This points
+ * app_android_url at it -- only for a path inside the caller's own folder
+ * that really exists.
+ */
+export async function saveUploadedApk(input: {
+  path: string
+}): Promise<SettingsFormState & { url?: string }> {
+  const staff = await requireRole('owner')
+
+  const parsed = uploadedApkSchema.safeParse(input)
+  if (!parsed.success) {
+    return { error: 'That upload path does not look right.' }
+  }
+
+  const [folder, name] = parsed.data.path.split('/')
+  if (folder !== staff.orgId) {
+    return { error: 'That file is not in your gym’s folder.' }
+  }
+
+  const url = apkPublicUrl(parsed.data.path)
+  if (!url) {
+    return { error: 'Storage is not configured.' }
+  }
+
+  try {
+    const builds = await listAppBuilds(staff.orgId)
+    if (!builds.some((build) => build.name === name)) {
+      return { error: 'The upload did not arrive. Please try again.' }
+    }
+    await setOrgSetting('app_android_url', url)
+  } catch (error) {
+    const { message } = (error ?? {}) as DbError
+    return { error: message ?? 'Something went wrong. Please try again.' }
+  }
+
+  revalidateAppLinks()
+  return { success: `Android app uploaded: ${name}`, url }
 }

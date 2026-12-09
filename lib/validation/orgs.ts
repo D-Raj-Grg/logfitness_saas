@@ -1,5 +1,7 @@
 import { z } from 'zod'
 
+import { APK_PATH_RE } from '@/lib/app-builds'
+
 const optionalText = (max: number) =>
   z
     .string()
@@ -96,3 +98,28 @@ export const orgPreferencesSchema = z.object({
 })
 
 export type OrgPreferencesInput = z.infer<typeof orgPreferencesSchema>
+
+/**
+ * One app link (orgs.settings app_ios_url / app_android_url / app_download_url).
+ * Mirrors set_org_setting: https only, at most 300 characters, empty clears.
+ */
+const appLinkSchema = z
+  .string()
+  .trim()
+  .max(300, 'Keep the link under 300 characters')
+  .optional()
+  .transform((value) => (value ? value : null))
+  .refine((value) => value === null || /^https:\/\/\S+$/.test(value), 'Enter an https:// link')
+
+export const memberAppLinksSchema = z.object({
+  iosUrl: appLinkSchema,
+  androidUrl: appLinkSchema,
+  downloadUrl: appLinkSchema,
+})
+
+export type MemberAppLinksInput = z.infer<typeof memberAppLinksSchema>
+
+/** The storage path of an APK the owner just uploaded (see lib/app-builds.ts). */
+export const uploadedApkSchema = z.object({
+  path: z.string().trim().regex(APK_PATH_RE, 'That upload path does not look right'),
+})
