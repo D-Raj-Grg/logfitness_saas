@@ -67,21 +67,21 @@ on conflict (id) do nothing;
 
 insert into public.membership_plans
   (id, org_id, name, description, plan_type, duration_days, session_count,
-   price_paisa, signup_fee_paisa, branch_ids, sort_order)
+   price_paisa, signup_fee_paisa, branch_ids, sort_order, freeze_days)
 values
   ('00000000-0000-4000-8000-000000000301', '00000000-0000-4000-8000-000000000001',
    'Monthly', 'Unlimited gym access for 30 days', 'time', 30, null,
-   300000, 100000, '{}', 1),
+   300000, 100000, '{}', 1, 0),
   ('00000000-0000-4000-8000-000000000302', '00000000-0000-4000-8000-000000000001',
    'Quarterly', 'Unlimited gym access for 90 days', 'time', 90, null,
-   800000, 100000, '{}', 2),
+   800000, 100000, '{}', 2, 7),
   ('00000000-0000-4000-8000-000000000303', '00000000-0000-4000-8000-000000000001',
    'Annual', 'Unlimited gym access for 365 days', 'time', 365, null,
-   2800000, 0, '{}', 3),
+   2800000, 0, '{}', 3, 30),
   ('00000000-0000-4000-8000-000000000304', '00000000-0000-4000-8000-000000000001',
    'PT 10 sessions', 'Ten personal-training sessions, valid 90 days', 'session_pack', 90, 10,
    1500000, 0,
-   array['00000000-0000-4000-8000-000000000101']::uuid[], 4)
+   array['00000000-0000-4000-8000-000000000101']::uuid[], 4, 0)
 on conflict (id) do nothing;
 
 insert into public.members

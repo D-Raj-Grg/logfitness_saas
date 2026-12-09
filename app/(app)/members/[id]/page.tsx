@@ -32,7 +32,7 @@ import { listNotificationsForMember } from '@/lib/db/notifications'
 import { listPaymentsForMember } from '@/lib/db/payments'
 import { listRenewalRequestsForMember } from '@/lib/db/renewal-requests'
 import { memberPhotoUrl } from '@/lib/db/photos'
-import { getTrackCheckOut } from '@/lib/db/orgs'
+import { getFreezeEnabled, getTrackCheckOut } from '@/lib/db/orgs'
 import { formatDate, formatMoney, isRealIsoDate, todayInTimezone } from '@/lib/format'
 import { lastVisitLabel } from '@/lib/last-visit'
 import { GENDER_LABELS } from '@/lib/members'
@@ -179,7 +179,10 @@ export default async function MemberProfilePage({
       : null
 
   const canManage = staff.role !== 'trainer'
-  const trackCheckOut = await getTrackCheckOut(staff.orgId)
+  const [trackCheckOut, freezeEnabled] = await Promise.all([
+    getTrackCheckOut(staff.orgId),
+    getFreezeEnabled(staff.orgId),
+  ])
 
   const [
     overview,
@@ -237,6 +240,25 @@ export default async function MemberProfilePage({
   ])
 
   if (!overview || !member) notFound()
+
+  // Days the current membership may still freeze for (0 = no Freeze button),
+  // from membership_freeze_allowance via the overview: the setting, the
+  // allowance copied at sale and "frozen once" all live in the database.
+  const freezeDays = overview.freeze_available ?? 0
+  // The freeze this membership already used, for the panel's Freeze line. An
+  // open row is the freeze running now (shown as Frozen); a 0-day row was a
+  // same-day mistake and does not count. Freezes before 2026-12-02 left no
+  // row, only frozen_days.
+  const currentMembership =
+    memberships.find((row) => row.id === overview.current_membership_id) ?? null
+  const usedFreezeRow = freezes.find(
+    (row) => row.membership_id === currentMembership?.id && (row.days ?? 0) > 0
+  )
+  const freezeUsed = usedFreezeRow
+    ? { days: usedFreezeRow.days ?? 0, frozenOn: usedFreezeRow.frozen_on as string | null }
+    : currentMembership && currentMembership.frozen_days > 0
+      ? { days: currentMembership.frozen_days, frozenOn: null }
+      : null
 
   // Rendered from the row, never from the URL: ?invoice= only picks which of
   // this member's own invoices to acknowledge after a register-and-sell, so a
@@ -535,6 +557,9 @@ export default async function MemberProfilePage({
             branches={branches}
             initialAction={initialAction}
             today={today}
+            freezeDays={freezeDays}
+            freezeEnabled={freezeEnabled}
+            freezeUsed={freezeUsed}
             checkedInMembershipIds={[
               ...new Set(
                 recentVisits

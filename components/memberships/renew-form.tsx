@@ -32,6 +32,7 @@ import {
   planTerm,
   rupees,
   type CatalogueFee,
+  planFreeze,
 } from '@/lib/plan-pricing'
 import {
   DISCOUNT_REASONS,
@@ -225,6 +226,7 @@ export function RenewForm({
               {plans.map((item) => (
                 <SelectItem key={item.id} value={item.id}>
                   {item.name} · {planTerm(item)} · {formatMoney(item.price_paisa)}
+                  {planFreeze(item) ? ` · ${planFreeze(item)}` : ''}
                 </SelectItem>
               ))}
             </SelectContent>

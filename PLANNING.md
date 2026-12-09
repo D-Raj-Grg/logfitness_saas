@@ -367,7 +367,12 @@ Do not build these without an explicit decision to change scope.
   `payments`, `member_overview` view, RPCs (`renew_membership`, `record_payment`,
   `refund_payment`, freeze/unfreeze/cancel, left/reactivate), reports
   (freeze carries a resume date `frozen_until` since 2026-12-02; the sweep
-  auto-unfreezes and `membership_freezes` keeps the history),
+  auto-unfreezes and `membership_freezes` keeps the history; since 2026-12-09 a
+  freeze is a plan perk: `membership_plans.freeze_days` 0..30, 0 = no freeze, one
+  freeze per membership, at most min(7, freeze_days) days, owner switch
+  `orgs.settings.freeze_enabled`; the allowance is copied to
+  `memberships.freeze_days` at sale, `membership_freeze_allowance(id)` is the
+  single definition, and unfreeze/sweep move queued renewals with the freeze),
   (`daily_collection`, `arrears_report`), nightly `pg_cron` expiry sweep.
   Gate: `supabase/tests/member_spine.sql`.
 - `lib/db/{members,plans,memberships,payments}.ts` and `lib/validation/{members,plans,payments}.ts`

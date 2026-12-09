@@ -167,6 +167,26 @@ export function PlanForm({
           <FieldError messages={state.fieldErrors?.durationDays} />
         </div>
 
+        {planType === 'time' ? (
+          <div className="flex flex-col gap-2">
+            <Label htmlFor="freezeDays">Free freeze days</Label>
+            <Input
+              id="freezeDays"
+              name="freezeDays"
+              type="number"
+              inputMode="numeric"
+              min={0}
+              max={30}
+              step={1}
+              defaultValue={plan?.freeze_days ?? 0}
+            />
+            <p className="text-xs text-muted-foreground">
+              0 means this plan cannot be frozen. A member can freeze once, for at most 7 days.
+            </p>
+            <FieldError messages={state.fieldErrors?.freezeDays} />
+          </div>
+        ) : null}
+
         <div className="flex flex-col gap-2">
           <Label htmlFor="pricePaisa">Price (NPR)</Label>
           <Input

@@ -31,6 +31,7 @@ function planFormValues(formData: FormData) {
     sessionCount: formData.get('sessionCount') || null,
     pricePaisa: formData.get('pricePaisa'),
     signupFeePaisa: formData.get('signupFeePaisa') ?? undefined,
+    freezeDays: formData.get('freezeDays') || 0,
     branchIds: formData.getAll('branchIds').map(String),
     isActive: formData.get('isActive') !== 'false',
   }
@@ -99,6 +100,7 @@ export async function createPlan(
       session_count: parsed.data.sessionCount,
       price_paisa: parsed.data.pricePaisa,
       signup_fee_paisa: parsed.data.signupFeePaisa,
+      freeze_days: parsed.data.freezeDays,
       branch_ids: parsed.data.branchIds,
       is_active: true,
     })
@@ -144,6 +146,7 @@ export async function updatePlan(
       session_count: parsed.data.sessionCount,
       price_paisa: parsed.data.pricePaisa,
       signup_fee_paisa: parsed.data.signupFeePaisa,
+      freeze_days: parsed.data.freezeDays,
       branch_ids: parsed.data.branchIds,
       is_active: parsed.data.isActive,
     })

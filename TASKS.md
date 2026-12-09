@@ -371,8 +371,40 @@ Wiring: `firmware/door-lock-8266/wiring.pdf`.
 - [x] `membership_freezes` history (RLS staff read own org; no client writes), written by trigger `memberships_record_freeze` on freeze / staff unfreeze / auto unfreeze / cancel. Backfilled the 6 freezes running on 2026-12-02; earlier freezes survive only as `frozen_days`.
 - [x] Console: freeze dialog with 3 / 7 / 14 / 30 day chips + resume date, live day count and new end date; panel shows "Frozen N days, M left" + Resumes; new **Freezes** tab (total frozen days, per-freeze rows, `?tab=freezes`).
 - [x] Gate: `supabase/tests/member_spine.sql` freeze block (bounds, auto-unfreeze, early unfreeze, history rows, direct-write refusal, cross-tenant read).
-- [ ] Flutter staff app parity: freeze still calls the 2-arg form (open-ended), which keeps working.
+- [x] Flutter staff app parity: freeze still calls the 2-arg form, which now books 7 days (2026-12-09).
 - [ ] Member app / balance page could show "Frozen until <date>".
+
+### Freeze capped at 7 days + owner switch (2026-12-09)
+
+Members were stretching paid months with long freezes.
+
+- [x] `freeze_membership` refuses a resume date more than 7 days out; the 2-arg call (no date) is booked for exactly 7 days instead of open-ended. Migration `20261209120000_freeze_seven_days`.
+- [x] `orgs.settings.freeze_enabled` (boolean, absent = on) via `set_org_setting`; `freeze_membership` refuses while it is false. Running freezes unaffected.
+- [x] Console: freeze dialog is a fixed 7 days (no chips, no date picker); Settings > Preferences "Allow freezing memberships"; Freeze button / row menu item hidden when off.
+- [x] Gate: `member_spine.sql` freeze block updated (8-day refusal, 2-arg = 7 days, switch off refuses).
+- [ ] Flutter staff app: hide Freeze when `freeze_enabled` is false and show "7 days" (the RPC already enforces both).
+
+### Freeze as a plan perk, once per membership (2026-12-09)
+
+Plan: free freezes defer renewal cash (live: 10 freezes, 60 days, about Rs 5,180 deferred), so freeze now comes with longer plans.
+
+- [x] `membership_plans.freeze_days` (0..30, default 0). Backfill: time plans under 90 days 0, 90-179 7, 180-364 15, 365+ 30; packs 0. Migration `20261209130000_plan_freeze_days`.
+- [x] `freeze_membership` refuses plan `freeze_days = 0`, a second freeze of the same membership, and more than min(7, freeze_days) days; the 2-arg call books min(7, freeze_days).
+- [x] Plans form: "Free freeze days" (time plans). Member panel offers Freeze only when eligible, with the plan's length.
+- [x] Seed: Quarterly 7, Annual 30, Monthly/PT 0. Gate: `member_spine.sql` (0 refuses, 3-day cap, once per membership).
+- [ ] Run `npm run db:test` with `SUPABASE_DB_URL` (in-session: `freeze_rules.sql` and the member_spine freeze section ran rolled back against the live DB).
+- [x] Members list row menu hides "Freeze membership" unless `member_overview.freeze_available > 0`.
+
+### Freeze edge cases + freeze line (2026-12-09)
+
+- [x] `memberships.freeze_days` copied from the plan at sale (BEFORE INSERT trigger) and guarded by `guard_membership_immutability`: editing a plan never changes a sold membership. Migration `20261209140000_freeze_edge_cases`.
+- [x] `membership_already_frozen(id)` counts `frozen_days > 0` (freezes before 2026-12-02 left no history row) and ignores 0-day same-day mistakes; `membership_freeze_allowance(id)` is the one definition (RPC, `member_overview.freeze_available`, Flutter).
+- [x] Queued renewal moves with the freeze: `unfreeze_membership` and `sweep_membership_expiry` shift the member's `upcoming` memberships starting after the frozen one's old end date (was an overlap that ate the frozen days).
+- [x] Console: member panel "Freeze" line (N days available / Used: N days, date / Not on this plan / Turned off / once it starts); plans table Freeze column; sell/renew pickers show "7-day freeze".
+- [x] Gate: new `supabase/tests/freeze_rules.sql` (in `db:test`); member_spine freeze block updated.
+- [ ] With a renewal already queued, `member_overview` picks the upcoming row as current, so the panel hides Freeze for the active membership (pre-existing current-membership choice). Freeze before renewing, or teach the panel to offer the active row.
+- [ ] Unfreeze shifts queued renewals the caller can update under RLS; a renewal sold at a branch the front desk does not work stays put. Rare; move the shift into a security definer helper if it shows up.
+- [ ] Later, if wanted: paid freeze beyond the free days (charge + invoice + payment RPC).
 
 ### Gym schedule, attendance calendar, renewal read (backend B1, 2026-11-09)
 

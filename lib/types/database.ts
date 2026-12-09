@@ -1661,6 +1661,7 @@ export type Database = {
           created_at: string
           description: string | null
           duration_days: number | null
+          freeze_days: number
           id: string
           is_active: boolean
           name: string
@@ -1677,6 +1678,7 @@ export type Database = {
           created_at?: string
           description?: string | null
           duration_days?: number | null
+          freeze_days?: number
           id?: string
           is_active?: boolean
           name: string
@@ -1693,6 +1695,7 @@ export type Database = {
           created_at?: string
           description?: string | null
           duration_days?: number | null
+          freeze_days?: number
           id?: string
           is_active?: boolean
           name?: string
@@ -1725,6 +1728,7 @@ export type Database = {
           discount_reason: Database["public"]["Enums"]["discount_reason"] | null
           end_date: string | null
           frozen_days: number
+          freeze_days: number
           frozen_on: string | null
           frozen_until: string | null
           id: string
@@ -1757,6 +1761,7 @@ export type Database = {
             | null
           end_date?: string | null
           frozen_days?: number
+          freeze_days?: number
           frozen_on?: string | null
           frozen_until?: string | null
           id?: string
@@ -1789,6 +1794,7 @@ export type Database = {
             | null
           end_date?: string | null
           frozen_days?: number
+          freeze_days?: number
           frozen_on?: string | null
           frozen_until?: string | null
           id?: string
@@ -3672,6 +3678,7 @@ export type Database = {
           days_to_expiry: number | null
           due_paisa: number | null
           email: string | null
+          freeze_available: number | null
           full_name: string | null
           has_membership_history: boolean | null
           home_branch_id: string | null
@@ -4345,6 +4352,14 @@ export type Database = {
       mask_name: { Args: { p_name: string }; Returns: string }
       materialize_class_sessions: {
         Args: { p_class_id?: string; p_days?: number }
+        Returns: number
+      }
+      membership_already_frozen: {
+        Args: { p_membership_id: string }
+        Returns: boolean
+      }
+      membership_freeze_allowance: {
+        Args: { p_membership_id: string }
         Returns: number
       }
       member_computed_status: {
