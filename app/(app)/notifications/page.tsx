@@ -4,7 +4,6 @@ import { Pagination } from '@/components/app/pagination'
 import { NotificationFilters } from '@/components/notifications/notification-filters'
 import { LiveRefresh } from '@/components/notifications/live-refresh'
 import { NotificationsTable } from '@/components/notifications/notifications-table'
-import { PinMessagesWaiting } from '@/components/notifications/pin-messages-waiting'
 import { SmsRouteBanner } from '@/components/notifications/sms-route-banner'
 import { Badge } from '@/components/ui/badge'
 import { requireRole } from '@/lib/auth'
@@ -14,6 +13,7 @@ import { listStaff } from '@/lib/db/staff'
 import {
   listNotifications,
   listPinMessagesWaiting,
+  pinWaitingAsRow,
   notificationStatusCounts,
 } from '@/lib/db/notifications'
 import {
@@ -86,6 +86,29 @@ export default async function NotificationsPage({
   // The Waiting tally counts them too, or a bulk invite looks like nothing happened.
   counts.queued = (counts.queued ?? 0) + pinWaiting.filter((r) => r.status === 'queued').length
 
+  // Waiting app invites / Forgot PIN texts (PIN masked) join the table on the
+  // first page, in time order, when the filters would have shown them.
+  const term = query.q?.trim().toLowerCase()
+  const waitingRows =
+    query.page === 1 &&
+    (query.status === 'all' || query.status === 'queued' || query.status === 'sending') &&
+    query.via === 'all'
+      ? pinWaiting
+          .filter((r) => query.status === 'all' || r.status === query.status)
+          .filter((r) => query.event === 'all' || r.event === query.event)
+          .filter((r) => query.channel === 'all' || r.channel === query.channel)
+          .filter(
+            (r) =>
+              !term ||
+              r.to_address.toLowerCase().includes(term) ||
+              r.body.toLowerCase().includes(term)
+          )
+          .map((r) => pinWaitingAsRow(r, staff.orgId))
+      : []
+  const rows = [...waitingRows, ...result.rows].sort(
+    (a, b) => b.created_at.localeCompare(a.created_at) || b.id.localeCompare(a.id)
+  )
+
   const branchNames = Object.fromEntries(branches.map((branch) => [branch.id, branch.name]))
   const staffNames = Object.fromEntries(staffList.map((member) => [member.id, member.full_name]))
   const deviceNames = Object.fromEntries(devices.map((device) => [device.id, device.name]))
@@ -129,14 +152,11 @@ export default async function NotificationsPage({
             about to change. */}
         <LiveRefresh
           pending={
-            result.rows.filter(
-              (row) => row.status === 'queued' || row.status === 'sending'
-            ).length + pinWaiting.length
+            rows.filter((row) => row.status === 'queued' || row.status === 'sending').length
           }
         />
       </div>
 
-      <PinMessagesWaiting rows={pinWaiting} staffNames={staffNames} />
 
       <NotificationFilters
         status={query.status as keyof typeof NOTIFICATION_STATUSES}
@@ -147,7 +167,7 @@ export default async function NotificationsPage({
       />
 
       <NotificationsTable
-        rows={result.rows}
+        rows={rows}
         branchNames={branchNames}
         staffNames={staffNames}
         deviceNames={deviceNames}

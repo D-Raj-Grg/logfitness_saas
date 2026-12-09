@@ -712,3 +712,44 @@ export async function listPinMessagesWaiting(branchIds: string[] | null) {
   if (error) throw error
   return (data ?? []) as PinMessageWaiting[]
 }
+
+/**
+ * A waiting PIN message as a log row, so it sits in the same table as every
+ * other message. Fields the RPC does not return are empty: the row is not
+ * final yet, so it has no provider answer or delivery report.
+ */
+export function pinWaitingAsRow(r: PinMessageWaiting, orgId: string): NotificationMessageRow {
+  return {
+    announcement_id: null,
+    attempts: r.attempts,
+    body: r.body,
+    branch_id: r.branch_id,
+    channel: r.channel as NotificationMessageRow['channel'],
+    created_at: r.created_at,
+    created_by: r.created_by,
+    dedupe_key: '',
+    delivered_at: null,
+    delivery_status: null,
+    device_id: null,
+    event: r.event as NotificationMessageRow['event'],
+    id: r.id,
+    last_error: r.last_error,
+    member_id: r.member_id,
+    next_attempt_at: r.created_at,
+    org_id: orgId,
+    provider: null,
+    provider_message_id: null,
+    provider_status: null,
+    request_id: null,
+    retry_window_started_at: r.created_at,
+    route: r.route,
+    scheduled_for: r.created_at,
+    sent_at: null,
+    sim_attempts: 0,
+    sim_refs: null,
+    status: r.status as NotificationMessageRow['status'],
+    subject: null,
+    to_address: r.to_address,
+    updated_at: r.created_at,
+  } as NotificationMessageRow
+}

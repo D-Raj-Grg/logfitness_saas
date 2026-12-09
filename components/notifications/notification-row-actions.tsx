@@ -21,9 +21,13 @@ const RESENDABLE: NotificationStatus[] = ['failed', 'cancelled', 'skipped']
 export function NotificationRowActions({
   notificationId,
   status,
+  carriesPin = false,
 }: {
   notificationId: string
   status: NotificationStatus
+  /** App invite / Forgot PIN: the sent body has its PIN blanked, so the
+   *  database refuses a resend. Send a new invite from the member instead. */
+  carriesPin?: boolean
 }) {
   const [resendState, resendAction, resending] = useActionState<
     NotificationActionState,
@@ -46,7 +50,7 @@ export function NotificationRowActions({
 
   return (
     <div className="flex justify-end gap-1">
-      {RESENDABLE.includes(status) ? (
+      {RESENDABLE.includes(status) && !carriesPin ? (
         <form action={resendAction}>
           <input type="hidden" name="notificationId" value={notificationId} />
           <Button type="submit" variant="outline" size="sm" disabled={resending}>
