@@ -4389,6 +4389,22 @@ export type Database = {
           photo_path: string
         }[]
       }
+      app_invite_bulk_count: {
+        Args: {
+          p_audience: string
+          p_channel?: Database["public"]["Enums"]["notification_channel"]
+        }
+        Returns: Json
+      }
+      invite_members_to_app_bulk: {
+        Args: {
+          p_audience: string
+          p_channel?: Database["public"]["Enums"]["notification_channel"]
+          p_custom_body?: string
+          p_format?: string
+        }
+        Returns: Json
+      }
       app_invite_preview: {
         Args: {
           p_channel?: Database["public"]["Enums"]["notification_channel"]

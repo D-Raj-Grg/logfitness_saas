@@ -1,5 +1,5 @@
 import { createClient } from '@/lib/supabase/server'
-import type { AppInviteInput } from '@/lib/validation/members'
+import type { AppInviteBulkInput, AppInviteInput } from '@/lib/validation/members'
 
 /**
  * What app_invite_preview() answers: the invite as the member would read it,
@@ -54,4 +54,47 @@ export async function inviteMemberToApp(input: AppInviteInput): Promise<{ to: st
     })
   )
   return { to: result?.to ?? '' }
+}
+
+export type AppInviteBulkCount = {
+  eligible: number
+  no_contact: number
+  recently_invited: number
+  on_app: number
+  /** One eligible member to render the preview with, or null. */
+  sample_member_id: string | null
+}
+
+export type AppInviteBulkSummary = {
+  sent: number
+  skipped: number
+  failed: number
+  first_error: string | null
+}
+
+/** Who a bulk invite would reach. Owners and managers only (checked in the RPC). */
+export async function appInviteBulkCount(input: {
+  audience: AppInviteBulkInput['audience']
+  channel: AppInviteBulkInput['channel']
+}): Promise<AppInviteBulkCount> {
+  const supabase = await createClient()
+  return unwrap<AppInviteBulkCount>(
+    await supabase.rpc('app_invite_bulk_count', {
+      p_audience: input.audience,
+      p_channel: input.channel,
+    })
+  )
+}
+
+/** Invite every eligible member; each gets their own new PIN. */
+export async function inviteMembersToAppBulk(input: AppInviteBulkInput): Promise<AppInviteBulkSummary> {
+  const supabase = await createClient()
+  return unwrap<AppInviteBulkSummary>(
+    await supabase.rpc('invite_members_to_app_bulk', {
+      p_audience: input.audience,
+      p_channel: input.channel,
+      p_format: input.format,
+      p_custom_body: input.format === 'custom' ? input.customBody : undefined,
+    })
+  )
 }

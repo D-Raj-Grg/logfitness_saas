@@ -442,7 +442,9 @@ Spec `docs/superpowers/specs/2026-12-09-app-invite-design.md`, plan `docs/superp
 - [x] `members.app_invited_at/_via`, `app_first_login_at/app_last_login_at`; `member-login` stamps sign-ins (v4 deployed).
 - [x] Console: invite dialog (format, channel, live preview, QR, masked destination), Mobile app status, Wording rows, Settings → Member app (APK upload / links / download page), public `/get-app/[slug]`.
 - [x] Gate: `supabase/tests/app_invite.sql` (MCP rollback trick).
-- [ ] Upload the Android APK in Settings and set the download page link (LOG: `https://lordofgyms.com/app` once web PR #17 is live with `SUPABASE_ANON_KEY` set on Vercel).
+- [x] Android APK + download page link for LOG: APK is a GitHub release (`releases/latest/download/lord-of-gyms.apk` on the public membership repo), download page `https://lordofgyms.com/app` (2026-12-09).
+- [x] Bulk invite (owner/manager) from the Members page: who = not on the app yet / all active; skips anyone invited in the last 7 days and members with no contact; same formats and preview. `app_invite_bulk_count`, `invite_members_to_app_bulk`, migration `20261210050800`, gate `supabase/tests/app_invite_bulk.sql` (2026-12-09).
+- [ ] Bulk invite runs in one request (fine for LOG's ~65); past a few hundred members move it to a background job.
 - [ ] Browser check of the invite dialog and Settings → Member app; a real invite SMS on the SIM.
 - [ ] Settings notifications save action maps every check_violation to the gateway-URL message; make it return the DB message (template editor pre-validates invite rules for now).
 - [ ] Staff Flutter app: `NotificationEvent` enum lacks `pin_reset` and the three invite events; a saved invite template may break its template list.

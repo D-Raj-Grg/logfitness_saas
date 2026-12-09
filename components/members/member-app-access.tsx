@@ -1,11 +1,13 @@
 'use client'
 
 import { useEffect, useMemo, useRef, useState, useTransition } from 'react'
-import { Smartphone, TriangleAlert } from 'lucide-react'
+import { Smartphone, TriangleAlert, Users } from 'lucide-react'
 import { toast } from 'sonner'
 
 import {
+  appInviteBulkCount,
   inviteMemberToApp,
+  inviteMembersToAppBulk,
   previewAppInvite,
 } from '@/app/(app)/members/app-invite-actions'
 import { AuthFormMessage } from '@/components/auth/auth-form-message'
@@ -23,7 +25,7 @@ import { Label } from '@/components/ui/label'
 import { Textarea } from '@/components/ui/textarea'
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group'
 import { qrMatrix, qrRuns } from '@/lib/cards/card-qr'
-import type { AppInvitePreview } from '@/lib/db/app-invite'
+import type { AppInviteBulkCount, AppInvitePreview } from '@/lib/db/app-invite'
 import { formatDate } from '@/lib/format'
 import { smsSegments } from '@/lib/notifications/messages'
 import { insertPlaceholder as placeToken } from '@/lib/notifications/placeholders'
@@ -34,6 +36,7 @@ import {
 } from '@/lib/validation/notifications'
 import {
   APP_INVITE_CUSTOM_MAX,
+  type AppInviteAudience,
   type AppInviteFormat,
 } from '@/lib/validation/members'
 
@@ -148,7 +151,78 @@ export function MemberAppAccess({
   )
 }
 
-function InviteDialog({ memberId, onClose }: { memberId: string; onClose: () => void }) {
+const AUDIENCES: { value: AppInviteAudience; label: string }[] = [
+  { value: 'not_on_app', label: 'Not on the app yet' },
+  { value: 'all_active', label: 'All active members' },
+]
+
+type BulkProps = {
+  audience: AppInviteAudience
+  onAudienceChange: (next: AppInviteAudience) => void
+  count: AppInviteBulkCount | null
+  countError: string | null
+  onChannelChange: (next: Channel) => void
+}
+
+/** Members page: invite many active members at once (owners and managers). */
+export function BulkAppInvite() {
+  const [open, setOpen] = useState(false)
+  return (
+    <>
+      <Button type="button" variant="outline" onClick={() => setOpen(true)}>
+        <Users />
+        Invite to app
+      </Button>
+      {open ? <BulkInviteDialog onClose={() => setOpen(false)} /> : null}
+    </>
+  )
+}
+
+function BulkInviteDialog({ onClose }: { onClose: () => void }) {
+  const [audience, setAudience] = useState<AppInviteAudience>('not_on_app')
+  const [channel, setChannel] = useState<Channel>('sms')
+  const [count, setCount] = useState<AppInviteBulkCount | null>(null)
+  const [countError, setCountError] = useState<string | null>(null)
+  const seq = useRef(0)
+
+  useEffect(() => {
+    const id = ++seq.current
+    void appInviteBulkCount({ audience, channel }).then((result) => {
+      if (id !== seq.current) return
+      if (result.ok) {
+        setCount(result.count)
+        setCountError(null)
+      } else {
+        setCount(null)
+        setCountError(result.error)
+      }
+    })
+  }, [audience, channel])
+
+  return (
+    <InviteDialog
+      memberId={count?.sample_member_id ?? null}
+      onClose={onClose}
+      bulk={{
+        audience,
+        onAudienceChange: setAudience,
+        count,
+        countError,
+        onChannelChange: setChannel,
+      }}
+    />
+  )
+}
+
+function InviteDialog({
+  memberId,
+  onClose,
+  bulk,
+}: {
+  memberId: string | null
+  onClose: () => void
+  bulk?: BulkProps
+}) {
   const [format, setFormat] = useState<AppInviteFormat>('page')
   const [channel, setChannel] = useState<Channel>('sms')
   const [customBody, setCustomBody] = useState('')
@@ -164,6 +238,7 @@ function InviteDialog({ memberId, onClose }: { memberId: string; onClose: () => 
   const firstLoad = useRef(true)
   const pageTemplate = useRef<string | null>(null)
   const textareaRef = useRef<HTMLTextAreaElement>(null)
+  const isBulk = Boolean(bulk)
 
   // The preview is the database's own rendering, so what the desk reads is what
   // goes out. Typed custom text waits a moment; a stale answer is dropped.
@@ -171,6 +246,12 @@ function InviteDialog({ memberId, onClose }: { memberId: string; onClose: () => 
     const id = ++seq.current
     const timer = setTimeout(
       async () => {
+        if (!memberId) {
+          setPreview(null)
+          setPreviewError(isBulk ? null : 'Member not found.')
+          setLoading(!isBulk)
+          return
+        }
         if (format === 'custom' && !customBody.trim()) {
           setPreview(null)
           setPreviewError('Write the invite text.')
@@ -193,18 +274,18 @@ function InviteDialog({ memberId, onClose }: { memberId: string; onClose: () => 
         }
         setPreviewError(null)
         setPreview(result.preview)
-        setPreviewKey(JSON.stringify([format, channel, format === 'custom' ? customBody : '']))
+        setPreviewKey(JSON.stringify([memberId, format, channel, format === 'custom' ? customBody : '']))
         if (result.preview.template) pageTemplate.current = result.preview.template
         if (firstLoad.current) {
           firstLoad.current = false
           // SMS is the default; a member with only an email starts there.
-          if (!result.preview.can_sms && result.preview.can_email) setChannel('email')
+          if (!isBulk && !result.preview.can_sms && result.preview.can_email) setChannel('email')
         }
       },
       format === 'custom' ? 400 : 0
     )
     return () => clearTimeout(timer)
-  }, [memberId, format, channel, customBody])
+  }, [memberId, format, channel, customBody, isBulk])
 
   function pickFormat(next: AppInviteFormat) {
     setSendError(null)
@@ -230,14 +311,19 @@ function InviteDialog({ memberId, onClose }: { memberId: string; onClose: () => 
     })
   }
 
-  const channelProblem =
-    channel === 'sms' ? preview?.sms_problem ?? null : preview?.email_problem ?? null
+  // In bulk the preview member is only a sample; who can be reached is in the count.
+  const channelProblem = bulk
+    ? null
+    : channel === 'sms'
+      ? preview?.sms_problem ?? null
+      : preview?.email_problem ?? null
+  const bulkEligible = bulk?.count?.eligible ?? 0
   const customMissingPin = format === 'custom' && !appInvitePinOk(customBody)
 
   // The masked PIN is not GSM text; count the six digits that will really go.
   const seg = preview ? smsSegments(preview.body.replaceAll(MASKED_PIN, '000000')) : null
 
-  const currentKey = JSON.stringify([format, channel, format === 'custom' ? customBody : ''])
+  const currentKey = JSON.stringify([memberId, format, channel, format === 'custom' ? customBody : ''])
   const canSend =
     !sending &&
     previewKey === currentKey &&
@@ -246,11 +332,33 @@ function InviteDialog({ memberId, onClose }: { memberId: string; onClose: () => 
     !previewError &&
     !preview.problem &&
     !channelProblem &&
-    !customMissingPin
+    !customMissingPin &&
+    (!bulk || bulkEligible > 0)
 
   function send() {
     setSendError(null)
     startSending(async () => {
+      if (bulk) {
+        const result = await inviteMembersToAppBulk({
+          audience: bulk.audience,
+          channel,
+          format,
+          customBody: format === 'custom' ? customBody : undefined,
+        })
+        if (!result.ok) {
+          setSendError(result.error)
+          return
+        }
+        const { sent, skipped, failed } = result.summary
+        toast.success(
+          `Invites queued for ${sent} member${sent === 1 ? '' : 's'}` +
+            (skipped ? `, ${skipped} skipped (no ${channel === 'sms' ? 'mobile' : 'email'})` : '') +
+            (failed ? `, ${failed} failed` : '')
+        )
+        onClose()
+        return
+      }
+      if (!memberId) return
       const result = await inviteMemberToApp({
         memberId,
         channel,
@@ -275,11 +383,63 @@ function InviteDialog({ memberId, onClose }: { memberId: string; onClose: () => 
     >
       <DialogContent className="max-h-[calc(100vh-2rem)] overflow-y-auto sm:max-w-3xl">
         <DialogHeader>
-          <DialogTitle>Invite to the app</DialogTitle>
+          <DialogTitle>{bulk ? 'Invite members to the app' : 'Invite to the app'}</DialogTitle>
           <DialogDescription>
-            Sends the download link, their card number or phone, and a new PIN.
+            {bulk
+              ? 'Each member gets the download link, their own card number or phone, and their own new PIN.'
+              : 'Sends the download link, their card number or phone, and a new PIN.'}
           </DialogDescription>
         </DialogHeader>
+
+        {bulk ? (
+          <div className="flex flex-col gap-2">
+            <Label>Who</Label>
+            <ToggleGroup
+              variant="outline"
+              spacing={0}
+              value={[bulk.audience]}
+              aria-label="Who"
+              className="flex-wrap"
+              onValueChange={(values) => {
+                const next = values[0] as AppInviteAudience | undefined
+                if (next && next !== bulk.audience) {
+                  setSendError(null)
+                  bulk.onAudienceChange(next)
+                }
+              }}
+            >
+              {AUDIENCES.map((item) => (
+                <ToggleGroupItem key={item.value} value={item.value} className={PRESSED}>
+                  {item.label}
+                </ToggleGroupItem>
+              ))}
+            </ToggleGroup>
+            {bulk.countError ? (
+              <p className="text-sm text-destructive">{bulk.countError}</p>
+            ) : bulk.count ? (
+              <div className="text-sm">
+                <span className="font-medium tabular-nums">{bulk.count.eligible}</span>{' '}
+                member{bulk.count.eligible === 1 ? '' : 's'} will get it.
+                <span className="text-muted-foreground">
+                  {bulk.count.no_contact
+                    ? ` ${bulk.count.no_contact} skipped (no ${channel === 'sms' ? 'mobile' : 'email'}).`
+                    : ''}
+                  {bulk.count.recently_invited
+                    ? ` ${bulk.count.recently_invited} invited in the last 7 days, skipped.`
+                    : ''}
+                  {bulk.audience === 'not_on_app' && bulk.count.on_app
+                    ? ` ${bulk.count.on_app} already on the app, not included.`
+                    : ''}
+                  {bulk.audience === 'all_active' && bulk.count.on_app
+                    ? ` Includes ${bulk.count.on_app} already on the app: their PIN changes.`
+                    : ''}
+                </span>
+              </div>
+            ) : (
+              <p className="text-sm text-muted-foreground">Counting...</p>
+            )}
+          </div>
+        ) : null}
 
         <div className="flex flex-col gap-2">
           <Label>Link to send</Label>
@@ -316,13 +476,14 @@ function InviteDialog({ memberId, onClose }: { memberId: string; onClose: () => 
                   if (next && next !== channel) {
                     setSendError(null)
                     setChannel(next)
+                    bulk?.onChannelChange(next)
                   }
                 }}
               >
                 <ToggleGroupItem
                   value="sms"
                   className={`min-w-20 ${PRESSED}`}
-                  disabled={preview ? !preview.can_sms && channel !== 'sms' : false}
+                  disabled={!bulk && preview ? !preview.can_sms && channel !== 'sms' : false}
                   title={preview?.sms_problem ?? undefined}
                 >
                   SMS
@@ -330,16 +491,16 @@ function InviteDialog({ memberId, onClose }: { memberId: string; onClose: () => 
                 <ToggleGroupItem
                   value="email"
                   className={`min-w-20 ${PRESSED}`}
-                  disabled={preview ? !preview.can_email && channel !== 'email' : false}
+                  disabled={!bulk && preview ? !preview.can_email && channel !== 'email' : false}
                   title={preview?.email_problem ?? undefined}
                 >
                   Email
                 </ToggleGroupItem>
               </ToggleGroup>
-              {preview && !preview.can_sms && channel !== 'sms' && preview.sms_problem ? (
+              {!bulk && preview && !preview.can_sms && channel !== 'sms' && preview.sms_problem ? (
                 <p className="text-xs text-muted-foreground">SMS: {preview.sms_problem}</p>
               ) : null}
-              {preview && !preview.can_email && channel !== 'email' && preview.email_problem ? (
+              {!bulk && preview && !preview.can_email && channel !== 'email' && preview.email_problem ? (
                 <p className="text-xs text-muted-foreground">Email: {preview.email_problem}</p>
               ) : null}
               {channelProblem ? (
@@ -388,15 +549,17 @@ function InviteDialog({ memberId, onClose }: { memberId: string; onClose: () => 
             ) : null}
 
             <p className="text-sm text-muted-foreground">
-              Sending makes a new PIN. Their old PIN stops working.
+              {bulk
+                ? 'Each member gets a new PIN. Their old PIN stops working.'
+                : 'Sending makes a new PIN. Their old PIN stops working.'}
             </p>
           </div>
 
           <div className="flex min-w-0 flex-col gap-3">
             <div className="rounded-md bg-muted/50 p-3 text-sm">
               <div className="flex items-baseline justify-between gap-2 text-xs font-medium text-muted-foreground">
-                <span>The member would read</span>
-                {preview?.to ? <span className="tabular-nums">To: {preview.to}</span> : null}
+                <span>{bulk ? 'Each member reads (shown for one of them)' : 'The member would read'}</span>
+                {!bulk && preview?.to ? <span className="tabular-nums">To: {preview.to}</span> : null}
               </div>
               {channel === 'email' && preview?.subject ? (
                 <div className="mt-1 font-medium">{preview.subject}</div>
@@ -405,7 +568,7 @@ function InviteDialog({ memberId, onClose }: { memberId: string; onClose: () => 
                 className={`mt-1 break-words whitespace-pre-wrap ${loading ? 'opacity-60' : ''}`}
                 aria-live="polite"
               >
-                {preview ? preview.body : loading ? 'Loading...' : '—'}
+                {preview ? preview.body : loading ? 'Loading...' : bulk && bulk.count?.eligible === 0 ? 'Nobody to invite.' : '—'}
               </div>
               {preview && channel === 'sms' && seg ? (
                 <div className="mt-2 text-xs text-muted-foreground">
@@ -430,7 +593,7 @@ function InviteDialog({ memberId, onClose }: { memberId: string; onClose: () => 
               </p>
             ) : null}
 
-            {preview?.link ? (
+            {!bulk && preview?.link ? (
               <div className="flex items-center gap-3">
                 <LinkQr link={preview.link} />
                 <div className="flex min-w-0 flex-col gap-1 text-xs text-muted-foreground">
@@ -451,7 +614,13 @@ function InviteDialog({ memberId, onClose }: { memberId: string; onClose: () => 
             Cancel
           </Button>
           <Button type="button" onClick={send} disabled={!canSend}>
-            {sending ? 'Sending...' : channel === 'sms' ? 'Send invite by SMS' : 'Send invite by email'}
+            {sending
+              ? 'Sending...'
+              : bulk
+                ? `Send to ${bulkEligible} by ${channel === 'sms' ? 'SMS' : 'email'}`
+                : channel === 'sms'
+                  ? 'Send invite by SMS'
+                  : 'Send invite by email'}
           </Button>
         </DialogFooter>
       </DialogContent>
