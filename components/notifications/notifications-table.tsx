@@ -253,7 +253,9 @@ export function NotificationsTable({
                   <NotificationRowActions
                     notificationId={row.id}
                     status={row.status}
-                    carriesPin={PIN_EVENTS.has(row.event)}
+                    pinKind={
+                      row.event === 'pin_reset' ? 'reset' : PIN_EVENTS.has(row.event) ? 'invite' : null
+                    }
                   />
                 ) : null}
               </TableCell>
