@@ -27,7 +27,7 @@ export const APP_INVITE_PIN_MESSAGE =
   'The invite must include {{pin}} on its own, with a space or punctuation around it.'
 export const APP_INVITE_PIN_SUBJECT_MESSAGE =
   'Keep {{pin}} out of the subject; it goes in the message only.'
-export const APP_INVITE_PIN_HINT = 'Put a space or punctuation around {{pin}}.'
+export const APP_INVITE_PIN_HINT = 'Put a space before {{pin}} and a space (or . , ! then a space) after it.'
 
 /**
  * Mirrors public.app_invite_pin_ok(): {{pin}} is present and no letter, digit
@@ -37,10 +37,11 @@ export const APP_INVITE_PIN_HINT = 'Put a space or punctuation around {{pin}}.'
 export function appInvitePinOk(text: string) {
   return (
     text.includes('{{pin}}') &&
-    // Mirrors public.app_invite_pin_ok: before {{pin}} only start, space, ':'
-    // or '('; after it only end, space or . , ! ; : ) -- no URL character.
-    !/[^\s:(]\{\{pin\}\}/u.test(text) &&
-    !/\{\{pin\}\}[^\s.,!;:)]/u.test(text)
+    // Mirrors public.app_invite_pin_ok: before {{pin}} only the start or a
+    // space; after it the end, a space, or one of . , ! ; : ) followed by a
+    // space or the end -- so the PIN can never sit inside an address.
+    !/\S\{\{pin\}\}/u.test(text) &&
+    !/\{\{pin\}\}([^\s.,!;:)]|[.,!;:)]\S)/u.test(text)
   )
 }
 

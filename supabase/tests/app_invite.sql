@@ -215,7 +215,56 @@ begin
   begin perform public.invite_member_to_app(m1, 'sms', 'custom', 'See evil.test/?p={{pin}} now');
   exception when check_violation then failed := true; end;
   assert failed, 'URL character touching {{pin}} accepted';
+  failed := false;
+  begin perform public.invite_member_to_app(m1, 'sms', 'custom', 'See evil.test/p:{{pin}} now');
+  exception when check_violation then failed := true; end;
+  assert failed, 'colon-joined {{pin}} accepted';
+  failed := false;
+  begin perform public.invite_member_to_app(m1, 'sms', 'custom', 'PIN {{pin}}.evil.test');
+  exception when check_violation then failed := true; end;
+  assert failed, '{{pin}} as a subdomain accepted';
   execute 'reset role';
+
+  -- preview hands back the raw page wording for Custom
+  perform set_config('request.jwt.claims', json_build_object(
+    'sub', gen_random_uuid()::text, 'role', 'authenticated',
+    'org_id', org_a::text, 'staff_id', st_desk::text,
+    'staff_role', 'front_desk', 'branch_ids', json_build_array(br_a1::text))::text, true);
+  execute 'set local role authenticated';
+  r := public.app_invite_preview(m1, 'ios');
+  assert r->>'template' like '%{{app_link}}%{{pin}}%', format('preview template: %s', r->>'template');
+  execute 'reset role';
+
+  -- another gym's owner cannot invite this gym's member
+  perform set_config('request.jwt.claims', json_build_object(
+    'sub', gen_random_uuid()::text, 'role', 'authenticated',
+    'org_id', org_b::text, 'staff_id', st_bown::text,
+    'staff_role', 'owner', 'branch_ids', json_build_array())::text, true);
+  execute 'set local role authenticated';
+  failed := false;
+  begin perform public.invite_member_to_app(m1, 'sms', 'ios');
+  exception when no_data_found then failed := true; end;
+  assert failed, 'another gym invited this gym''s member';
+  execute 'reset role';
+
+  -- a failed invite reopens only a Forgot PIN request it closed
+  update public.orgs set settings = settings || '{"app_download_url":"https://tau.test/app"}' where id = org_a;
+  insert into public.pin_reset_requests (org_id, member_id) values (org_a, m1);
+  perform set_config('request.jwt.claims', json_build_object(
+    'sub', gen_random_uuid()::text, 'role', 'authenticated',
+    'org_id', org_a::text, 'staff_id', st_owner::text,
+    'staff_role', 'owner', 'branch_ids', json_build_array())::text, true);
+  execute 'set local role authenticated';
+  r := public.invite_member_to_app(m1, 'sms', 'page');
+  r := public.invite_member_to_app(m2, 'sms', 'page');
+  execute 'reset role';
+  assert not exists (select 1 from public.pin_reset_requests where member_id = m1 and status = 'pending'),
+    'invite did not close the pending request';
+  update public.notification_messages set status = 'failed' where member_id in (m1, m2) and status = 'queued';
+  assert exists (select 1 from public.pin_reset_requests where member_id = m1 and status = 'pending'),
+    'failed invite did not reopen the request it closed';
+  assert not exists (select 1 from public.pin_reset_requests where member_id = m2),
+    'failed invite created a request for a member who never asked';
 
   delete from public.orgs where id in (org_a, org_b);
   raise notice 'app_invite: all assertions passed';

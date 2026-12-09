@@ -62,17 +62,6 @@ const MASKED_PIN = '••••••'
 const PRESSED =
   'aria-pressed:bg-primary aria-pressed:text-primary-foreground aria-pressed:hover:bg-primary/90'
 
-/**
- * The rendered "Download page" invite turned back into editable text: the
- * masked PIN and the link go back to their placeholders, so a custom invite
- * starts from the gym's own wording and still carries {{pin}}.
- */
-function toTemplate(preview: AppInvitePreview) {
-  let text = preview.body.replaceAll(MASKED_PIN, '{{pin}}')
-  if (preview.link) text = text.replaceAll(preview.link, '{{app_link}}')
-  return text
-}
-
 /** A small QR of the download link, drawn as SVG from the card designer's encoder. */
 function LinkQr({ link }: { link: string }) {
   const matrix = useMemo(() => {
@@ -166,6 +155,8 @@ function InviteDialog({ memberId, onClose }: { memberId: string; onClose: () => 
   const [preview, setPreview] = useState<AppInvitePreview | null>(null)
   const [previewError, setPreviewError] = useState<string | null>(null)
   const [loading, setLoading] = useState(true)
+  // Which inputs the shown preview was rendered for; anything else is stale.
+  const [previewKey, setPreviewKey] = useState<string | null>(null)
   const [sendError, setSendError] = useState<string | null>(null)
   const [sending, startSending] = useTransition()
 
@@ -202,7 +193,8 @@ function InviteDialog({ memberId, onClose }: { memberId: string; onClose: () => 
         }
         setPreviewError(null)
         setPreview(result.preview)
-        if (format === 'page') pageTemplate.current = toTemplate(result.preview)
+        setPreviewKey(JSON.stringify([format, channel, format === 'custom' ? customBody : '']))
+        if (result.preview.template) pageTemplate.current = result.preview.template
         if (firstLoad.current) {
           firstLoad.current = false
           // SMS is the default; a member with only an email starts there.
@@ -245,8 +237,10 @@ function InviteDialog({ memberId, onClose }: { memberId: string; onClose: () => 
   // The masked PIN is not GSM text; count the six digits that will really go.
   const seg = preview ? smsSegments(preview.body.replaceAll(MASKED_PIN, '000000')) : null
 
+  const currentKey = JSON.stringify([format, channel, format === 'custom' ? customBody : ''])
   const canSend =
     !sending &&
+    previewKey === currentKey &&
     !loading &&
     preview !== null &&
     !previewError &&

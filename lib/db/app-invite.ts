@@ -17,6 +17,8 @@ export type AppInvitePreview = {
   can_email: boolean
   sms_problem: string | null
   email_problem: string | null
+  /** The gym's raw "Download page" wording, placeholders intact; Custom starts from it. */
+  template: string | null
 }
 
 function unwrap<T>(result: { data: unknown; error: { message: string; code?: string } | null }) {

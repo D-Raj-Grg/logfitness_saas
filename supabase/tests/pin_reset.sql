@@ -241,7 +241,7 @@ begin
   )::text, true);
   execute 'set local role authenticated';
   select count(*) into n from public.notification_messages
-   where member_id = m1 and body like '%PIN is ******.%' and body !~ '[0-9]{6}';
+   where member_id = m1 and notification_messages.body like '%PIN is ******.%' and notification_messages.body !~ '[0-9]{6}';
   assert n = 2, format('desk sees %s scrubbed messages', n);
   execute 'reset role';
 
@@ -258,6 +258,8 @@ begin
   assert req.status = 'done' and req.delivery = 'desk' and req.handled_by = st_desk2,
     format('hand-over left %s / %s / %s', req.status, req.delivery, req.handled_by);
 
+  -- auto-send off again, so this ask waits for the desk instead of being texted
+  update public.orgs set settings = settings || '{"pin_reset_auto_sms": false}' where id = org_a;
   execute 'set local role service_role';
   perform public.public_pin_reset_request('rho-reset-test', '9841100002');
   execute 'reset role';
