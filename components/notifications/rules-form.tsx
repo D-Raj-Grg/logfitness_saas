@@ -1,24 +1,18 @@
 'use client'
 
-import { useActionState } from 'react'
+import { useState, useTransition } from 'react'
+
+import { toast } from 'sonner'
 
 import {
-  saveNotificationRule,
-  type NotificationSettingsState,
+  saveNotificationRuleFields,
+  setNotificationRuleEnabled,
 } from '@/app/(app)/settings/notifications/actions'
-import { AuthFormMessage } from '@/components/auth/auth-form-message'
-import { Button } from '@/components/ui/button'
-import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from '@/components/ui/card'
-import { Checkbox } from '@/components/ui/checkbox'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
+import { Switch } from '@/components/ui/switch'
 import type { NotificationRuleRow } from '@/lib/db/notifications'
+import { cn } from '@/lib/utils'
 
 /**
  * What each message is called and when it goes out. The name says WHAT the
@@ -106,12 +100,100 @@ const GROUPS: { title: string; description: string; events: string[] }[] = [
   },
 ]
 
+type RuleField = 'sendAtLocal' | 'minAmount' | 'repeatAfterDays'
+
+/**
+ * A field that saves itself when the owner leaves it (or presses Enter), and
+ * only if the value actually changed. A bad value goes back to the last saved
+ * one, with the reason in a toast.
+ */
+function useFieldSave(ruleId: string, title: string) {
+  const [pending, startTransition] = useTransition()
+
+  function save(
+    field: RuleField,
+    value: string | number,
+    onError: () => void
+  ) {
+    startTransition(async () => {
+      const result = await saveNotificationRuleFields({ ruleId, [field]: value })
+      if (result.error) {
+        onError()
+        toast.error(`${title}: ${result.error}`)
+      } else {
+        toast.success(`${title}: saved.`)
+      }
+    })
+  }
+
+  return { pending, save }
+}
+
+function AutoSaveInput({
+  id,
+  label,
+  saved,
+  onCommit,
+  disabled,
+  className,
+  ...props
+}: Omit<React.ComponentProps<typeof Input>, 'value' | 'defaultValue' | 'onChange'> & {
+  id: string
+  label: string
+  /** The value last saved, as the input shows it. */
+  saved: string
+  /** Called with the new value when it differs from `saved`; revert() restores it. */
+  onCommit: (value: string, revert: () => void) => void
+}) {
+  const [value, setValue] = useState(saved)
+  const [last, setLast] = useState(saved)
+
+  // A fresh server value (after revalidate) replaces what is shown, unless the
+  // owner is mid-edit on something else.
+  if (saved !== last) {
+    setLast(saved)
+    setValue(saved)
+  }
+
+  function commit() {
+    if (value === saved || value.trim() === '') {
+      setValue(saved)
+      return
+    }
+    onCommit(value, () => setValue(saved))
+  }
+
+  return (
+    <div className="flex flex-col gap-1">
+      <Label htmlFor={id} className="text-xs font-normal text-muted-foreground">
+        {label}
+      </Label>
+      <Input
+        id={id}
+        value={value}
+        disabled={disabled}
+        onChange={(event) => setValue(event.target.value)}
+        onBlur={commit}
+        onKeyDown={(event) => {
+          if (event.key === 'Enter') {
+            event.preventDefault()
+            event.currentTarget.blur()
+          }
+          if (event.key === 'Escape') setValue(saved)
+        }}
+        className={cn('h-8', className)}
+        {...props}
+      />
+    </div>
+  )
+}
+
 function RuleRow({ rule }: { rule: NotificationRuleRow }) {
   const copy = ruleCopy(rule)
-  const [state, formAction, pending] = useActionState<NotificationSettingsState, FormData>(
-    saveNotificationRule,
-    {}
-  )
+  const [enabled, setEnabled] = useState(rule.enabled)
+  const [toggling, startToggle] = useTransition()
+  const { pending: saving, save } = useFieldSave(rule.id, copy.title)
+  const busy = toggling || saving
 
   // Two rules have a floor, for the same reason and with different stakes: a
   // gym does not want to spend a message chasing small change, nor receipting
@@ -130,93 +212,91 @@ function RuleRow({ rule }: { rule: NotificationRuleRow }) {
     rule.event === 'dues_cleared' ||
     rule.event === 'membership_renewed'
 
+  const switchId = `rule-${rule.id}`
+
   return (
-    <form action={formAction} className="flex flex-col gap-3 py-4">
-      <input type="hidden" name="ruleId" value={rule.id} />
-
-      <div className="flex flex-wrap items-end justify-between gap-x-6 gap-y-3">
-        <div className="flex min-w-64 flex-1 items-start gap-3">
-          <Checkbox
-            id={`rule-${rule.id}`}
-            name="enabled"
-            defaultChecked={rule.enabled}
-            className="mt-0.5"
-          />
-          <div className="flex flex-col gap-0.5">
-            <Label htmlFor={`rule-${rule.id}`} className="text-sm font-medium">
-              {copy.title}
-            </Label>
-            <p className="max-w-prose text-sm text-muted-foreground">{copy.when}</p>
-            {isImmediate ? (
-              <p className="text-xs text-muted-foreground">Goes out within a minute.</p>
-            ) : null}
-          </div>
-        </div>
-
-        <div className="flex flex-wrap items-end gap-3">
-          {isImmediate ? (
-            <input type="hidden" name="sendAtLocal" value={rule.send_at_local.slice(0, 5)} />
-          ) : (
-            <div className="flex flex-col gap-1.5">
-              <Label htmlFor={`rule-time-${rule.id}`} className="text-xs text-muted-foreground">
-                Send at
-              </Label>
-              <Input
-                id={`rule-time-${rule.id}`}
-                name="sendAtLocal"
-                type="time"
-                className="w-32"
-                defaultValue={rule.send_at_local.slice(0, 5)}
-              />
-            </div>
-          )}
-
-          {hasMinAmount ? (
-            <div className="flex flex-col gap-1.5">
-              <Label htmlFor={`rule-min-${rule.id}`} className="text-xs text-muted-foreground">
-                {rule.event === 'dues_reminder' ? 'Only if owing over (Rs)' : 'Only if over (Rs)'}
-              </Label>
-              <Input
-                id={`rule-min-${rule.id}`}
-                name="minAmount"
-                type="number"
-                min={0}
-                step="1"
-                className="w-40"
-                defaultValue={rule.min_amount_paisa / 100}
-              />
-            </div>
-          ) : (
-            <input type="hidden" name="minAmount" value={rule.min_amount_paisa / 100} />
-          )}
-
-          {hasRepeat ? (
-            <div className="flex flex-col gap-1.5">
-              <Label htmlFor={`rule-repeat-${rule.id}`} className="text-xs text-muted-foreground">
-                Repeat every (days)
-              </Label>
-              <Input
-                id={`rule-repeat-${rule.id}`}
-                name="repeatAfterDays"
-                type="number"
-                min={1}
-                max={365}
-                className="w-32"
-                defaultValue={rule.repeat_after_days}
-              />
-            </div>
-          ) : (
-            <input type="hidden" name="repeatAfterDays" value={rule.repeat_after_days} />
-          )}
-
-          <Button type="submit" variant="outline" size="sm" disabled={pending}>
-            {pending ? 'Saving…' : 'Save'}
-          </Button>
+    <div className="flex flex-wrap items-center gap-x-6 gap-y-3 py-3">
+      <div className="flex min-w-64 flex-1 items-start gap-3">
+        <Switch
+          id={switchId}
+          checked={enabled}
+          disabled={toggling}
+          className="mt-0.5"
+          onCheckedChange={(next) => {
+            const on = Boolean(next)
+            setEnabled(on)
+            startToggle(async () => {
+              const result = await setNotificationRuleEnabled(rule.id, on)
+              if (result.error) {
+                setEnabled(!on)
+                toast.error(`${copy.title}: ${result.error}`)
+              } else {
+                toast.success(`${copy.title}: ${result.success ?? 'saved.'}`)
+              }
+            })
+          }}
+        />
+        <div className="flex min-w-0 flex-col gap-0.5">
+          <Label
+            htmlFor={switchId}
+            className={cn('text-sm font-medium', !enabled && 'text-muted-foreground')}
+          >
+            {copy.title}
+          </Label>
+          <p className="max-w-prose text-xs text-muted-foreground">
+            {copy.when}
+            {isImmediate ? ' Goes out within a minute.' : ''}
+          </p>
         </div>
       </div>
 
-      <AuthFormMessage error={state.error} notice={state.success} />
-    </form>
+      <div
+        className={cn(
+          'flex flex-wrap items-end gap-3 transition-opacity',
+          !enabled && 'opacity-60'
+        )}
+        aria-busy={busy}
+      >
+        {isImmediate ? null : (
+          <AutoSaveInput
+            id={`rule-time-${rule.id}`}
+            label="Send at"
+            type="time"
+            className="w-28"
+            saved={rule.send_at_local.slice(0, 5)}
+            onCommit={(value, revert) => save('sendAtLocal', value, revert)}
+          />
+        )}
+
+        {hasMinAmount ? (
+          <AutoSaveInput
+            id={`rule-min-${rule.id}`}
+            label={rule.event === 'dues_reminder' ? 'If owing over (Rs)' : 'If over (Rs)'}
+            type="number"
+            inputMode="numeric"
+            min={0}
+            step="1"
+            className="w-28 tabular-nums"
+            saved={String(rule.min_amount_paisa / 100)}
+            onCommit={(value, revert) => save('minAmount', Number(value), revert)}
+          />
+        ) : null}
+
+        {hasRepeat ? (
+          <AutoSaveInput
+            id={`rule-repeat-${rule.id}`}
+            label="Repeat every (days)"
+            type="number"
+            inputMode="numeric"
+            min={1}
+            max={365}
+            className="w-24 tabular-nums"
+            saved={String(rule.repeat_after_days)}
+            onCommit={(value, revert) => save('repeatAfterDays', Number(value), revert)}
+          />
+        ) : null}
+      </div>
+    </div>
   )
 }
 
@@ -233,38 +313,33 @@ export function RulesForm({ rules }: { rules: NotificationRuleRow[] }) {
   ].filter((section) => section.rules.length > 0)
 
   return (
-    <Card>
-      <CardHeader>
-        <CardTitle>Automatic messages</CardTitle>
-        <CardDescription>
-          Choose which messages members and visitors get, and when. Tick a
-          message to turn it on, change its settings, then press Save on that
-          row. Nothing is sent or charged until a gateway is connected above.
-        </CardDescription>
-      </CardHeader>
-      <CardContent className="flex flex-col gap-8">
-        {sections.map((section) => (
-          <section key={section.title} className="flex flex-col">
-            <div className="flex flex-col gap-0.5 border-b pb-2">
-              <h3 className="text-sm font-semibold">{section.title}</h3>
-              {section.description ? (
-                <p className="text-sm text-muted-foreground">{section.description}</p>
-              ) : null}
-            </div>
-            <div className="flex flex-col divide-y">
-              {section.rules.map((rule) => (
-                <RuleRow key={rule.id} rule={rule} />
-              ))}
-            </div>
-          </section>
-        ))}
+    <div className="flex flex-col gap-6">
+      <p className="max-w-prose text-sm text-muted-foreground">
+        Which messages members and visitors get, and when. Switches and times
+        save as you change them.
+      </p>
 
-        <p className="text-sm text-muted-foreground">
-          Timing: messages with a “Send at” time are prepared once a night at
-          02:30. A time earlier than 02:30 goes out the next morning. All other
-          messages go out within a minute of the visit, sale or payment.
-        </p>
-      </CardContent>
-    </Card>
+      {sections.map((section) => (
+        <section key={section.title} className="flex flex-col">
+          <div className="flex flex-wrap items-baseline gap-x-3 gap-y-0.5 border-b pb-2">
+            <h3 className="text-sm font-semibold">{section.title}</h3>
+            {section.description ? (
+              <p className="text-xs text-muted-foreground">{section.description}</p>
+            ) : null}
+          </div>
+          <div className="flex flex-col divide-y">
+            {section.rules.map((rule) => (
+              <RuleRow key={rule.id} rule={rule} />
+            ))}
+          </div>
+        </section>
+      ))}
+
+      <p className="text-xs text-muted-foreground">
+        Messages with a “Send at” time are prepared once a night at 02:30; a
+        time earlier than that goes out the next morning. The rest go out within
+        a minute of the visit, sale or payment.
+      </p>
+    </div>
   )
 }

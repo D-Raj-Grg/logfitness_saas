@@ -24,7 +24,7 @@ export type SmsModemDevice = {
 }
 
 const MODEM_COLUMNS =
-  'device_id, enabled, paused, daily_limit, fallback_after_min, max_sim_attempts, balance_ussd, ' +
+  'device_id, enabled, paused, daily_limit, balance_ussd, ' +
   'last_seen_at, fw, csq, operator, sim_state, reg_state, balance_text, balance_at, sent_today, ' +
   'sent_day, last_error, updated_at, forward_number, forward_after_sec, forward_state, ' +
   'forward_checked_at, delivery_reports'
@@ -79,13 +79,17 @@ export async function setDeviceSmsModem(deviceId: string, on: boolean) {
   )
 }
 
+/**
+ * Only the fields given are written: the RPC coalesces every null to the
+ * stored value, so the on/off switch and the settings form never overwrite
+ * each other. The SIM no longer hands over to a gateway (one route per org,
+ * org setting `sms_route`), so the old fallback fields are not sent.
+ */
 export async function updateSmsModemSettings(args: {
   deviceId: string
-  enabled: boolean
-  dailyLimit: number
-  fallbackAfterMin: number
-  maxSimAttempts: number
-  balanceUssd: string | null
+  enabled?: boolean
+  dailyLimit?: number
+  balanceUssd?: string | null
 }) {
   const supabase = await createClient()
   return unwrap<Json>(
@@ -93,11 +97,10 @@ export async function updateSmsModemSettings(args: {
       p_device_id: args.deviceId,
       p_enabled: args.enabled,
       p_daily_limit: args.dailyLimit,
-      p_fallback_after_min: args.fallbackAfterMin,
-      p_max_sim_attempts: args.maxSimAttempts,
       // A blank field clears the code: sent as '' (the RPC stores
-      // nullif(p_balance_ussd, '')). See Console notes in docs/sms-modem.md.
-      p_balance_ussd: args.balanceUssd ?? '',
+      // nullif(p_balance_ussd, '')); undefined leaves it alone. See Console
+      // notes in docs/sms-modem.md.
+      p_balance_ussd: args.balanceUssd === undefined ? undefined : (args.balanceUssd ?? ''),
     })
   )
 }

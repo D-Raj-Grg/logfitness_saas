@@ -330,6 +330,30 @@ Second door, same branch, any valid member (no backend change). Screenless ESP82
 - [ ] Door test: valid card opens < 0.5 s, expired card stays shut, attendance row "Device · Women Gate", WiFi off -> cache opens + queue uploads, reboot does not click the relay, one OTA update
 - [ ] Measure WiFi RSSI at the actual gate (Front Desk sits at -85 dBm; add an extender if worse than -80)
 
+### SMS single route, no fallback (2026-12-10)
+
+A welcome SMS went to Sparrow (no token -> skipped) because the SIM was off for a minute,
+and "Send again" never returned a row to the SIM. Owner decision: one route per gym, no
+fallback. Contract: `docs/sms-modem.md` § Routing. Migration `20261210010000_sms_single_route`.
+
+- [x] Org settings `sms_route` ('sim'|'gateway'), `sms_retry_max` (1..10, default 4), `sms_give_up_hours` (1..72, default 24) via `set_org_setting` (owner only, 22023 range checks)
+- [x] `sms_route(org)` (staff-callable, security invoker, null for another org), internal `sms_retry_max`, `sms_give_up_hours`, `sms_retry_backoff` (1/5/15/60 min), `sms_error_is_permanent`
+- [x] Backfill: derived `sms_route` written into every existing org's settings
+- [x] `notification_messages.retry_window_started_at` (backfilled from created_at)
+- [x] `sms_left_for_sim` = route is sim; `send_notification_batch` never takes a SIM-route SMS; `sms_sim_only` kept as a wrapper; `org_can_send` follows the route
+- [x] `sms_modem_claim`: route sim, attempts < sms_retry_max, inside the give-up window; stops reading `fallback_after_min` / `max_sim_attempts`
+- [x] `sms_modem_report` failure: permanent error -> failed at once; else failed after sms_retry_max; else requeue with backoff
+- [x] `reap_notification_responses`: SMS use sms_retry_max + SMS backoff (email/Viber keep 4 tries, 5/25/125 min); stale SIM rows back off or fail, never fall back
+- [x] `sweep_sms_give_up()` (invalid number + give-up window), called at the start of every batch
+- [x] `retry_notification` resets tries, route, provider, device, delivery fields and the give-up window
+- [x] Tests: new `supabase/tests/sms_single_route.sql` (in `db:test`); `sms_modem.sql`, `sim_only_sms.sql` updated for no fallback
+- [x] `docs/sms-modem.md` routing section rewritten; `lib/types/database.ts` hand-updated
+- [x] Console: route / retry / give-up controls in Settings -> Notifications (UI workstream)
+- [x] Settings -> Notifications split into Sending / Automatic messages / Wording tabs (`?tab=`); on/off switches and inline fields save on their own (toast, revert on error); credentials keep Save
+- [x] Message log + Announcements banner follows the route (SIM not set up / offline since / never seen; gateway not connected)
+- [x] Review fixes: give-up clock starts at the send time (`20261210020000`, `20261210030000` trigger), rows over a lowered `sms_retry_max` fail as "Gave up after N tries", retry fields save one key each, banner for a SIM never seen
+- [ ] Drop `sms_modems.fallback_after_min` / `max_sim_attempts` and their `update_sms_modem_settings` parameters once the console no longer sends them
+
 ### SIM800L SMS gateway on the women-gate board, fw 8266-1.1.0 (2026-12-06)
 
 SIM first, paid gateway as fallback, owner-only control. Contract: `docs/sms-modem.md`.

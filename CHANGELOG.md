@@ -17,6 +17,43 @@ Two conventions worth knowing while reading:
 
 ---
 
+## 2026-12-10 — SMS: one route, no fallback; Notifications settings in tabs
+
+### Changed
+
+- **SMS goes one way only** (branch `feat/sms-single-route`). Settings -> Notifications -> Sending
+  has **Send SMS through: SIM / Gateway**. With SIM picked, the paid gateway is never used for SMS,
+  even when the SIM is offline: messages wait and go out when it is back. This fixes a welcome SMS
+  that went to Sparrow (and failed, no token) while the SIM was off for a minute.
+- **Automatic retries, owner-set.** Retries (1-10, default 4) back off 1, 5, 15, 60 minutes; a
+  message still not out after "Give up after" (1-72 hours, default 24, counted from its send time)
+  is marked Not sent. An invalid or barred number fails at once, with no retries.
+- **Send again** gives a message a fresh set of tries and a fresh window, on the route picked now.
+- **Settings -> Notifications** is three tabs (Sending, Automatic messages, Wording) instead of
+  one long page. Switches and inline fields save on their own; gateway credentials keep Save.
+- Message log and Announcements say why SMS cannot go out on the chosen route (SIM not set up,
+  SIM offline since, gateway not connected).
+
+### Database
+
+- `20261210010000_sms_single_route`: `sms_route` / `sms_retry_max` / `sms_give_up_hours` settings,
+  `notification_messages.retry_window_started_at`, routing, claim, report, reaper and retry rewritten.
+- `20261210020000_sms_give_up_from_send_time`, `20261210030000_sms_retry_window_future_only`:
+  give-up clock starts at the send time; rows over a lowered retry limit fail.
+- `sms_modems.fallback_after_min` and `max_sim_attempts` are no longer read.
+
+---
+
+## 2026-12-09 — Freeze: 7 days, once per membership, a plan perk
+
+### Changed
+
+- **Freeze** (PR #26, `8aa9838`) is limited to 7 days, once per membership, only on plans that
+  include it (`plans.freeze_days`). The owner can switch freezing off for the gym. The member page
+  shows freeze days left.
+
+---
+
 ## 2026-12-08 — Women gate opens: low-trigger relay (fw 8266-1.2.1)
 
 ### Fixed

@@ -1897,6 +1897,7 @@ export type Database = {
           provider_message_id: string | null
           provider_status: number | null
           request_id: number | null
+          retry_window_started_at: string
           route: string | null
           scheduled_for: string
           sent_at: string | null
@@ -1932,6 +1933,7 @@ export type Database = {
           provider_message_id?: string | null
           provider_status?: number | null
           request_id?: number | null
+          retry_window_started_at?: string
           route?: string | null
           scheduled_for?: string
           sent_at?: string | null
@@ -1967,6 +1969,7 @@ export type Database = {
           provider_message_id?: string | null
           provider_status?: number | null
           request_id?: number | null
+          retry_window_started_at?: string
           route?: string | null
           scheduled_for?: string
           sent_at?: string | null
@@ -4983,6 +4986,7 @@ export type Database = {
         Returns: undefined
       }
       settle_invoice: { Args: { p_invoice_id: string }; Returns: undefined }
+      sms_route: { Args: { p_org_id: string }; Returns: string }
       staff_attendance_summary: {
         Args: { p_from?: string; p_staff_id: string; p_to?: string }
         Returns: {

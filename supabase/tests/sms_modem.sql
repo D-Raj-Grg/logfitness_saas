@@ -1,8 +1,9 @@
 -- SIM SMS gateway (docs/sms-modem.md): console RPCs and who may call them, RLS
 -- and cross-tenant refusals, device auth (unknown / not a modem / disabled),
--- heartbeat, the routing rule send_notification_batch obeys (online, daily
--- limit, max SIM attempts, fallback window, offline, paused, disabled), claim
--- (own org only, daily limit, paused/disabled), report ok/fail, the stale
+-- heartbeat, the single-route rule send_notification_batch obeys (no fallback
+-- since 20261210010000_sms_single_route: a SIM-route SMS waits for the SIM
+-- through daily limit, failures and offline spells), claim (own org only,
+-- daily limit, paused/disabled, backoff), report ok/fail, the stale
 -- device_sim reaper, and the command queue (queue -> heartbeat picks -> done,
 -- lazy expiry).
 --
@@ -45,7 +46,8 @@ begin
     (st_mgr,   org_a, 'Sim Manager', 'mgr@sim.test', 'manager', array[br_a1], 'active'),
     (st_b_owner, org_b, 'Other Owner', 'owner@other.test', 'owner', '{}', 'active');
 
-  -- org A's paid gateway is log_only, so the fallback path completes offline
+  -- org A also has a paid gateway (log_only); its route is still the SIM (derived:
+  -- it has a modem), and the gateway must never take its SMS
   insert into public.notification_providers (org_id, channel, provider, sender_id)
   values (org_a, 'sms', 'log_only', 'SimGym');
 
@@ -309,26 +311,29 @@ begin
     values (org_b, 'sms', 'test_message', '9841000099', 'other org', 'simtest:b')
     returning id into m_b;
 
-  -- routing: the SIM gets deliverable org A SMS; a landline goes to the gateway
+  -- routing: org A's route is the SIM, so every org A SMS is the SIM's, whatever
+  -- its age or SIM attempts (no fallback); an invalid number is failed outright
+  assert public.sms_route(org_a) = 'sim', 'org A with a modem does not derive the sim route';
   assert public.sms_left_for_sim(org_a, 'sms', 0, now(), '9841000001'), 'an online modem does not get the SMS';
   assert not public.sms_left_for_sim(org_a, 'email', 0, now(), 'a@b.test'), 'email was left for the SIM';
-  assert not public.sms_left_for_sim(org_a, 'sms', 0, now(), '01-5550000'), 'a landline was left for the SIM';
-  assert not public.sms_left_for_sim(org_a, 'sms', 0, now() - interval '11 minutes', '9841000001'),
-    'an SMS older than fallback_after_min was left for the SIM';
-  assert not public.sms_left_for_sim(org_a, 'sms', 2, now(), '9841000001'),
-    'an SMS at max_sim_attempts was left for the SIM';
+  assert public.sms_left_for_sim(org_a, 'sms', 0, now() - interval '11 minutes', '9841000001'),
+    'an 11-minute-old SMS fell back to the gateway';
+  assert public.sms_left_for_sim(org_a, 'sms', 2, now(), '9841000001'),
+    'an SMS with 2 SIM attempts fell back to the gateway';
 
   perform public.send_notification_batch(500);
   select count(*) into n from public.notification_messages
   where id in (m1, m2, m3, m4) and status = 'queued' and route is null and attempts = 0;
   assert n = 4, format('the batch took %s SIM-bound rows', 4 - n);
-  select status::text, route, provider::text into rec from public.notification_messages where id = m_badno;
-  assert rec.status = 'sent' and rec.route = 'gateway' and rec.provider = 'log_only',
-    format('the landline did not go via the gateway: %s', to_jsonb(rec));
+  select status::text, route, last_error into rec from public.notification_messages where id = m_badno;
+  assert rec.status = 'failed' and rec.route is null and rec.last_error = 'Not a valid phone number',
+    format('the landline was not failed as invalid: %s', to_jsonb(rec));
 
   -- 6. claim: own org, oldest first, capped by the daily limit (3) -----------------------
-  -- m_b is org B's and queued too (org B has no gateway: the batch skipped it, so requeue)
-  update public.notification_messages set status = 'queued', route = null where id = m_b;
+  -- m_b is org B's and queued too (org B's route is its SIM: the batch left it)
+  assert (select status from public.notification_messages where id = m_b) = 'queued'
+     and (select route from public.notification_messages where id = m_b) is null,
+    'the batch touched org B''s SIM-route row';
   execute 'set local role service_role';
   result := public.sms_modem_claim(hash_a, 10);
   execute 'reset role';
@@ -369,22 +374,25 @@ begin
   select status::text, provider_message_id, last_error into rec from public.notification_messages where id = m1;
   assert rec.status = 'sent' and rec.provider_message_id = '17' and rec.last_error is null,
     format('ok report: %s', to_jsonb(rec));
-  select status::text, last_error, next_attempt_at <= now() as due into rec from public.notification_messages where id = m2;
-  assert rec.status = 'queued' and rec.last_error = '+CMS ERROR: 500' and rec.due,
-    format('fail report: %s', to_jsonb(rec));
+  select status::text, last_error, next_attempt_at <= now() as due,
+         next_attempt_at <= now() + interval '1 minute' as within_backoff into rec
+  from public.notification_messages where id = m2;
+  assert rec.status = 'queued' and rec.last_error = '+CMS ERROR: 500' and not rec.due and rec.within_backoff,
+    format('fail report (1-minute backoff): %s', to_jsonb(rec));
   assert (select status from public.notification_messages where id = m_b) = 'sending',
     'org A''s modem reported org B''s row';
   assert (select sent_today from public.sms_modems where device_id = dev_a) = 2,
     'sent_today does not count parts';
 
-  -- one part of room left: the failed m2 (1 SIM attempt < 2) comes back first
+  -- one part of room left: once its backoff is over, the failed m2 comes back first
+  update public.notification_messages set next_attempt_at = now() where id = m2;
   execute 'set local role service_role';
   result := public.sms_modem_claim(hash_a, 10);
   assert jsonb_array_length(result -> 'messages') = 1 and (result #>> '{messages,0,id}')::uuid = m2,
     format('claim after a failure: %s', result);
   result := public.sms_modem_report(hash_a, jsonb_build_array(
     jsonb_build_object('id', m2, 'ok', false, 'error', 'no carrier')));
-  -- m2 is now at max_sim_attempts: the SIM no longer claims it, m4 comes instead
+  -- m2 is backing off (5 minutes after its 2nd try): m4 comes instead
   result := public.sms_modem_claim(hash_a, 10);
   assert jsonb_array_length(result -> 'messages') = 1 and (result #>> '{messages,0,id}')::uuid = m4,
     format('claim skipped max attempts? %s', result);
@@ -397,34 +405,40 @@ begin
   assert (result ->> 'sent_today')::int = 3, format('heartbeat sent_today: %s', result);
   execute 'reset role';
 
-  -- 8. routing after max attempts / daily limit: the gateway takes them ---------------------
+  -- 8. failures and the daily limit: no fallback, the SMS waits for the SIM -----------------
   insert into public.notification_messages (org_id, channel, event, to_address, body, dedupe_key)
     values (org_a, 'sms', 'test_message', '9841000005', 'five', 'simtest:5')
     returning id into m5;
-  assert not public.sms_left_for_sim(org_a, 'sms', 0, now(), '9841000005'),
-    'the daily limit is used up but the SMS was still left for the SIM';
-  -- a new org day resets the count
-  update public.sms_modems set sent_day = sent_day - 1 where device_id = dev_a;
   assert public.sms_left_for_sim(org_a, 'sms', 0, now(), '9841000005'),
-    'yesterday''s count still blocks today';
-  update public.sms_modems set sent_day = sent_day + 1 where device_id = dev_a;
+    'the daily limit is used up and the SMS fell back to the gateway';
 
   perform public.send_notification_batch(500);
   select status::text, route, provider::text, device_id, sim_attempts into rec
   from public.notification_messages where id = m2;
-  assert rec.status = 'sent' and rec.route = 'gateway' and rec.provider = 'log_only'
+  assert rec.status = 'queued' and rec.route = 'sim' and rec.provider = 'device_sim'
      and rec.device_id = dev_a and rec.sim_attempts = 2,
-    format('after max SIM attempts the gateway did not take m2: %s', to_jsonb(rec));
-  assert (select status from public.notification_messages where id = m5) = 'sent'
-     and (select route from public.notification_messages where id = m5) = 'gateway',
-    'over the daily limit the gateway did not take the SMS';
+    format('the gateway took m2 after 2 SIM failures: %s', to_jsonb(rec));
+  assert (select status from public.notification_messages where id = m5) = 'queued'
+     and (select route from public.notification_messages where id = m5) is null,
+    'over the daily limit the gateway took the SMS';
 
-  -- 9. offline / paused / disabled modem: nothing left for the SIM -------------------------
+  -- a new org day resets the count: the SIM claims m5 (m2 is still backing off)
+  update public.sms_modems set sent_day = sent_day - 1 where device_id = dev_a;
+  execute 'set local role service_role';
+  result := public.sms_modem_claim(hash_a, 10);
+  assert jsonb_array_length(result -> 'messages') = 1 and (result #>> '{messages,0,id}')::uuid = m5,
+    format('claim on a new day: %s', result);
+  result := public.sms_modem_report(hash_a, jsonb_build_array(
+    jsonb_build_object('id', m5, 'ok', true, 'parts', 1)));
+  execute 'reset role';
+
+  -- 9. offline / paused / disabled modem: the SMS still waits for the SIM -----------------
   update public.sms_modems set sent_today = 0 where device_id = dev_a;
   assert public.sms_left_for_sim(org_a, 'sms', 0, now(), '9841000006'), 'precondition: modem online with room';
   update public.sms_modems set last_seen_at = now() - interval '5 minutes' where device_id = dev_a;
   assert public.sms_modem_online(org_a) is null, 'a modem silent for 5 minutes is still online';
-  assert not public.sms_left_for_sim(org_a, 'sms', 0, now(), '9841000006'), 'an offline modem was left the SMS';
+  assert public.sms_left_for_sim(org_a, 'sms', 0, now(), '9841000006'),
+    'an offline modem lost the SMS to the gateway (no fallback)';
 
   execute 'set local role service_role';
   result := public.sms_modem_heartbeat(hash_a, status_ok || '{"reg_state":"searching"}');
@@ -477,9 +491,11 @@ begin
   select status::text, provider::text, last_error, attempts into rec from public.notification_messages where id = m_old;
   assert rec.status = 'queued' and rec.last_error like 'The SIM modem did not report back%' and rec.attempts = 1,
     format('a stale SIM row was not requeued: %s', to_jsonb(rec));
-  -- and the SIM gets it again (1 attempt < 2)
+  -- and it stays the SIM's, after the 1-minute backoff
   assert public.sms_left_for_sim(org_a, 'sms', 1, now() - interval '1 minute', '9841000007'),
     'the requeued row is not left for the SIM';
+  assert (select next_attempt_at > now() from public.notification_messages where id = m_old),
+    'the requeued SIM row has no backoff';
 
   -- 11. commands: queue -> heartbeat picks -> done; expiry --------------------------------
   perform set_config('request.jwt.claims', json_build_object(

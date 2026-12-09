@@ -11,12 +11,11 @@ import { AuthFormMessage, FieldError } from '@/components/auth/auth-form-message
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from '@/components/ui/card'
+  Accordion,
+  AccordionContent,
+  AccordionItem,
+  AccordionTrigger,
+} from '@/components/ui/accordion'
 import { Label } from '@/components/ui/label'
 import { Textarea } from '@/components/ui/textarea'
 import type { NotificationEvent } from '@/lib/db/notifications'
@@ -106,21 +105,14 @@ function TemplateCard({ slot }: { slot: TemplateSlot }) {
   const seg = smsSegments(body)
 
   return (
-    <form action={formAction} className="flex flex-col gap-3 border-b py-5 last:border-b-0">
+    <form action={formAction} className="flex flex-col gap-3 pt-1">
       <input type="hidden" name="event" value={slot.event} />
       <input type="hidden" name="channel" value="sms" />
       <input type="hidden" name="locale" value={slot.locale} />
 
-      <div className="flex items-center justify-between gap-2">
-        <Label htmlFor={`tpl-${slot.event}`} className="text-base font-medium">
-          {EVENT_LABELS[slot.event] ?? slot.event}
-        </Label>
-        {slot.templateId ? (
-          <Badge variant="outline">Your wording</Badge>
-        ) : (
-          <Badge variant="secondary">Standard wording</Badge>
-        )}
-      </div>
+      <Label htmlFor={`tpl-${slot.event}`} className="sr-only">
+        {EVENT_LABELS[slot.event] ?? slot.event} wording
+      </Label>
 
       <div className="flex flex-wrap gap-1">
         {(VARIABLES[slot.event] ?? []).map((name) => (
@@ -192,19 +184,35 @@ function TemplateCard({ slot }: { slot: TemplateSlot }) {
 
 export function TemplateEditor({ slots }: { slots: TemplateSlot[] }) {
   return (
-    <Card>
-      <CardHeader>
-        <CardTitle>What the message says</CardTitle>
-        <CardDescription>
-          Editing this changes messages queued from now on. Anything already in
-          the log keeps the words it was sent with.
-        </CardDescription>
-      </CardHeader>
-      <CardContent className="flex flex-col">
+    <div className="flex flex-col gap-4">
+      <p className="max-w-prose text-sm text-muted-foreground">
+        Editing a message changes what is queued from now on. Anything already in
+        the log keeps the words it was sent with.
+      </p>
+      <Accordion multiple className="rounded-lg">
         {slots.map((slot) => (
-          <TemplateCard key={slot.event} slot={slot} />
+          <AccordionItem key={slot.event} value={slot.event}>
+            <AccordionTrigger className="items-center hover:no-underline">
+              <span className="flex min-w-0 flex-1 flex-col gap-1 sm:flex-row sm:items-center sm:gap-4">
+                <span className="flex shrink-0 items-center gap-2 sm:w-56">
+                  <span className="font-medium">{EVENT_LABELS[slot.event] ?? slot.event}</span>
+                  {slot.templateId ? (
+                    <Badge variant="outline" className="font-normal">
+                      Yours
+                    </Badge>
+                  ) : null}
+                </span>
+                <span className="min-w-0 truncate text-xs font-normal text-muted-foreground">
+                  {preview(slot.body) || 'No wording yet'}
+                </span>
+              </span>
+            </AccordionTrigger>
+            <AccordionContent keepMounted>
+              <TemplateCard slot={slot} />
+            </AccordionContent>
+          </AccordionItem>
         ))}
-      </CardContent>
-    </Card>
+      </Accordion>
+    </div>
   )
 }

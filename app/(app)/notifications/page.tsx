@@ -4,16 +4,13 @@ import { Pagination } from '@/components/app/pagination'
 import { NotificationFilters } from '@/components/notifications/notification-filters'
 import { LiveRefresh } from '@/components/notifications/live-refresh'
 import { NotificationsTable } from '@/components/notifications/notifications-table'
+import { SmsRouteBanner } from '@/components/notifications/sms-route-banner'
 import { Badge } from '@/components/ui/badge'
 import { requireRole } from '@/lib/auth'
 import { listBranches } from '@/lib/db/branches'
 import { listDevices } from '@/lib/db/devices'
 import { listStaff } from '@/lib/db/staff'
-import {
-  listNotificationProviders,
-  listNotifications,
-  notificationStatusCounts,
-} from '@/lib/db/notifications'
+import { listNotifications, notificationStatusCounts } from '@/lib/db/notifications'
 import {
   NOTIFICATION_CHANNELS,
   NOTIFICATION_EVENTS,
@@ -61,7 +58,7 @@ export default async function NotificationsPage({
   })
   const query = parsed.success ? parsed.data : notificationListQuerySchema.parse({})
 
-  const [result, counts, branches, staffList, providers, devices] = await Promise.all([
+  const [result, counts, branches, staffList, devices] = await Promise.all([
     listNotifications({
       branchIds: scope.branchIds,
       status: query.status === 'all' ? undefined : query.status,
@@ -76,9 +73,6 @@ export default async function NotificationsPage({
     listBranches(),
     // Names for the rows a person sent by hand rather than a sweep.
     listStaff(),
-    // Managers cannot read gateway rows -- RLS is owner-only -- so this comes
-    // back empty for them, and the "set one up" banner is owner-only too.
-    staff.role === 'owner' ? listNotificationProviders() : Promise.resolve([]),
     // Names for the "SIM" badge on rows a door modem sent.
     listDevices(),
   ])
@@ -86,7 +80,6 @@ export default async function NotificationsPage({
   const branchNames = Object.fromEntries(branches.map((branch) => [branch.id, branch.name]))
   const staffNames = Object.fromEntries(staffList.map((member) => [member.id, member.full_name]))
   const deviceNames = Object.fromEntries(devices.map((device) => [device.id, device.name]))
-  const hasGateway = providers.some((provider) => provider.is_active)
 
   return (
     <div className="flex flex-col gap-6">
@@ -107,18 +100,13 @@ export default async function NotificationsPage({
         ) : null}
       </div>
 
-      {staff.role === 'owner' && !hasGateway ? (
-        <div className="rounded-lg border border-dashed p-4 text-sm">
-          <p className="font-medium">No gateway is set up yet</p>
-          <p className="mt-1 text-muted-foreground">
-            Reminders are worked out every night but nothing is queued and nothing
-            is charged until an SMS account is connected.{' '}
-            <Link href="/settings/notifications" className="underline underline-offset-4">
-              Connect one
-            </Link>
-            .
-          </p>
-        </div>
+      {/* Owner-only: gateway rows are owner-only under RLS, and only the owner
+          can change the route. */}
+      {staff.role === 'owner' ? (
+        <SmsRouteBanner
+          orgId={staff.orgId}
+          idle="Reminders are worked out every night but nothing goes out until it can."
+        />
       ) : null}
 
       <div className="flex flex-wrap items-center gap-2">
