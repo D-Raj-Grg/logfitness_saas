@@ -25,7 +25,7 @@ import type { CurrentStaff } from '@/lib/roles'
 export type SidebarBadges = Partial<Record<NonNullable<NavItem['badgeKey']>, number>>
 
 const BADGE_NOUNS = {
-  renewalRequests: 'pending renewal request',
+  renewalRequests: 'pending member request',
   phone: 'unread SMS or missed call',
   visitRequests: 'new app visit booking',
 } as const

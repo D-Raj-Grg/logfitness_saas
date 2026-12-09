@@ -8,6 +8,7 @@ import { recentPayments } from '@/lib/db/payments'
 import { recentMemberships } from '@/lib/db/memberships'
 import { listVisitors, type VisitorStatus } from '@/lib/db/visitors'
 import { listMembers } from '@/lib/db/members'
+import { listPendingPinResetRequests } from '@/lib/db/pin-reset-requests'
 import { listPendingRenewalRequests } from '@/lib/db/renewal-requests'
 import { relativeTimeLabel } from '@/lib/relative-time'
 import { formatDate, formatMoney, formatTime } from '@/lib/format'
@@ -165,6 +166,44 @@ export async function ExpiringSoonPanel({ branchIds }: { branchIds: string[] | n
               />
             )
           })}
+        </ActivityList>
+      )}
+    </ChartCard>
+  )
+}
+
+/**
+ * Members who asked the app for a new PIN. Same rows as the PIN section of
+ * /members/requests, newest ask first.
+ */
+export async function PinResetRequestsPanel({ branchIds }: { branchIds: string[] | null }) {
+  const all = await listPendingPinResetRequests(branchIds)
+  const rows = all.slice(0, 5)
+
+  return (
+    <ChartCard
+      title="PIN reset requests"
+      description={
+        all.length
+          ? `${all.length} member${all.length === 1 ? '' : 's'} waiting for a new app PIN`
+          : 'No one is waiting'
+      }
+      href="/members/requests"
+      linkLabel="View all"
+    >
+      {rows.length === 0 ? (
+        <ActivityEmpty>All caught up.</ActivityEmpty>
+      ) : (
+        <ActivityList>
+          {rows.map((row) => (
+            <ActivityRow
+              key={row.id}
+              href="/members/requests"
+              title={row.member?.full_name ?? 'Unknown member'}
+              subtitle={[row.member?.member_code, row.member?.phone].filter(Boolean).join(' · ')}
+              value={relativeTimeLabel(row.last_requested_at) ?? formatDate(row.last_requested_at)}
+            />
+          ))}
         </ActivityList>
       )}
     </ChartCard>

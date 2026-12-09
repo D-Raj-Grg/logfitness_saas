@@ -52,12 +52,15 @@ export function MemberPinControls({
   fullName,
   initialStatus,
   layout = 'card',
+  compactLabel = 'PIN',
 }: {
   memberId: string
   fullName: string
   /** The status the server already read; omitted by the table row, which asks on open. */
   initialStatus?: MemberPinStatus | null
   layout?: 'card' | 'compact'
+  /** The compact button's words; the PIN request row says "Hand over at desk". */
+  compactLabel?: string
 }) {
   const [status, setStatus] = useState<MemberPinStatus | null>(initialStatus ?? null)
   const [statusKnown, setStatusKnown] = useState(initialStatus !== undefined)
@@ -217,11 +220,11 @@ export function MemberPinControls({
           type="button"
           variant="ghost"
           size="sm"
-          aria-label={`Member app PIN for ${fullName}`}
+          aria-label={compactLabel === 'PIN' ? `Member app PIN for ${fullName}` : undefined}
           onClick={openMenu}
         >
           <KeyRound />
-          PIN
+          {compactLabel}
         </Button>
       )}
 
