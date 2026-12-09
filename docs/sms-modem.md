@@ -123,7 +123,8 @@ in the same way `rfid_sync_cards` does. Every call also bumps `devices.last_seen
   `{fw, csq, operator, sim_state, reg_state, paused, last_error, balance_text?}`.
   It upserts `sms_modems` and expires old commands. It returns
   `{"decision":"ok","enabled":bool,"daily_limit":int,"sent_today":int,"balance_ussd":text|null,
-  "server_time":epoch,"commands":[{"id","command","args"}]}`. The returned commands become `picked`.
+  "server_time":epoch,"send_gap_sec":int,"network_pause_min":int,"commands":[{"id","command","args"}]}`.
+  The returned commands become `picked`. (`delivery_reports` and `forward`: see Phone.)
 - `sms_modem_claim(p_key_hash, p_limit int) returns jsonb`. `p_limit` is 1..10.
   It claims due rows (`status='queued'`, `next_attempt_at <= now()`, channel `sms`,
   same org, org route `sim`, `attempts < sms_retry_max`, inside the give-up window, valid
@@ -166,6 +167,25 @@ in the same way `rfid_sync_cards` does. Every call also bumps `devices.last_seen
 - Sending uses PDU mode. GSM-7 when every char is in the basic set, else UCS2. Multipart with an 8-bit-ref UDH (153 / 67 chars a part). `parts` is reported.
 - Restart SIM = RST low 200 ms → re-init (`AT`, `ATE0`, `AT+CMEE=2`, `AT+CMGF=0`, `AT+CLTS=1`). It auto-restarts after 3 AT timeouts in a row, or after being unregistered for over 5 min.
 - Local page `/` gets a **SIM card** section: state, operator, signal bars + dBm (`-113 + 2*csq`), registration, balance, sent today/limit, paused, last error, last 10 SMS (number masked `98xxxxx123`, parts, ok/err), a **Test SMS** form, and **Restart SIM / Check balance / Pause-Resume** buttons (POST `/sim` with the page token). `/status.json` gets a `sim` object.
+
+## Send pacing (fw 8266-1.3.0, migration 20261210051000)
+2026-12-09 the SIM sent ~32 SMS in 10 min (up to 6 a minute); from then on Ncell refused
+every send, to every network, with `+CMS ERROR: Network out of order` (RP cause 38) while
+balance and registration were fine: the operator's block on a prepaid SIM that looks like a
+spammer. Two owner settings on `sms_modems`, set in the SMS routing card, sent in the heartbeat:
+
+| column | default / range | firmware |
+|---|---|---|
+| `send_gap_sec` | 30 (5..300) | waits this long after an SMS before the next one starts **and between the parts of a long one**; the claim takes only as many as start inside 4 min (30 s → 5, 60 s → 4, 120 s → 2, 300 s → 1) |
+| `network_pause_min` | 30 (0..240, 0 = off) | after a send fails with a network refusal (causes 38, 41, 42, 47, 331, 332, in words or numbers) claims nothing for this long; already-claimed messages are reported failed ("SIM paused after the network refused an SMS") and the server retries them with its backoff |
+
+- The pause shows on the board page with a countdown and **Resume sending now**; a local or
+  console **test SMS still goes out** during the pause, and one that succeeds lifts it.
+- `last_error` becomes `Network refused SMS; paused N min: …`; the console explains it
+  (operator block, call Ncell 9005 if it lasts) under the error.
+- While waiting between parts nothing is in flight, so door sync and heartbeats may run
+  (`simBlocksHttps` = a part queued, not the whole job).
+- `/status.json` `sim` gains `send_gap_s`, `network_pause_min`, `network_pause_left_s`.
 
 ## Console
 - Settings → Notifications → an **SMS routing** card: priority 1 SIM (device name, live status), 2 paid gateway; modem settings; buttons that queue `device_commands`, with the result polled.

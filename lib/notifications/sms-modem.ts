@@ -29,6 +29,10 @@ export type SmsModemStatus = {
   forward_state: CallForwardState
   forward_checked_at: string | null
   delivery_reports: boolean
+  /** Seconds the SIM waits between SMS (and between the parts of a long one). 5..300. */
+  send_gap_sec: number
+  /** Minutes the SIM stops sending after the network refuses one (CMS 38 etc.). 0 = off. */
+  network_pause_min: number
 }
 
 export type CallForwardState = 'off' | 'pending' | 'on' | 'failed'

@@ -276,6 +276,11 @@ Context: `PLANNING.md` (architecture) · `docs/PRD.md` (product).
 
 ## Discovered
 
+- [x] **2026-12-09** SIM send pacing: Ncell blocked the gym SIM (`+CMS ERROR: Network out of order` on every send from 16:25) after ~32 SMS in 10 min. Owner settings send gap (30 s) + pause after a network refusal (30 min); fw 8266-1.3.0; migration `20261210051000`; docs/sms-modem.md "Send pacing".
+- [x] **2026-12-09** Flashed fw 8266-1.3.0 to the women-gate board over USB: heartbeat gives gap 30 s / pause 30 min, the held SMS to 98xxxxx125 went out with a delivery report (Ncell block lifted by 20:47).
+- [ ] Women-gate first boot after the 1.3.0 USB flash printed `[sync] starting` hundreds of times with nothing between (seen once in a serial capture; the next boot was clean). Watch for a sync loop.
+- [ ] Opening the women-gate USB serial port resets the board (DTR/RTS toggle on macOS despite dtr/rts False): read logs over the web page or OTA-era tools instead, or add a reset-free reader.
+
 - [ ] **2026-12-09** `renewal_requests` (and likely other tables) still carry Supabase's default TRUNCATE grant to anon/authenticated; TRUNCATE bypasses RLS. Revoke across the schema.
 - [ ] **2026-12-09** Advisor: `unconvert_visitors_of_deleted_member()` is executable by anon (security definer).
 - [x] **2026-12-08** Women-gate relay is low-trigger: fw 8266-1.2.1 drives it open-drain; door opens on taps.

@@ -375,6 +375,16 @@ export const smsModemSettingsSchema = z.object({
       (value) => value === null || /^[*#0-9]{2,20}$/.test(value),
       'Only digits, * and #, e.g. *400#'
     ),
+  sendGapSec: z.coerce
+    .number({ error: 'Enter a number' })
+    .int('Whole seconds only')
+    .min(5, 'At least 5 seconds')
+    .max(300, 'At most 300 seconds'),
+  networkPauseMin: z.coerce
+    .number({ error: 'Enter a number' })
+    .int('Whole minutes only')
+    .min(0, '0 turns it off')
+    .max(240, 'At most 240 minutes'),
 })
 
 /** The SIM's own on/off (sms_modems.enabled), separate from its settings form. */

@@ -526,9 +526,18 @@ function ModemTile({
           </dl>
 
           {modem.last_error ? (
-            <p className="rounded-md border border-destructive/30 bg-destructive/5 px-3 py-2 text-xs text-destructive break-words">
-              Last error: {modem.last_error}
-            </p>
+            <div className="rounded-md border border-destructive/30 bg-destructive/5 px-3 py-2 text-xs break-words">
+              <p className="text-destructive">Last error: {modem.last_error}</p>
+              {isNetworkRefusal(modem.last_error) ? (
+                <p className="mt-1 text-muted-foreground">
+                  The mobile network refused the SMS. The SIM and its balance are fine: the
+                  operator usually does this to a SIM that sends many SMS quickly. The SIM
+                  pauses for {modem.network_pause_min > 0 ? `${modem.network_pause_min} min` : 'a while'}{' '}
+                  and messages wait in the queue. If it lasts for hours, call the operator
+                  (Ncell 9005) and ask them to lift the SMS block, and raise the gap below.
+                </p>
+              ) : null}
+            </div>
           ) : null}
         </>
       ) : (
@@ -578,7 +587,24 @@ function ModemTile({
 // settings
 // --------------------------------------------------------------------------
 
-/** Daily limit and balance code, with one Save. The on/off is the switch above. */
+/**
+ * The operator refused the send: CMS 38/41/42/47/331/332 or their words, as the
+ * board reports them (verbose +CMEE=2), or the board's own pause notice.
+ */
+function isNetworkRefusal(error: string) {
+  return /network out of order|temporary failure|congestion|resources unavailable|no network service|network timeout|network refused|CMS ERROR:\s*(38|41|42|47|331|332)\b/i.test(
+    error
+  )
+}
+
+/** "about 120 SMS an hour" for a gap in seconds; one SMS per gap, one part each. */
+function paceHint(gapSec: number) {
+  if (!Number.isFinite(gapSec) || gapSec < 5 || gapSec > 300) return '5 to 300 seconds'
+  const perHour = Math.floor(3600 / gapSec)
+  return `about ${perHour} SMS an hour`
+}
+
+/** Daily limit, balance code and send pacing, with one Save. The on/off is the switch above. */
 function ModemSettingsForm({ device }: { device: SmsModemDevice }) {
   const modem = device.modem
   const [state, formAction, pending] = useActionState<NotificationSettingsState, FormData>(
@@ -595,6 +621,7 @@ function ModemSettingsForm({ device }: { device: SmsModemDevice }) {
   }, [state, device.name])
 
   const id = (name: string) => `sim-${device.id}-${name}`
+  const [gap, setGap] = useState(modem?.send_gap_sec ?? 30)
 
   return (
     <form action={formAction} className="flex flex-wrap items-end gap-3">
@@ -630,13 +657,56 @@ function ModemSettingsForm({ device }: { device: SmsModemDevice }) {
           aria-invalid={state.fieldErrors?.balanceUssd ? true : undefined}
         />
       </div>
+      <div className="flex flex-col gap-1">
+        <Label htmlFor={id('gap')} className="text-xs font-normal text-muted-foreground">
+          Gap between SMS (seconds)
+        </Label>
+        <Input
+          id={id('gap')}
+          name="sendGapSec"
+          type="number"
+          min={5}
+          max={300}
+          inputMode="numeric"
+          defaultValue={modem?.send_gap_sec ?? 30}
+          onChange={(event) => setGap(Number(event.target.value))}
+          className="h-8 w-28 tabular-nums"
+          aria-describedby={id('gap-hint')}
+          aria-invalid={state.fieldErrors?.sendGapSec ? true : undefined}
+        />
+      </div>
+      <div className="flex flex-col gap-1">
+        <Label htmlFor={id('pause')} className="text-xs font-normal text-muted-foreground">
+          Pause after network refusal (min)
+        </Label>
+        <Input
+          id={id('pause')}
+          name="networkPauseMin"
+          type="number"
+          min={0}
+          max={240}
+          inputMode="numeric"
+          defaultValue={modem?.network_pause_min ?? 30}
+          className="h-8 w-28 tabular-nums"
+          aria-describedby={id('gap-hint')}
+          aria-invalid={state.fieldErrors?.networkPauseMin ? true : undefined}
+        />
+      </div>
       <Button type="submit" variant="outline" size="sm" disabled={pending}>
         {pending ? 'Saving…' : 'Save'}
       </Button>
+      <p id={id('gap-hint')} className="basis-full text-xs text-muted-foreground">
+        Sending pace: {paceHint(gap)}. Operators block a SIM that sends many SMS
+        quickly; 30 seconds or more is safer for a prepaid SIM. A long SMS waits the
+        same gap between its parts. When the network refuses an SMS, the SIM stops
+        for the pause time and retries later (0 turns the pause off).
+      </p>
       <FieldError
         messages={[
           ...(state.fieldErrors?.dailyLimit ?? []),
           ...(state.fieldErrors?.balanceUssd ?? []),
+          ...(state.fieldErrors?.sendGapSec ?? []),
+          ...(state.fieldErrors?.networkPauseMin ?? []),
         ]}
       />
     </form>

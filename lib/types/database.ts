@@ -3071,10 +3071,12 @@ export type Database = {
           last_error: string | null
           last_seen_at: string | null
           max_sim_attempts: number
+          network_pause_min: number
           operator: string | null
           org_id: string
           paused: boolean
           reg_state: string | null
+          send_gap_sec: number
           sent_day: string | null
           sent_today: number
           sim_state: string | null
@@ -3099,10 +3101,12 @@ export type Database = {
           last_error?: string | null
           last_seen_at?: string | null
           max_sim_attempts?: number
+          network_pause_min?: number
           operator?: string | null
           org_id: string
           paused?: boolean
           reg_state?: string | null
+          send_gap_sec?: number
           sent_day?: string | null
           sent_today?: number
           sim_state?: string | null
@@ -3127,10 +3131,12 @@ export type Database = {
           last_error?: string | null
           last_seen_at?: string | null
           max_sim_attempts?: number
+          network_pause_min?: number
           operator?: string | null
           org_id?: string
           paused?: boolean
           reg_state?: string | null
+          send_gap_sec?: number
           sent_day?: string | null
           sent_today?: number
           sim_state?: string | null
@@ -5206,6 +5212,8 @@ export type Database = {
           p_enabled?: boolean
           p_fallback_after_min?: number
           p_max_sim_attempts?: number
+          p_network_pause_min?: number
+          p_send_gap_sec?: number
         }
         Returns: Json
       }

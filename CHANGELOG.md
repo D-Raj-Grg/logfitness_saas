@@ -17,6 +17,14 @@ Two conventions worth knowing while reading:
 
 ---
 
+## 2026-12-10 — SIM send pacing
+
+- **SMS routing card:** two new SIM settings, *Gap between SMS* (default 30 s, shows "about N SMS an hour") and *Pause after network refusal* (default 30 min). A `Network out of order` error now carries a plain explanation (operator block for sending fast; call Ncell 9005 if it lasts).
+- **Firmware 8266-1.3.0:** waits the gap between SMS and between the parts of a long one (was a fixed 4 s, parts back to back); after a network refusal takes no work for the pause time instead of failing the whole queue; board page shows the pace, a countdown and *Resume sending now*; a test SMS that gets through lifts the pause.
+- **Database:** `sms_modems.send_gap_sec`, `network_pause_min`; `update_sms_modem_settings` takes both; the heartbeat returns them (migration `20261210051000`).
+
+---
+
 ## 2026-12-10 — SIM modem stuck on a failed send; waiting PIN messages visible
 
 - **Fix (sms-modem v4):** a send that failed before its first part (`+CMS ERROR: Network out of order`) was reported by the board with `parts: 0`; the function only took 1..10, answered 400, and the board kept re-sending that report and claimed nothing new. 64 app invites sat queued. Now 0..10 is accepted; rejected requests are logged.
