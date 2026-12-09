@@ -4,13 +4,18 @@ import { Pagination } from '@/components/app/pagination'
 import { NotificationFilters } from '@/components/notifications/notification-filters'
 import { LiveRefresh } from '@/components/notifications/live-refresh'
 import { NotificationsTable } from '@/components/notifications/notifications-table'
+import { PinMessagesWaiting } from '@/components/notifications/pin-messages-waiting'
 import { SmsRouteBanner } from '@/components/notifications/sms-route-banner'
 import { Badge } from '@/components/ui/badge'
 import { requireRole } from '@/lib/auth'
 import { listBranches } from '@/lib/db/branches'
 import { listDevices } from '@/lib/db/devices'
 import { listStaff } from '@/lib/db/staff'
-import { listNotifications, notificationStatusCounts } from '@/lib/db/notifications'
+import {
+  listNotifications,
+  listPinMessagesWaiting,
+  notificationStatusCounts,
+} from '@/lib/db/notifications'
 import {
   NOTIFICATION_CHANNELS,
   NOTIFICATION_EVENTS,
@@ -58,7 +63,7 @@ export default async function NotificationsPage({
   })
   const query = parsed.success ? parsed.data : notificationListQuerySchema.parse({})
 
-  const [result, counts, branches, staffList, devices] = await Promise.all([
+  const [result, counts, branches, staffList, devices, pinWaiting] = await Promise.all([
     listNotifications({
       branchIds: scope.branchIds,
       status: query.status === 'all' ? undefined : query.status,
@@ -75,7 +80,11 @@ export default async function NotificationsPage({
     listStaff(),
     // Names for the "SIM" badge on rows a door modem sent.
     listDevices(),
+    // App invites / Forgot PIN texts still queued: hidden from the log (PIN).
+    listPinMessagesWaiting(scope.branchIds),
   ])
+  // The Waiting tally counts them too, or a bulk invite looks like nothing happened.
+  counts.queued = (counts.queued ?? 0) + pinWaiting.filter((r) => r.status === 'queued').length
 
   const branchNames = Object.fromEntries(branches.map((branch) => [branch.id, branch.name]))
   const staffNames = Object.fromEntries(staffList.map((member) => [member.id, member.full_name]))
@@ -122,10 +131,12 @@ export default async function NotificationsPage({
           pending={
             result.rows.filter(
               (row) => row.status === 'queued' || row.status === 'sending'
-            ).length
+            ).length + pinWaiting.length
           }
         />
       </div>
+
+      <PinMessagesWaiting rows={pinWaiting} staffNames={staffNames} />
 
       <NotificationFilters
         status={query.status as keyof typeof NOTIFICATION_STATUSES}

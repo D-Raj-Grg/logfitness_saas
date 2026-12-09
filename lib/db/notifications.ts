@@ -682,3 +682,33 @@ export async function getSmsSendingStatus(
       route === 'sim' && simConfigured && !input.simOnline ? (lastSeen ?? null) : null,
   }
 }
+
+// --------------------------------------------------------------------------
+// PIN messages still waiting (body masked by the database)
+// --------------------------------------------------------------------------
+
+export type PinMessageWaiting = {
+  id: string
+  created_at: string
+  member_id: string | null
+  branch_id: string | null
+  channel: string
+  event: string
+  to_address: string
+  status: string
+  route: string | null
+  created_by: string | null
+  attempts: number
+  last_error: string | null
+  body: string
+}
+
+/** Queued / sending app invites and Forgot PIN texts, PIN masked. */
+export async function listPinMessagesWaiting(branchIds: string[] | null) {
+  const supabase = await createClient()
+  const { data, error } = await supabase.rpc('pin_messages_waiting', {
+    p_branch_ids: branchIds ?? undefined,
+  })
+  if (error) throw error
+  return (data ?? []) as PinMessageWaiting[]
+}
