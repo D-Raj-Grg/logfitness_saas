@@ -190,6 +190,29 @@ begin
    where dedupe_key = 'scrub-run' and (body ~ '[0-9]' or subject ~ '[0-9]');
   assert n = 0, 'scrub left digits of a long run or in the subject';
 
+  -- typed links refused; a text that renders past 1000 characters is refused
+  update public.orgs set settings = settings || jsonb_build_object('app_android_url', 'https://x.test/' || repeat('a', 280))
+   where id = org_a;
+  perform set_config('request.jwt.claims', json_build_object(
+    'sub', gen_random_uuid()::text, 'role', 'authenticated',
+    'org_id', org_a::text, 'staff_id', st_desk::text,
+    'staff_role', 'front_desk', 'branch_ids', json_build_array(br_a1::text))::text, true);
+  execute 'set local role authenticated';
+  failed := false;
+  begin perform public.invite_member_to_app(m1, 'sms', 'custom',
+    '{{android_link}} {{android_link}} {{android_link}} ' || repeat('y', 100) || ' {{pin}} {{android_link}}');
+  exception when check_violation then failed := true; end;
+  assert failed, 'invite rendering past 1000 characters accepted';
+  failed := false;
+  begin perform public.invite_member_to_app(m1, 'sms', 'custom', 'See https://evil.test/?p={{pin}} now');
+  exception when check_violation then failed := true; end;
+  assert failed, 'typed link accepted';
+  failed := false;
+  begin perform public.invite_member_to_app(m1, 'sms', 'custom', 'See www.evil.test {{pin}}');
+  exception when check_violation then failed := true; end;
+  assert failed, 'www link accepted';
+  execute 'reset role';
+
   delete from public.orgs where id in (org_a, org_b);
   raise notice 'app_invite: all assertions passed';
 end;
