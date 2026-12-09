@@ -1,6 +1,8 @@
 import { CheckCheck, X } from 'lucide-react'
 
 import { NotificationRowActions } from '@/components/notifications/notification-row-actions'
+
+const PIN_EVENTS = new Set<string>(['pin_reset', 'app_invite', 'app_invite_ios', 'app_invite_android'])
 import { Badge } from '@/components/ui/badge'
 import {
   Table,
@@ -248,7 +250,11 @@ export function NotificationsTable({
               </TableCell>
               <TableCell className="align-top text-right">
                 {canAct ? (
-                  <NotificationRowActions notificationId={row.id} status={row.status} />
+                  <NotificationRowActions
+                    notificationId={row.id}
+                    status={row.status}
+                    carriesPin={PIN_EVENTS.has(row.event)}
+                  />
                 ) : null}
               </TableCell>
             </TableRow>
