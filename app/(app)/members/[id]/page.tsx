@@ -331,8 +331,9 @@ export default async function MemberProfilePage({
           <CardContent className="flex flex-col divide-y">
             <MemberAppAccess
               memberId={id}
-              email={member.email}
-              invitedAt={member.invited_at}
+              appInvitedAt={member.app_invited_at}
+              appInvitedVia={member.app_invited_via}
+              appFirstLoginAt={member.app_first_login_at}
               acceptedAt={member.accepted_at}
               hasAuthUser={Boolean(member.auth_user_id)}
             />

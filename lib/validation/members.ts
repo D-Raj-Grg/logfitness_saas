@@ -1,6 +1,5 @@
 import { z } from 'zod'
 
-import { emailSchema } from '@/lib/validation/auth'
 import { pageSizeSchema } from '@/lib/validation/pagination'
 import { paymentMethodSchema } from '@/lib/validation/payments'
 import {
@@ -78,14 +77,6 @@ export const memberArchiveSchema = z.object({
 export const memberDeleteSchema = z.object({
   memberId: z.uuid(),
   confirmName: z.string().trim().min(1, 'Type the member\'s name to confirm'),
-})
-
-// Mirrors invite_member(p_member_id, p_email): the RPC re-validates everything,
-// this just turns a malformed submission into a field error before the round
-// trip.
-export const inviteMemberToAppSchema = z.object({
-  memberId: z.uuid(),
-  email: emailSchema,
 })
 
 /**
@@ -226,3 +217,22 @@ export const memberSaleSchema = z
   })
 
 export type MemberSaleInput = z.infer<typeof memberSaleSchema>
+
+/**
+ * Invite to the app (invite_member_to_app). `page` / `ios` / `android` use the
+ * gym's own wording; `custom` is the text typed in the dialog, which must keep
+ * {{pin}} -- the RPC checks that and the link too, this only catches a
+ * malformed submission before the round trip.
+ */
+export const APP_INVITE_FORMATS = ['page', 'ios', 'android', 'custom'] as const
+export type AppInviteFormat = (typeof APP_INVITE_FORMATS)[number]
+export const APP_INVITE_CUSTOM_MAX = 480
+
+export const appInviteSchema = z.object({
+  memberId: z.uuid(),
+  channel: z.enum(['sms', 'email']),
+  format: z.enum(APP_INVITE_FORMATS),
+  customBody: z.string().max(APP_INVITE_CUSTOM_MAX, 'The invite text is too long (480 characters at most).').optional(),
+})
+
+export type AppInviteInput = z.infer<typeof appInviteSchema>

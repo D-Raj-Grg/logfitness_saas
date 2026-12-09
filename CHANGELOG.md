@@ -17,6 +17,13 @@ Two conventions worth knowing while reading:
 
 ---
 
+## 2026-12-10 — Invite to the app with PIN, download links, APK upload
+
+- **Members:** "Invite to the app" now makes a new PIN and texts (or emails) the member the download link, their login (card no or phone) and the PIN. Four formats: download page, iPhone link, Android link, or custom text. Live preview with the PIN hidden, QR for a member at the desk. The Mobile app line shows Not invited / Invited by SMS / Signed in to the app. (6d32e82, 585a4fb, 515dcd9)
+- **Settings:** new Member app card (owner): iPhone link, Android APK upload or link, download page link; public `/get-app/<gym>` page sends each phone to the right place. Three new rows on Notifications → Wording. (ecac1d9)
+- **Security:** invite PINs follow the Forgot PIN rules; `{{pin}}` must stand alone, never in a subject; whole digit runs scrubbed; typed links and over-long rendered invites refused. (e9ae9aa, 4608987)
+- **Database:** migrations `20261210050000`..`050300`; bucket `app-builds`.
+
 ## 2026-12-10 — SMS: one route, no fallback; Notifications settings in tabs
 
 ### Changed

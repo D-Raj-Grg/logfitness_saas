@@ -1391,6 +1391,10 @@ export type Database = {
       members: {
         Row: {
           accepted_at: string | null
+          app_first_login_at: string | null
+          app_invited_at: string | null
+          app_invited_via: string | null
+          app_last_login_at: string | null
           address: string | null
           archived_at: string | null
           archived_by: string | null
@@ -1422,6 +1426,10 @@ export type Database = {
         }
         Insert: {
           accepted_at?: string | null
+          app_first_login_at?: string | null
+          app_invited_at?: string | null
+          app_invited_via?: string | null
+          app_last_login_at?: string | null
           address?: string | null
           archived_at?: string | null
           archived_by?: string | null
@@ -1453,6 +1461,10 @@ export type Database = {
         }
         Update: {
           accepted_at?: string | null
+          app_first_login_at?: string | null
+          app_invited_at?: string | null
+          app_invited_via?: string | null
+          app_last_login_at?: string | null
           address?: string | null
           archived_at?: string | null
           archived_by?: string | null
@@ -4377,9 +4389,27 @@ export type Database = {
           photo_path: string
         }[]
       }
+      app_invite_preview: {
+        Args: {
+          p_channel?: Database["public"]["Enums"]["notification_channel"]
+          p_custom_body?: string
+          p_format: string
+          p_member_id: string
+        }
+        Returns: Json
+      }
       invite_member: {
         Args: { p_email: string; p_member_id: string }
         Returns: string
+      }
+      invite_member_to_app: {
+        Args: {
+          p_channel?: Database["public"]["Enums"]["notification_channel"]
+          p_custom_body?: string
+          p_format?: string
+          p_member_id: string
+        }
+        Returns: Json
       }
       is_org_member: { Args: { target_org_id: string }; Returns: boolean }
       jwt_branch_ids: { Args: never; Returns: string[] }
@@ -4686,6 +4716,7 @@ export type Database = {
         Args: { p_branch_id: string; p_plan_id: string }
         Returns: boolean
       }
+      public_app_links: { Args: { p_org_slug: string }; Returns: Json }
       public_card_balance: {
         Args: { p_org_slug: string; p_token: string }
         Returns: Json
@@ -5246,6 +5277,9 @@ export type Database = {
         | "dues_cleared"
         | "membership_renewed"
         | "pin_reset"
+        | "app_invite"
+        | "app_invite_ios"
+        | "app_invite_android"
       notification_provider:
         | "sparrow_sms"
         | "aakash_sms"
@@ -5460,6 +5494,9 @@ export const Constants = {
         "dues_cleared",
         "membership_renewed",
         "pin_reset",
+        "app_invite",
+        "app_invite_ios",
+        "app_invite_android",
       ],
       notification_provider: [
         "sparrow_sms",

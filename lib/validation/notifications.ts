@@ -16,7 +16,34 @@ export const notificationEventSchema = z.enum([
   'payment_received',
   'dues_cleared',
   'membership_renewed',
+  'app_invite',
+  'app_invite_ios',
+  'app_invite_android',
 ])
+
+/** The invite wordings: each must keep {{pin}} (the database refuses it too). */
+export const APP_INVITE_EVENTS = ['app_invite', 'app_invite_ios', 'app_invite_android'] as const
+export const APP_INVITE_PIN_MESSAGE =
+  'The invite must include {{pin}} on its own, with a space or punctuation around it.'
+export const APP_INVITE_PIN_SUBJECT_MESSAGE =
+  'Keep {{pin}} out of the subject; it goes in the message only.'
+export const APP_INVITE_PIN_HINT = 'Put a space before {{pin}} and a space (or . , ! then a space) after it.'
+
+/**
+ * Mirrors public.app_invite_pin_ok(): {{pin}} is present and no letter, digit
+ * or other placeholder touches it, so scrubbing the 6 digits leaves nothing of
+ * the PIN behind.
+ */
+export function appInvitePinOk(text: string) {
+  return (
+    text.includes('{{pin}}') &&
+    // Mirrors public.app_invite_pin_ok: before {{pin}} only the start or a
+    // space; after it the end, a space, or one of . , ! ; : ) followed by a
+    // space or the end -- so the PIN can never sit inside an address.
+    !/\S\{\{pin\}\}/u.test(text) &&
+    !/\{\{pin\}\}([^\s.,!;:)]|[.,!;:)]\S)/u.test(text)
+  )
+}
 
 /**
  * The four a staff member may raise from a member's screen. The other two
@@ -253,6 +280,18 @@ export const notificationTemplateFormSchema = z.object({
     .trim()
     .min(1, 'The message cannot be empty')
     .max(1000, 'The message is too long for one send'),
+}).superRefine((value, ctx) => {
+  if (
+    !(APP_INVITE_EVENTS as readonly string[]).includes(value.event)
+  ) {
+    return
+  }
+  if (!appInvitePinOk(value.body)) {
+    ctx.addIssue({ code: 'custom', path: ['body'], message: APP_INVITE_PIN_MESSAGE })
+  }
+  if (value.subject?.includes('{{pin}}')) {
+    ctx.addIssue({ code: 'custom', path: ['subject'], message: APP_INVITE_PIN_SUBJECT_MESSAGE })
+  }
 })
 
 export const notificationTestSendSchema = z.object({
@@ -298,7 +337,7 @@ export const notificationListQuerySchema = z.object({
   status: z.enum(['all', 'queued', 'sending', 'sent', 'failed', 'cancelled', 'skipped'])
     .catch('all')
     .default('all'),
-  event: z.enum(['all', 'renewal_reminder', 'dues_reminder', 'birthday_greeting', 'staff_invite', 'test_message', 'custom_message', 'visitor_welcome', 'visitor_follow_up', 'announcement', 'member_welcome', 'payment_received', 'dues_cleared', 'membership_renewed', 'pin_reset'])
+  event: z.enum(['all', 'renewal_reminder', 'dues_reminder', 'birthday_greeting', 'staff_invite', 'test_message', 'custom_message', 'visitor_welcome', 'visitor_follow_up', 'announcement', 'member_welcome', 'payment_received', 'dues_cleared', 'membership_renewed', 'pin_reset', 'app_invite', 'app_invite_ios', 'app_invite_android'])
     .catch('all')
     .default('all'),
   channel: z.enum(['all', 'sms', 'viber', 'email']).catch('all').default('all'),

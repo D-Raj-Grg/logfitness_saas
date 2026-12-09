@@ -432,6 +432,22 @@ Plan: free freezes defer renewal cash (live: 10 freezes, 60 days, about Rs 5,180
 - [ ] Unfreeze shifts queued renewals the caller can update under RLS; a renewal sold at a branch the front desk does not work stays put. Rare; move the shift into a security definer helper if it shows up.
 - [ ] Later, if wanted: paid freeze beyond the free days (charge + invoice + payment RPC).
 
+### Invite to the app (2026-12-09)
+
+Spec `docs/superpowers/specs/2026-12-09-app-invite-design.md`, plan `docs/superpowers/plans/2026-12-09-app-invite.md`.
+
+- [x] DB: `invite_member_to_app` (new PIN + SMS/email invite; formats page / ios / android / custom), `app_invite_preview`, events `app_invite`, `app_invite_ios`, `app_invite_android` with en/ne defaults, `{{pin}}` required and standing alone, no `{{pin}}` in subjects, custom text cannot type links, rendered body must hold the whole PIN under 1000 chars. Migrations `20261210050000`..`050300`.
+- [x] PIN rules generalised (`notification_carries_pin`): invites hidden from staff until final, scrub of 6+ digit runs in body and subject, Phone page mask, no re-queue.
+- [x] Org settings `app_ios_url` / `app_android_url` / `app_download_url` (owner, https); `public_app_links(slug)` for download pages; bucket `app-builds` (public read, owner write under `<org_id>/`).
+- [x] `members.app_invited_at/_via`, `app_first_login_at/app_last_login_at`; `member-login` stamps sign-ins (v4 deployed).
+- [x] Console: invite dialog (format, channel, live preview, QR, masked destination), Mobile app status, Wording rows, Settings → Member app (APK upload / links / download page), public `/get-app/[slug]`.
+- [x] Gate: `supabase/tests/app_invite.sql` (MCP rollback trick).
+- [ ] Upload the Android APK in Settings and set the download page link (LOG: `https://lordofgyms.com/app` once web PR #17 is live with `SUPABASE_ANON_KEY` set on Vercel).
+- [ ] Browser check of the invite dialog and Settings → Member app; a real invite SMS on the SIM.
+- [ ] Settings notifications save action maps every check_violation to the gateway-URL message; make it return the DB message (template editor pre-validates invite rules for now).
+- [ ] Staff Flutter app: `NotificationEvent` enum lacks `pin_reset` and the three invite events; a saved invite template may break its template list.
+- [ ] Old `invite_member(uuid, text)` RPC is unused now; drop it later.
+
 ### Forgot PIN / PIN reset requests (2026-12-09)
 
 Spec `docs/superpowers/specs/2026-12-09-pin-reset-design.md`, plan `docs/superpowers/plans/2026-12-09-pin-reset.md`.

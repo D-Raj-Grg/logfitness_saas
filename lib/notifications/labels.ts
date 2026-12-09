@@ -45,6 +45,10 @@ export const NOTIFICATION_EVENTS = {
   membership_renewed: 'Membership renewed',
   // Not a template: the database writes the body and masks the PIN once sent.
   pin_reset: 'App PIN reset',
+  // Templates that must keep {{pin}}; the database masks the PIN once sent.
+  app_invite: 'App invite',
+  app_invite_ios: 'App invite — iPhone link',
+  app_invite_android: 'App invite — Android link',
 } as const
 
 export const NOTIFICATION_CHANNELS = {

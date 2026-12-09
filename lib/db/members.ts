@@ -291,23 +291,6 @@ export async function updateMember(memberId: string, values: MemberUpdate) {
 }
 
 /**
- * Invites a member to the mobile app. This is a single RPC, not a column
- * update, because invite_member() also decides -- under the caller's own RLS
- * -- whether this member may still be invited and who gets credited as the
- * inviter.
- */
-export async function inviteMemberToApp(memberId: string, email: string) {
-  const supabase = await createClient()
-
-  const { error } = await supabase.rpc('invite_member', {
-    p_member_id: memberId,
-    p_email: email,
-  })
-
-  if (error) throw error
-}
-
-/**
  * Archiving hides a member from every default list without touching a single
  * membership, invoice or payment. Restoring puts them back. Both are RPCs
  * because the audit trail and the "already archived" rule belong next to the

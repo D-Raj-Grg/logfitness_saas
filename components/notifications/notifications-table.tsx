@@ -60,6 +60,9 @@ const EVENT_LABELS: Record<NotificationMessageRow['event'], string> = {
   dues_cleared: 'Settled',
   membership_renewed: 'Renewed',
   pin_reset: 'App PIN reset',
+  app_invite: 'App invite',
+  app_invite_ios: 'App invite — iPhone link',
+  app_invite_android: 'App invite — Android link',
 }
 
 const CHANNEL_LABELS: Record<NotificationMessageRow['channel'], string> = {

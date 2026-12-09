@@ -7,8 +7,17 @@ import type { Database } from '@/lib/types/database'
  * Routes reachable without a session. Everything else requires one.
  * `/balance` is the public card-balance page a member reaches from the QR on
  * their card; it reads nothing RLS protects (see lib/db/public-balance.ts).
+ * `/get-app/<slug>` is the app download page an invite links to; it reads only
+ * the public_app_links RPC (gym name + three store links).
  */
-const PUBLIC_PREFIXES = ['/login', '/signup', '/auth', '/forgot-password', '/balance']
+const PUBLIC_PREFIXES = [
+  '/login',
+  '/signup',
+  '/auth',
+  '/forgot-password',
+  '/balance',
+  '/get-app',
+]
 
 /**
  * The printed-document design harness. It renders fixtures, touches no

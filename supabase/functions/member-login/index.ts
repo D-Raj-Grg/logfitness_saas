@@ -235,6 +235,11 @@ Deno.serve(async (req: Request) => {
     })
     if (vErr || !sess?.session) throw new Error(`verifyOtp ${vErr?.status ?? ''}`)
 
+    // First / last app sign-in for the member's "Mobile app" status. Never
+    // blocks the login: a failed stamp is logged by code only.
+    const stamp = await admin.rpc('member_app_login_stamp', { p_member_id: memberId })
+    if (stamp.error) console.warn('member-login stamp failed', stamp.error.code)
+
     return json({
       result: 'ok',
       access_token: sess.session.access_token,
