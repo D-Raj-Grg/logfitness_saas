@@ -353,6 +353,14 @@ begin
   end;
   assert failed, 'scrubbed PIN SMS re-queued';
 
+  -- a texted PIN clears the current lock but keeps lock_level
+  update public.member_pins set failed_attempts = 5, locked_until = now() + interval '30 minutes', lock_level = 2
+   where member_id = m1;
+  perform public.pin_reset_issue_sms(m1, null);
+  assert (select lock_level = 2 and failed_attempts = 0 and locked_until is null
+            from public.member_pins where member_id = m1),
+    'texted PIN reset lock_level or kept the lockout';
+
   delete from public.orgs where id = org_a;
   raise notice 'pin_reset hardening: all assertions passed';
 end;

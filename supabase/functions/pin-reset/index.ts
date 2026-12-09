@@ -44,6 +44,10 @@
 //   - A hit is recorded only when it is allowed: a client that keeps retrying
 //     after a 429 is not punished further; once old hits age out it is let in.
 //
+// Timing: every well-formed ask is answered no sooner than 1.2-1.5 s, so a
+// known member (more database work when auto-send is on) and a stranger's
+// number cannot be told apart by response time.
+//
 // Privacy: the body carries a card number or phone. Nothing from the request
 // is ever logged; failures log the Postgres error code or error name only.
 
@@ -188,6 +192,11 @@ async function handle(req: Request): Promise<Response> {
   // Well-formed: only now does it spend one of the 5 ask slots.
   if (!askWindow.take(ip)) return tooMany()
 
+  // A known member with auto-send on costs the database more work (a bcrypt
+  // hash and an SMS row) than a stranger's number. Every answer that reached
+  // the database waits until the same floor (+ jitter), so timing does not
+  // tell anyone who is a member.
+  const floor = sleep(MIN_REPLY_MS + Math.floor(Math.random() * REPLY_JITTER_MS))
   const admin = createClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!, {
     auth: { persistSession: false },
   })
@@ -195,12 +204,20 @@ async function handle(req: Request): Promise<Response> {
     p_org_slug: orgSlug,
     p_identifier: identifier,
   })
+  await floor
   if (error) {
     console.error('public_pin_reset_request failed', error.code)
     return failed()
   }
   const mode = (data as { mode?: unknown } | null)?.mode === 'sms' ? 'sms' : 'desk'
   return json({ result: 'ok', mode })
+}
+
+const MIN_REPLY_MS = 1200
+const REPLY_JITTER_MS = 300
+
+function sleep(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms))
 }
 
 Deno.serve(async (req: Request) => {
