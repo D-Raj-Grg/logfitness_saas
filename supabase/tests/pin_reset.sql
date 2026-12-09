@@ -310,3 +310,50 @@ begin
   raise notice 'pin_reset: all assertions passed';
 end;
 $$;
+
+-- Hardening (security review): the owner's Phone page never shows a queued
+-- PIN, 'failed' is scrubbed, and a scrubbed PIN SMS cannot be re-queued.
+do $$
+declare
+  org_a uuid := 'e1e1e1e1-1111-1111-1111-111111111111';
+  br_a1 uuid := 'e1b00000-0000-0000-0000-000000000001';
+  st_owner uuid := 'e1000000-0000-0000-0000-00000000000f';
+  m1 uuid; t text; failed boolean; n int;
+begin
+  insert into public.orgs (id, name, slug, settings) values (org_a, 'Rho Fitness', 'rho-reset-test', '{"pin_reset_auto_sms": true}');
+  insert into public.branches (id, org_id, name) values (br_a1, org_a, 'Rho One');
+  insert into public.staff (id, org_id, full_name, email, role, branch_ids, status) values
+    (st_owner, org_a, 'R Owner', 'owner@rho-reset.test', 'owner', '{}', 'active');
+  insert into public.members (org_id, home_branch_id, full_name, phone)
+    values (org_a, br_a1, 'Reset One', '9841100001') returning id into m1;
+  insert into public.notification_providers (org_id, channel, provider, sender_id)
+    values (org_a, 'sms', 'log_only', 'RhoReset');
+  execute 'set local role service_role';
+  perform public.public_pin_reset_request('rho-reset-test', '9841100001');
+  execute 'reset role';
+
+  perform set_config('request.jwt.claims', json_build_object(
+    'sub', gen_random_uuid()::text, 'role', 'authenticated',
+    'org_id', org_a::text, 'staff_id', st_owner::text,
+    'staff_role', 'owner', 'branch_ids', json_build_array())::text, true);
+  execute 'set local role authenticated';
+  t := public.phone_thread('9841100001', 50)::text;
+  assert t like '%PIN is ******%' and t !~ 'PIN is [0-9]{6}', 'phone_thread shows the PIN';
+  t := public.phone_conversations(null, 50)::text;
+  assert t !~ 'PIN is [0-9]{6}', 'phone_conversations shows the PIN';
+  execute 'reset role';
+
+  update public.notification_messages set status = 'failed' where member_id = m1;
+  select count(*) into n from public.notification_messages where member_id = m1 and body !~ '[0-9]{6}';
+  assert n = 1, 'failed PIN SMS not scrubbed';
+  failed := false;
+  begin
+    update public.notification_messages set status = 'queued' where member_id = m1;
+  exception when check_violation then failed := true;
+  end;
+  assert failed, 'scrubbed PIN SMS re-queued';
+
+  delete from public.orgs where id = org_a;
+  raise notice 'pin_reset hardening: all assertions passed';
+end;
+$$;
