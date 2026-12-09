@@ -17,6 +17,13 @@ Two conventions worth knowing while reading:
 
 ---
 
+## 2026-12-10 — Invite many members to the app at once
+
+- **Members:** owners and managers get "Invite to app" on the Members page. Choose who (not on the app yet, or all active members), the wording and SMS or email; it shows how many will get it and a sample of the text. Each member gets their own new PIN. Anyone invited in the last 7 days is skipped, so pressing it again only reaches new people.
+- **Database:** `app_invite_bulk_count`, `invite_members_to_app_bulk`, migration `20261210050800`.
+
+---
+
 ## 2026-12-10 — Invite to the app with PIN, download links, APK upload
 
 - **Members:** "Invite to the app" now makes a new PIN and texts (or emails) the member the download link, their login (card no or phone) and the PIN. Four formats: download page, iPhone link, Android link, or custom text. Live preview with the PIN hidden, QR for a member at the desk. The Mobile app line shows Not invited / Invited by SMS / Signed in to the app. (6d32e82, 585a4fb, 515dcd9)

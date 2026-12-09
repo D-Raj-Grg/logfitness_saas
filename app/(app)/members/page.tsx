@@ -3,6 +3,7 @@ import Link from 'next/link'
 
 import { Pagination } from '@/components/app/pagination'
 import { TableSkeleton } from '@/components/app/skeletons'
+import { BulkAppInvite } from '@/components/members/member-app-access'
 import { MemberSearch } from '@/components/members/member-search'
 import { MembersTable } from '@/components/members/members-table'
 import { RenewalRequestsBadge } from '@/components/members/renewal-requests-badge'
@@ -142,6 +143,7 @@ export default async function MembersPage({
           <Suspense fallback={null}>
             <RenewalRequestsBadge branchIds={scope.branchIds} />
           </Suspense>
+          {staff.role === 'owner' || staff.role === 'manager' ? <BulkAppInvite /> : null}
           <Button render={<Link href="/members/new" />}>Register member</Button>
         </div>
       </div>

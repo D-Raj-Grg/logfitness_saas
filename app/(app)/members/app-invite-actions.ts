@@ -4,12 +4,20 @@ import { revalidatePath } from 'next/cache'
 
 import { requireRole } from '@/lib/auth'
 import {
+  appInviteBulkCount as appInviteBulkCountRpc,
   inviteMemberToApp as inviteMemberToAppRpc,
+  inviteMembersToAppBulk as inviteMembersToAppBulkRpc,
   previewAppInvite as previewAppInviteRpc,
+  type AppInviteBulkCount,
+  type AppInviteBulkSummary,
   type AppInvitePreview,
 } from '@/lib/db/app-invite'
 import { rpcErrorMessage } from '@/lib/rpc-error'
-import { appInviteSchema } from '@/lib/validation/members'
+import {
+  appInviteBulkCountSchema,
+  appInviteBulkSchema,
+  appInviteSchema,
+} from '@/lib/validation/members'
 
 const DESK_ROLES = ['owner', 'manager', 'front_desk'] as const
 
@@ -69,4 +77,44 @@ export async function inviteMemberToApp(input: unknown): Promise<InviteMemberToA
   revalidatePath(`/members/${parsed.data.memberId}`)
   revalidatePath('/')
   return { ok: true, to }
+}
+
+const BULK_ROLES = ['owner', 'manager'] as const
+
+export type AppInviteBulkCountResult =
+  | { ok: true; count: AppInviteBulkCount }
+  | { ok?: never; error: string }
+
+export type AppInviteBulkResult =
+  | { ok: true; summary: AppInviteBulkSummary }
+  | { ok?: never; error: string }
+
+/** How many members a bulk invite would reach. Read-only. */
+export async function appInviteBulkCount(input: unknown): Promise<AppInviteBulkCountResult> {
+  await requireRole(...BULK_ROLES)
+  const parsed = appInviteBulkCountSchema.safeParse(input)
+  if (!parsed.success) return { error: 'Choose who to invite.' }
+  try {
+    return { ok: true, count: await appInviteBulkCountRpc(parsed.data) }
+  } catch (error) {
+    return { error: inviteErrorMessage(error, 'The members could not be counted.') }
+  }
+}
+
+/** Invite every eligible member; only counts come back, never a PIN. */
+export async function inviteMembersToAppBulk(input: unknown): Promise<AppInviteBulkResult> {
+  await requireRole(...BULK_ROLES)
+  const parsed = appInviteBulkSchema.safeParse(input)
+  if (!parsed.success) {
+    return { error: parsed.error.issues[0]?.message ?? 'That invite could not be read.' }
+  }
+  let summary: AppInviteBulkSummary
+  try {
+    summary = await inviteMembersToAppBulkRpc(parsed.data)
+  } catch (error) {
+    return { error: inviteErrorMessage(error, 'The invites could not be sent.') }
+  }
+  revalidatePath('/members')
+  revalidatePath('/')
+  return { ok: true, summary }
 }

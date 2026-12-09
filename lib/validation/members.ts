@@ -236,3 +236,18 @@ export const appInviteSchema = z.object({
 })
 
 export type AppInviteInput = z.infer<typeof appInviteSchema>
+
+export const APP_INVITE_AUDIENCES = ['not_on_app', 'all_active'] as const
+export type AppInviteAudience = (typeof APP_INVITE_AUDIENCES)[number]
+
+export const appInviteBulkCountSchema = z.object({
+  audience: z.enum(APP_INVITE_AUDIENCES),
+  channel: z.enum(['sms', 'email']),
+})
+
+export const appInviteBulkSchema = appInviteBulkCountSchema.extend({
+  format: z.enum(APP_INVITE_FORMATS),
+  customBody: z.string().max(APP_INVITE_CUSTOM_MAX, 'The invite text is too long (480 characters at most).').optional(),
+})
+
+export type AppInviteBulkInput = z.infer<typeof appInviteBulkSchema>
