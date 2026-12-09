@@ -437,8 +437,8 @@ Plan: free freezes defer renewal cash (live: 10 freezes, 60 days, about Rs 5,180
 Spec `docs/superpowers/specs/2026-12-09-pin-reset-design.md`, plan `docs/superpowers/plans/2026-12-09-pin-reset.md`.
 
 - [x] `pin_reset_requests` (one pending per member, staff read at reachable branches, realtime, TRUNCATE revoked) + `notification_event` `pin_reset`. Migrations `20261209150000`..`150100`.
-- [x] `public_pin_reset_request` (service role; same answer for unknown members; org cap 30/h; auto-send once per member per 24 h), `send_member_pin_sms`, `handle_pin_reset_request`, close-on-new-PIN trigger, `set_org_setting('pin_reset_auto_sms')` owner-only. Migration `20261209150200`.
-- [x] PIN never stays readable: pin_reset rows hidden from staff until final; body scrubbed on sent/skipped/cancelled/failed; Phone page readers mask it; a scrubbed PIN SMS cannot be re-queued; texted PIN keeps `lock_level`. Migrations `20261209150300`, `150400`.
+- [x] `public_pin_reset_request` (service role; same answer for unknown members; org cap 30/h; auto-send once per member per 24 h), `send_member_pin_sms`, `handle_pin_reset_request`, close-on-new-PIN trigger, `set_org_setting('pin_reset_auto_sms')` owner-only. Migration `20261210040000`.
+- [x] PIN never stays readable: pin_reset rows hidden from staff until final; body scrubbed on sent/skipped/cancelled/failed; Phone page readers mask it; a scrubbed PIN SMS cannot be re-queued; texted PIN keeps `lock_level`. Migrations `20261210040001`..`040003`.
 - [x] Edge Function `pin-reset` (verify_jwt false, per-IP 5 asks/h + 60 junk/h, ≥1.2 s reply floor). Deployed v2, prod smoke ok.
 - [x] Console: Member requests page "App PIN resets", badge, dashboard card, live toast; member PIN dialog "Send new PIN by SMS"; Settings toggle.
 - [x] Gate: `supabase/tests/pin_reset.sql` (run via MCP rollback trick).

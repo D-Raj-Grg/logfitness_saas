@@ -66,7 +66,7 @@ Two conventions worth knowing while reading:
 ### Database
 
 - `pin_reset_requests`, `pin_reset` event, `public_pin_reset_request`, `send_member_pin_sms`,
-  `handle_pin_reset_request`, `pin_reset_auto_sms` setting (migrations `20261209150000`..`150400`).
+  `handle_pin_reset_request`, `pin_reset_auto_sms` setting (migrations `20261209150000`, `150100`, `20261210040000`..`040003`).
 
 ### Security
 
