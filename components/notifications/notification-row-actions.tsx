@@ -5,6 +5,7 @@ import { toast } from 'sonner'
 
 import {
   resendNotification,
+  sendNewPinMessage,
   stopNotification,
   type NotificationActionState,
 } from '@/app/(app)/notifications/actions'
@@ -21,18 +22,18 @@ const RESENDABLE: NotificationStatus[] = ['failed', 'cancelled', 'skipped']
 export function NotificationRowActions({
   notificationId,
   status,
-  carriesPin = false,
+  pinKind = null,
 }: {
   notificationId: string
   status: NotificationStatus
-  /** App invite / Forgot PIN: the sent body has its PIN blanked, so the
-   *  database refuses a resend. Send a new invite from the member instead. */
-  carriesPin?: boolean
+  /** App invite / Forgot PIN: the body has its PIN blanked once final, so it
+   *  cannot be re-queued; the button makes a new PIN and a new message. */
+  pinKind?: 'invite' | 'reset' | null
 }) {
   const [resendState, resendAction, resending] = useActionState<
     NotificationActionState,
     FormData
-  >(resendNotification, {})
+  >(pinKind ? sendNewPinMessage : resendNotification, {})
   const [cancelState, cancelAction, cancelling] = useActionState<
     NotificationActionState,
     FormData
@@ -50,11 +51,17 @@ export function NotificationRowActions({
 
   return (
     <div className="flex justify-end gap-1">
-      {RESENDABLE.includes(status) && !carriesPin ? (
+      {RESENDABLE.includes(status) ? (
         <form action={resendAction}>
           <input type="hidden" name="notificationId" value={notificationId} />
           <Button type="submit" variant="outline" size="sm" disabled={resending}>
-            {resending ? 'Sending...' : 'Send again'}
+            {resending
+              ? 'Sending...'
+              : pinKind === 'invite'
+                ? 'Send new invite'
+                : pinKind === 'reset'
+                  ? 'Send new PIN'
+                  : 'Send again'}
           </Button>
         </form>
       ) : null}

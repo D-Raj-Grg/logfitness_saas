@@ -3,7 +3,10 @@
 import { revalidatePath } from 'next/cache'
 
 import { requireRole } from '@/lib/auth'
+import { inviteMemberToApp } from '@/lib/db/app-invite'
 import { cancelNotification, retryNotification } from '@/lib/db/notifications'
+import { sendMemberPinSms } from '@/lib/db/pin-reset-requests'
+import { createClient } from '@/lib/supabase/server'
 import { notificationIdSchema } from '@/lib/validation/notifications'
 
 export type NotificationActionState = {
@@ -78,4 +81,55 @@ export async function stopNotification(
 
   revalidatePath('/notifications')
   return { success: 'Cancelled. It will not be sent.' }
+}
+
+const INVITE_FORMAT = {
+  app_invite: 'page',
+  app_invite_ios: 'ios',
+  app_invite_android: 'android',
+} as const
+
+/**
+ * An app invite or Forgot PIN text cannot be re-queued: its body has the PIN
+ * blanked once final. "Send new" makes a new PIN and a fresh message for the
+ * same member, the same way as the member page does (a custom invite goes
+ * out in the Download page wording).
+ */
+export async function sendNewPinMessage(
+  _prevState: NotificationActionState,
+  formData: FormData
+): Promise<NotificationActionState> {
+  await requireRole('owner', 'manager')
+
+  const parsed = notificationIdSchema.safeParse({
+    notificationId: formData.get('notificationId'),
+  })
+  if (!parsed.success) return { error: 'That message does not exist.' }
+
+  const supabase = await createClient()
+  const { data: row, error: readError } = await supabase
+    .from('notification_messages')
+    .select('member_id, event, channel')
+    .eq('id', parsed.data.notificationId)
+    .maybeSingle()
+  if (readError || !row?.member_id) return { error: 'That message does not exist.' }
+
+  try {
+    if (row.event === 'pin_reset') {
+      const { to } = await sendMemberPinSms(row.member_id)
+      revalidatePath('/notifications')
+      return { success: `New PIN queued to ${to}.` }
+    }
+    const format = INVITE_FORMAT[row.event as keyof typeof INVITE_FORMAT]
+    if (!format) return { error: 'Only app invites and PIN texts can be sent new.' }
+    const { to } = await inviteMemberToApp({
+      memberId: row.member_id,
+      channel: row.channel === 'email' ? 'email' : 'sms',
+      format,
+    })
+    revalidatePath('/notifications')
+    return { success: `New invite with a new PIN queued to ${to}.` }
+  } catch (error) {
+    return { error: dbErrorMessage(error) }
+  }
 }
