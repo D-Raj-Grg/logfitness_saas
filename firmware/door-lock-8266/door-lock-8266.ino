@@ -106,11 +106,19 @@
 #ifndef HOSTNAME
 #define HOSTNAME          "women-gate"
 #endif
+// mDNS (HOSTNAME.local) off by default: the responder parses every multicast
+// packet on the WiFi in the background, and during a TLS call (~4-6 KB heap
+// left) one allocation failing there is an OOM abort and a reboot (seen
+// 2026-12-08: crash in MDNSResponder::_readRRAnswer every few minutes).
+// Reach the page and OTA by IP; give the board a DHCP reservation.
+#ifndef USE_MDNS
+#define USE_MDNS          0
+#endif
 
 // ---------------------------------------------------------------------------
 // Behaviour (same values as rfid-check-in 1.4.2 unless noted)
 // ---------------------------------------------------------------------------
-#define FW_VERSION            "8266-1.2.1"
+#define FW_VERSION            "8266-1.2.2"
 #define TZ_OFFSET_SEC         (5 * 3600 + 45 * 60)  // Nepal, UTC+5:45, no DST
 #define TZ_POSIX              "<+0545>-5:45"
 #define HTTP_TIMEOUT_MS       8000
@@ -3474,10 +3482,16 @@ void startOta() {
   });
   ArduinoOTA.onEnd([]() { Serial.println(F("[ota] done, restarting")); });
   ArduinoOTA.onError([](ota_error_t e) { Serial.printf_P(PSTR("[ota] failed (%u), old firmware kept\n"), (unsigned)e); });
+#if USE_MDNS
   ArduinoOTA.begin(true);  // also starts mDNS as HOSTNAME.local
   MDNS.addService("http", "tcp", 80);
-  otaStarted = true;
   Serial.printf_P(PSTR("[ota] ready on port %u (http://%s.local/)\n"), (unsigned)OTA_PORT, HOSTNAME);
+#else
+  ArduinoOTA.begin(false);  // no mDNS responder (see USE_MDNS)
+  Serial.printf_P(PSTR("[ota] ready on port %u (http://%s/, no mDNS)\n"), (unsigned)OTA_PORT,
+                  WiFi.localIP().toString().c_str());
+#endif
+  otaStarted = true;
 }
 
 void maintainWeb() {
@@ -3498,7 +3512,9 @@ void maintainWeb() {
   web.handleClient();
   if (otaStarted) {
     ArduinoOTA.handle();
+#if USE_MDNS
     MDNS.update();
+#endif
   }
 }
 

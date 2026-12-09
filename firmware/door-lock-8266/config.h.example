@@ -15,7 +15,7 @@
 // Console: Settings -> Devices -> Register a reader. The key (lgd_...) is shown ONCE.
 #define DEVICE_KEY     "lgd_xxxxxxxxxxxxxxxxxxxxxxxx"
 #define DEVICE_LABEL   "Women Gate"
-#define HOSTNAME       "women-gate"   // http://women-gate.local/ and the OTA name
+#define HOSTNAME       "women-gate"   // WiFi hostname and OTA name (.local only with USE_MDNS 1)
 
 // ---- Backend (do not change unless the Supabase project changes) ----------
 #define RFID_ENDPOINT      "https://hefptanjhwxcuhikuhwd.supabase.co/functions/v1/rfid-check"
