@@ -37,8 +37,10 @@ export const APP_INVITE_PIN_HINT = 'Put a space or punctuation around {{pin}}.'
 export function appInvitePinOk(text: string) {
   return (
     text.includes('{{pin}}') &&
-    !/([\p{L}\p{M}\p{N}]|\}\})\{\{pin\}\}/u.test(text) &&
-    !/\{\{pin\}\}([\p{L}\p{M}\p{N}]|\{\{)/u.test(text)
+    // Mirrors public.app_invite_pin_ok: before {{pin}} only start, space, ':'
+    // or '('; after it only end, space or . , ! ; : ) -- no URL character.
+    !/[^\s:(]\{\{pin\}\}/u.test(text) &&
+    !/\{\{pin\}\}[^\s.,!;:)]/u.test(text)
   )
 }
 

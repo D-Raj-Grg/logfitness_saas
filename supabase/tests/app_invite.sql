@@ -211,6 +211,10 @@ begin
   begin perform public.invite_member_to_app(m1, 'sms', 'custom', 'See www.evil.test {{pin}}');
   exception when check_violation then failed := true; end;
   assert failed, 'www link accepted';
+  failed := false;
+  begin perform public.invite_member_to_app(m1, 'sms', 'custom', 'See evil.test/?p={{pin}} now');
+  exception when check_violation then failed := true; end;
+  assert failed, 'URL character touching {{pin}} accepted';
   execute 'reset role';
 
   delete from public.orgs where id in (org_a, org_b);
