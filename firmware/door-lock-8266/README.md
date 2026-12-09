@@ -148,7 +148,10 @@ With the SIM fitted the USB port only prints logs (GPIO3 is the SIM reset), and 
 
 ## Web page and OTA
 
-`http://<IP>/` or `http://women-gate.local/` (user `admin`, password `WEB_PASSWORD`),
+`http://<IP>/` (the women gate is `192.168.100.167`; reserve it in the router's DHCP so it
+never moves). **No `women-gate.local` from fw 8266-1.2.2:** mDNS is off (`USE_MDNS 0`)
+because its background packet parsing ran the heap out during TLS calls and rebooted the
+board every few minutes. User `admin`, password `WEB_PASSWORD`,
 `/status.json` for scripts (with a `sim` object). It shows the clock and its source,
 WiFi, cards cached, last good sync, cache-first on/off, queued taps, RC522 state, free
 memory and the last 10 taps. It also has relay on/off, open time, exit time, offline
