@@ -479,9 +479,11 @@ const MODEM_ROLES = ['owner'] as const
 const MODEM_FIELD_LABELS: Record<string, string> = {
   dailyLimit: 'Daily limit',
   balanceUssd: 'Balance code',
+  sendGapSec: 'Gap between SMS',
+  networkPauseMin: 'Pause after a network refusal',
 }
 
-/** Daily limit and balance code. The on/off is its own switch (setSmsModemEnabled). */
+/** Daily limit, balance code and send pacing. The on/off is its own switch (setSmsModemEnabled). */
 export async function saveSmsModemSettings(
   _prevState: NotificationSettingsState,
   formData: FormData
@@ -492,6 +494,8 @@ export async function saveSmsModemSettings(
     deviceId: formData.get('deviceId'),
     dailyLimit: formData.get('dailyLimit'),
     balanceUssd: formData.get('balanceUssd'),
+    sendGapSec: formData.get('sendGapSec'),
+    networkPauseMin: formData.get('networkPauseMin'),
   })
   if (!parsed.success) {
     const fieldErrors = z.flattenError(parsed.error).fieldErrors

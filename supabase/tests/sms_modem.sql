@@ -116,6 +116,26 @@ begin
   end;
   assert failed, 'a bad USSD code was accepted';
 
+  -- send pacing (20261210051000): defaults 30 s / 30 min, ranges enforced, null keeps
+  select sm.send_gap_sec, sm.network_pause_min into rec from public.sms_modems sm where sm.device_id = dev_a;
+  assert rec.send_gap_sec = 30 and rec.network_pause_min = 30, 'send pacing defaults are wrong';
+  result := public.update_sms_modem_settings(dev_a, p_send_gap_sec => 45, p_network_pause_min => 0);
+  assert (result ->> 'send_gap_sec')::int = 45 and (result ->> 'network_pause_min')::int = 0
+     and (result ->> 'daily_limit')::int = 3 and result ->> 'balance_ussd' = '*400#',
+    format('pacing update: %s', result);
+  failed := false;
+  begin
+    perform public.update_sms_modem_settings(dev_a, p_send_gap_sec => 4);
+  exception when check_violation then failed := true;
+  end;
+  assert failed, 'a 4 s send gap was accepted';
+  failed := false;
+  begin
+    perform public.update_sms_modem_settings(dev_a, p_network_pause_min => 241);
+  exception when check_violation then failed := true;
+  end;
+  assert failed, 'a 241 min network pause was accepted';
+
   -- staff cannot write the new tables directly
   failed := false;
   begin
@@ -276,6 +296,8 @@ begin
      and (result ->> 'daily_limit')::int = 3
      and (result ->> 'sent_today')::int = 0
      and result ->> 'balance_ussd' = '*400#'
+     and (result ->> 'send_gap_sec')::int = 45
+     and (result ->> 'network_pause_min')::int = 0
      and (result ->> 'server_time')::bigint > 1700000000
      and result -> 'commands' = '[]'::jsonb,
     format('heartbeat: %s', result);

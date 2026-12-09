@@ -20,6 +20,11 @@
 // answered; the network forwards them on no-answer), call forwarding is set from the
 // console. Inbound items wait in LittleFS (/inbox.q) until the server takes them.
 //
+// fw 8266-1.3.0 paces the SIM (docs/sms-modem.md, "Send pacing"): the console's
+// send_gap_sec (default 30 s) between SMS and between the parts of a long one, and
+// after the network refuses a send (CMS 38 "Network out of order" etc., which Ncell
+// gives a SIM it thinks is spamming) no more work for network_pause_min (default 30).
+//
 // Hardware: NodeMCU ESP-12E (ESP8266, 4 MB), RC522, 1-channel 5 V relay,
 // SIM800L (optional, SIM_ENABLED), optional exit button and buzzer. No display:
 // the relay click (and the buzzer, if fitted) is the member's answer.
@@ -118,7 +123,7 @@
 // ---------------------------------------------------------------------------
 // Behaviour (same values as rfid-check-in 1.4.2 unless noted)
 // ---------------------------------------------------------------------------
-#define FW_VERSION            "8266-1.2.2"
+#define FW_VERSION            "8266-1.3.0"
 #define TZ_OFFSET_SEC         (5 * 3600 + 45 * 60)  // Nepal, UTC+5:45, no DST
 #define TZ_POSIX              "<+0545>-5:45"
 #define HTTP_TIMEOUT_MS       8000
@@ -192,7 +197,9 @@
 #define SIM_RESTART_CMD_MS    45000UL  // restart_sim waits this long for READY
 #define SMS_HEARTBEAT_MS      60000UL
 #define SMS_HTTP_TIMEOUT_MS   8000UL
-#define SMS_PACE_MS           4000UL
+#define SMS_PACE_MS           4000UL   // web/console test SMS: the least gap after another send
+#define SMS_GAP_DEFAULT_S     30       // send_gap_sec until the first heartbeat (= the DB default)
+#define SMS_NET_PAUSE_DEFAULT_M 30     // network_pause_min until the first heartbeat
 #define SMS_PROMPT_MS         5000UL
 #define SMS_PART_MS           60000UL
 #define SMS_CLAIM_LIMIT       5
@@ -480,6 +487,11 @@ uint32_t gwLastHbMs = 0, gwLastHbOkMs = 0, gwBackoffUntilMs = 0, gwRetryAtMs = 0
 bool gwBackoffOn = false;
 char gwLastError[64] = "";
 bool gwDeliveryReports = true;  // heartbeat delivery_reports (true until the first heartbeat)
+uint32_t gwSendGapMs = SMS_GAP_DEFAULT_S * 1000UL;              // heartbeat send_gap_sec
+uint32_t gwNetPauseMs = SMS_NET_PAUSE_DEFAULT_M * 60000UL;      // heartbeat network_pause_min (0 = off)
+uint32_t netPauseUntilMs = 0;   // != 0: the network refused a send; no server work until then
+uint32_t smsLastPartMs = 0;     // when the last part of a long SMS went out
+uint8_t claimLimit = SMS_CLAIM_LIMIT;  // this claim's limit, from the send gap
 
 // Phone (fw 8266-1.2.0): inbound SMS / delivery reports / calls
 bool simLineOver = false;        // the line in simLine lost characters (too long)
@@ -2446,6 +2458,38 @@ void addPendingResult(const char *id, bool ok, uint8_t parts, const char *ref, c
   snprintf_P(r.err, sizeof(r.err), PSTR("%s"), err ? err : "");
 }
 
+// The operator refused the send itself (not the number, not the modem): GSM 04.11
+// RP causes 38/41/42/47 and SIM800 331/332, in words (AT+CMEE=2) or as numbers.
+bool containsCiP(const char *s, PGM_P needle) {
+  size_t n = strlen_P(needle);
+  for (; s && *s; s++) if (strncasecmp_P(s, needle, n) == 0) return true;
+  return false;
+}
+
+bool smsErrIsNetwork(const char *err) {
+  return containsCiP(err, PSTR("network out of order")) || containsCiP(err, PSTR("temporary failure")) ||
+         containsCiP(err, PSTR("congestion")) || containsCiP(err, PSTR("resources unavailable")) ||
+         containsCiP(err, PSTR("no network service")) || containsCiP(err, PSTR("network timeout")) ||
+         containsCiP(err, PSTR("CMS ERROR: 38")) || containsCiP(err, PSTR("CMS ERROR: 41")) ||
+         containsCiP(err, PSTR("CMS ERROR: 42")) || containsCiP(err, PSTR("CMS ERROR: 47")) ||
+         containsCiP(err, PSTR("CMS ERROR: 331")) || containsCiP(err, PSTR("CMS ERROR: 332"));
+}
+
+bool netPaused() {
+  if (netPauseUntilMs == 0) return false;
+  if ((int32_t)(millis() - netPauseUntilMs) >= 0) {
+    netPauseUntilMs = 0;
+    Serial.println(F("[sms] network pause over: sending again"));
+    gwClaimWanted = true;
+    return false;
+  }
+  return true;
+}
+
+uint32_t netPauseLeftS() {
+  return netPaused() ? (netPauseUntilMs - millis()) / 1000UL + 1 : 0;
+}
+
 void smsJobFinish(bool ok, const char *err) {
   if (!job.active) return;
   char masked[12];
@@ -2462,7 +2506,22 @@ void smsJobFinish(bool ok, const char *err) {
   if (ok) Serial.printf_P(PSTR("[sms] sent to %s, %u part(s), ref %s\n"), masked, (unsigned)job.plan.parts, job.refs);
   else {
     Serial.printf_P(PSTR("[sms] FAILED to %s: %s\n"), masked, err);
-    snprintf_P(simLastError, sizeof(simLastError), PSTR("SMS: %.58s"), err);
+    if (gwNetPauseMs > 0 && smsErrIsNetwork(err)) {
+      netPauseUntilMs = millis() + gwNetPauseMs;
+      if (netPauseUntilMs == 0) netPauseUntilMs = 1;
+      snprintf_P(simLastError, sizeof(simLastError), PSTR("Network refused SMS; paused %lu min: %.24s"),
+                 (unsigned long)(gwNetPauseMs / 60000UL), err);
+      Serial.printf_P(PSTR("[sms] network refused: no SIM work for %lu min\n"), (unsigned long)(gwNetPauseMs / 60000UL));
+      gwLastHbMs = 0;  // tell the console now
+    } else {
+      snprintf_P(simLastError, sizeof(simLastError), PSTR("SMS: %.58s"), err);
+    }
+  }
+  // A test that gets through proves the network takes SMS again.
+  if (ok && job.origin != SO_SERVER && netPauseUntilMs != 0) {
+    netPauseUntilMs = 0;
+    Serial.println(F("[sms] test SMS went through: network pause lifted"));
+    gwClaimWanted = true;
   }
 
   switch (job.origin) {
@@ -2520,12 +2579,14 @@ void smsPartDone(bool ok, const char *err) {
     snprintf(job.refs + used, sizeof(job.refs) - used, "%s%d", used ? "," : "", lastCmgsRef);
   }
   job.part++;
+  smsLastPartMs = millis();
   if (job.part >= job.plan.parts) smsJobFinish(true, "");
 }
 
 void smsEngineTick() {
   if (!job.active || job.partQueued) return;
   if (simPhase != SP_READY) { smsJobFinish(false, "SIM not ready"); return; }
+  if (job.part > 0 && millis() - smsLastPartMs < gwSendGapMs) return;  // the gap between parts too
   int len = pdu::buildPart(job.msg.to, job.msg.body, job.plan, job.part, job.cref, pduHex, sizeof(pduHex),
                            gwDeliveryReports);
   if (len <= 0) { smsJobFinish(false, "PDU encoding failed"); return; }
@@ -2545,6 +2606,7 @@ void smsDispatchTick() {
   uint32_t now = millis();
   if (localTestPending) {
     if (relayActive) return;
+    if (smsLastDoneMs != 0 && now - smsLastDoneMs < SMS_PACE_MS) return;
     localTestPending = false;
     if (simPhase != SP_READY) {
       snprintf_P(simActionText, sizeof(simActionText), PSTR("Test SMS not sent: SIM %s"), simPhaseName());
@@ -2561,6 +2623,7 @@ void smsDispatchTick() {
     SmsMsg &m = claimed[claimedIdx];
     const char *why = nullptr;
     if (settings.smsPaused) why = "paused on the device";
+    else if (netPaused()) why = "SIM paused after the network refused an SMS";
     else if (!simCanSend()) why = "SIM not ready";
     else if (now - claimAtMs > SMS_CLAIM_STALE_MS) why = "not started within 8 min";
     if (why) {
@@ -2570,7 +2633,7 @@ void smsDispatchTick() {
       return;
     }
     if (!quietForSim() || pendingCount >= SMS_PENDING_MAX) return;
-    if (smsLastDoneMs != 0 && now - smsLastDoneMs < SMS_PACE_MS) return;
+    if (smsLastDoneMs != 0 && now - smsLastDoneMs < gwSendGapMs) return;
     claimedIdx++;
     smsStartJob(SO_SERVER, m);
     return;
@@ -2814,6 +2877,11 @@ void gwHeartbeat() {
   gwDailyLimit = doc["daily_limit"] | -1;
   gwSentToday = doc["sent_today"] | -1;
   gwDeliveryReports = doc["delivery_reports"] | true;
+  long gap = doc["send_gap_sec"] | (long)SMS_GAP_DEFAULT_S;
+  gwSendGapMs = (uint32_t)(gap < 5 ? 5 : gap > 300 ? 300 : gap) * 1000UL;
+  long np = doc["network_pause_min"] | (long)SMS_NET_PAUSE_DEFAULT_M;
+  gwNetPauseMs = (uint32_t)(np < 0 ? 0 : np > 240 ? 240 : np) * 60000UL;
+  if (gwNetPauseMs == 0) netPauseUntilMs = 0;
   const char *ussd = doc["balance_ussd"] | "";
   if (validUssd(ussd)) snprintf_P(gwBalanceUssd, sizeof(gwBalanceUssd), PSTR("%s"), ussd);
   else gwBalanceUssd[0] = '\0';
@@ -2852,7 +2920,8 @@ void gwHeartbeat() {
 }
 
 bool gwCanClaim() {
-  if (!gwServerEnabled || settings.smsPaused || !simCanSend() || job.active) return false;
+  if (!gwServerEnabled || settings.smsPaused || netPaused() || !simCanSend() || job.active) return false;
+  if (smsLastDoneMs != 0 && millis() - smsLastDoneMs < gwSendGapMs) return false;  // claim when ready to send
   if (claimedCount > 0 || pendingCount > 0 || devCmdCount > 0 || localTestPending) return false;
   if (gwDailyLimit >= 0 && gwSentToday >= gwDailyLimit) return false;
   return true;
@@ -2860,8 +2929,12 @@ bool gwCanClaim() {
 
 void gwClaim() {
   gwClaimWanted = false;
+  // Take no more than the gap lets start inside half the 8-min stale window
+  // (30 s -> 5, 60 s -> 4, 120 s -> 2, 300 s -> 1), so none is reported "not started".
+  uint32_t fit = (SMS_CLAIM_STALE_MS / 2) / gwSendGapMs;
+  claimLimit = (uint8_t)(fit < 1 ? 1 : fit > SMS_CLAIM_LIMIT ? SMS_CLAIM_LIMIT : fit);
   String resp;
-  int code = gwPost(String("{\"op\":\"claim\",\"limit\":") + SMS_CLAIM_LIMIT + "}", resp, "claim");
+  int code = gwPost(String("{\"op\":\"claim\",\"limit\":") + claimLimit + "}", resp, "claim");
   if (code != 200) return;
   DynamicJsonDocument doc(jsonCapFor(resp));
   if (doc.capacity() == 0 || deserializeJson(doc, resp)) {
@@ -2874,7 +2947,7 @@ void gwClaim() {
   claimedCount = 0;
   claimedIdx = 0;
   claimAtMs = millis();
-  claimFull = msgs.size() >= SMS_CLAIM_LIMIT;
+  claimFull = msgs.size() >= claimLimit;
   for (JsonObject m : msgs) {
     const char *id = m["id"] | "";
     const char *to = m["to"] | "";
@@ -3016,7 +3089,8 @@ bool gatewayStep() {
 // While an SMS, a USSD reply or an SMS read (AT+CMGR / AT+CMGL) is in flight, no blocking HTTPS (door sync included):
 // a few seconds of TLS would overflow the SoftwareSerial buffer.
 bool simBlocksHttps() {
-  return job.active || balPending || (atBusy && (atCur.tag == AT_CMGR || atCur.tag == AT_CMGL));
+  // Between the parts of a long SMS (the send gap) nothing is in flight: HTTPS may run.
+  return (job.active && job.partQueued) || balPending || (atBusy && (atCur.tag == AT_CMGR || atCur.tag == AT_CMGL));
 }
 
 void simSetup() {
@@ -3172,6 +3246,16 @@ void htmlSimSection(String &h) {
   if (gwLastHbOkMs == 0) h += F("<small>no heartbeat yet</small>");
   else { h += gwServerEnabled ? "SIM route on" : "<span class=warn>SIM route off (console)</span>"; h += F(" &middot; "); h += fmtAgo(gwLastHbOkMs); }
   if (gwLastError[0]) { h += F("<br><span class=warn>"); htmlEsc(h, gwLastError); h += F("</span>"); }
+  h += F("</td></tr><tr><td>Sending pace</td><td>");
+  h += String((unsigned long)(gwSendGapMs / 1000UL)); h += F(" s between SMS <small>(about ");
+  h += String((unsigned long)(3600000UL / gwSendGapMs)); h += F(" an hour)</small><br><small>");
+  if (gwNetPauseMs) { h += F("stops "); h += String((unsigned long)(gwNetPauseMs / 60000UL)); h += F(" min if the network refuses one"); }
+  else h += F("no stop after a network refusal");
+  h += F(" &middot; set in the console</small>");
+  if (netPaused()) {
+    h += F("<br><span class=warn>Network refused an SMS: sending resumes in ");
+    h += String((unsigned long)(netPauseLeftS() / 60UL + 1)); h += F(" min</span>");
+  }
   h += F("</td></tr><tr><td>Paused</td><td>"); h += settings.smsPaused ? "<span class=warn>yes</span>" : "no";
   h += F("</td></tr><tr><td>Last error</td><td>");
   if (simLastError[0]) { h += F("<span class=warn>"); htmlEsc(h, simLastError); h += F("</span>"); } else h += F("none");
@@ -3185,7 +3269,13 @@ void htmlSimSection(String &h) {
   h += F("<form method=post action=/sim class=btns><input type=hidden name=t value="); h += webToken; h += ">";
   h += F("<button name=restart value=1>Restart SIM</button><button name=balance value=1>Check balance</button>");
   h += settings.smsPaused ? "<button name=pause value=off class=on>Resume SMS</button>" : "<button name=pause value=on>Pause SMS</button>";
+  if (netPaused()) h += F("<button name=netresume value=1 class=on>Resume sending now</button>");
   h += F("</form>");
+  if (netPaused()) {
+    h += F("<p><small>The operator is refusing SMS from this SIM, often because it sent many quickly. "
+           "Queued messages wait. Send a test SMS to your own phone: if it arrives, sending resumes by itself. "
+           "If the refusals go on for hours, call the operator (Ncell 9005) about an SMS block.</small></p>");
+  }
   h += F("<form method=post action=/sim accept-charset=utf-8 class=tf><input type=hidden name=t value="); h += webToken;
   h += F("><div>Test SMS <small>sent from this SIM now; not counted by the server</small></div>"
        "<input name=to type=tel inputmode=tel placeholder='98XXXXXXXX' maxlength=16 required>"
@@ -3239,6 +3329,12 @@ void webSim() {
     if (startBalance(SO_LOCAL, why, sizeof(why))) snprintf_P(simActionText, sizeof(simActionText), PSTR("Balance check sent; reload in about 20 s."));
     else snprintf_P(simActionText, sizeof(simActionText), PSTR("Balance: %s"), why);
   }
+  if (web.arg("netresume") == "1") {
+    netPauseUntilMs = 0;
+    gwClaimWanted = true;
+    snprintf_P(simActionText, sizeof(simActionText), PSTR("Sending resumed. If the next SMS is refused, it pauses again."));
+    Serial.println(F("[sms] network pause lifted from the web page"));
+  }
   if ((v = web.arg("pause")) != "") {
     settings.smsPaused = (v == "on") ? 1 : 0;
     saveSettings();
@@ -3255,7 +3351,8 @@ void webSim() {
     } else if (body.length() == 0) {
       snprintf_P(simActionText, sizeof(simActionText), PSTR("Test SMS: the message is empty."));
     } else if (localTestPending || job.active) {
-      snprintf_P(simActionText, sizeof(simActionText), PSTR("Test SMS: the SIM is busy sending; try again in a minute."));
+      snprintf_P(simActionText, sizeof(simActionText), PSTR("Test SMS: the SIM is sending another SMS right now; try again in %lu s."),
+                 (unsigned long)(gwSendGapMs / 1000UL + 5));
     } else {
       memset(&localTest, 0, sizeof(localTest));
       snprintf_P(localTest.id, sizeof(localTest.id), PSTR("local"));
@@ -3289,6 +3386,9 @@ void simStatusJson(String &j) {
   if (simBalanceMs) d["balance_age_s"] = (millis() - simBalanceMs) / 1000UL; else d["balance_age_s"] = nullptr;
   if (gwSentToday >= 0) { d["sent_today"] = gwSentToday; d["daily_limit"] = gwDailyLimit; }
   d["paused"] = settings.smsPaused != 0;
+  d["send_gap_s"] = gwSendGapMs / 1000UL;
+  d["network_pause_min"] = gwNetPauseMs / 60000UL;
+  d["network_pause_left_s"] = netPauseLeftS();
   d["server_enabled"] = gwServerEnabled;
   if (gwLastHbOkMs) d["last_heartbeat_s_ago"] = (millis() - gwLastHbOkMs) / 1000UL; else d["last_heartbeat_s_ago"] = nullptr;
   d["gateway_error"] = (const char *)gwLastError;

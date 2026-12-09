@@ -27,7 +27,7 @@ const MODEM_COLUMNS =
   'device_id, enabled, paused, daily_limit, balance_ussd, ' +
   'last_seen_at, fw, csq, operator, sim_state, reg_state, balance_text, balance_at, sent_today, ' +
   'sent_day, last_error, updated_at, forward_number, forward_after_sec, forward_state, ' +
-  'forward_checked_at, delivery_reports'
+  'forward_checked_at, delivery_reports, send_gap_sec, network_pause_min'
 
 /**
  * Every device with `sms_modem` on, and its live status. RLS shows staff their
@@ -90,6 +90,8 @@ export async function updateSmsModemSettings(args: {
   enabled?: boolean
   dailyLimit?: number
   balanceUssd?: string | null
+  sendGapSec?: number
+  networkPauseMin?: number
 }) {
   const supabase = await createClient()
   return unwrap<Json>(
@@ -101,6 +103,8 @@ export async function updateSmsModemSettings(args: {
       // nullif(p_balance_ussd, '')); undefined leaves it alone. See Console
       // notes in docs/sms-modem.md.
       p_balance_ussd: args.balanceUssd === undefined ? undefined : (args.balanceUssd ?? ''),
+      p_send_gap_sec: args.sendGapSec,
+      p_network_pause_min: args.networkPauseMin,
     })
   )
 }
