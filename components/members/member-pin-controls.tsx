@@ -1,7 +1,7 @@
 'use client'
 
 import { useState, useTransition } from 'react'
-import { Check, Copy, KeyRound } from 'lucide-react'
+import { Check, Copy, KeyRound, MessageSquare } from 'lucide-react'
 import { toast } from 'sonner'
 
 import {
@@ -11,6 +11,7 @@ import {
   type MemberPinResult,
   type MemberPinStatus,
 } from '@/app/(app)/members/[id]/pin-actions'
+import { sendMemberPinSms } from '@/app/(app)/members/pin-reset-actions'
 import { AuthFormMessage } from '@/components/auth/auth-form-message'
 import { AccessRow } from '@/components/members/access-row'
 import { Button } from '@/components/ui/button'
@@ -26,7 +27,7 @@ import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { formatDate, formatDateTime } from '@/lib/format'
 
-type View = 'menu' | 'custom' | 'remove' | 'reveal'
+type View = 'menu' | 'custom' | 'remove' | 'reveal' | 'sms'
 
 export function pinStatusLabel(status: MemberPinStatus | null) {
   if (!status) return 'Status unavailable'
@@ -37,9 +38,12 @@ export function pinStatusLabel(status: MemberPinStatus | null) {
 
 const HELPER = 'Member signs in to the LOG Fitness app with card number or phone + this PIN.'
 
+const NO_PHONE_HINT = 'No phone on the member’s record, so a PIN cannot be texted.'
+
 /**
- * Every PIN flow for one member, in one dialog: generate (shown once), set a
- * custom PIN, remove. `card` lays the status and buttons out inline for the
+ * Every PIN flow for one member, in one dialog: generate (shown once), text a
+ * new PIN to the phone on the record (never shown here), set a custom PIN,
+ * remove. `card` lays the status and buttons out inline for the
  * member profile; `compact` is one small "PIN" button for a table row, which
  * opens the same flow and reads the status when it opens.
  *
@@ -53,9 +57,16 @@ export function MemberPinControls({
   initialStatus,
   layout = 'card',
   compactLabel = 'PIN',
+  phone,
 }: {
   memberId: string
   fullName: string
+  /**
+   * The phone on the member's record. Empty or null: the SMS button is off with
+   * a hint. Omitted (a caller that does not know it): the button stays on and
+   * the database says if there is no mobile.
+   */
+  phone?: string | null
   /** The status the server already read; omitted by the table row, which asks on open. */
   initialStatus?: MemberPinStatus | null
   layout?: 'card' | 'compact'
@@ -75,6 +86,7 @@ export function MemberPinControls({
   // the action just returned, so props only matter until the first action.
   const shown = statusKnown ? status : null
   const hasPin = Boolean(shown?.has_pin)
+  const noPhone = phone !== undefined && !phone?.trim()
 
   function close() {
     // Dropping the PIN here is the whole point of the dialog being modal.
@@ -115,6 +127,21 @@ export function MemberPinControls({
       if (!absorb(result)) return
       setPin(result.pin ?? null)
       setView('reveal')
+    })
+  }
+
+  function sendSms() {
+    setError(null)
+    startTransition(async () => {
+      const result = await sendMemberPinSms(memberId)
+      if (!result.ok) {
+        setError(result.error)
+        return
+      }
+      toast.success(`New PIN sent to ${result.to}`)
+      // The PIN was never here; only the status moved (new PIN, lock cleared).
+      absorb(await getMemberPinStatus(memberId))
+      close()
     })
   }
 
@@ -169,6 +196,20 @@ export function MemberPinControls({
         type="button"
         variant="outline"
         size="sm"
+        disabled={pending || noPhone}
+        title={noPhone ? NO_PHONE_HINT : undefined}
+        onClick={() => {
+          setError(null)
+          setView('sms')
+        }}
+      >
+        <MessageSquare />
+        Send new PIN by SMS
+      </Button>
+      <Button
+        type="button"
+        variant="outline"
+        size="sm"
         disabled={pending}
         onClick={() => {
           setError(null)
@@ -205,7 +246,7 @@ export function MemberPinControls({
             title="Member app PIN"
             tone={shown?.locked_until ? 'bad' : hasPin ? 'ok' : 'idle'}
             status={pinStatusLabel(shown)}
-            note={HELPER}
+            note={noPhone ? `${HELPER} ${NO_PHONE_HINT}` : HELPER}
           >
             {actions}
           </AccessRow>
@@ -306,6 +347,30 @@ export function MemberPinControls({
                 </Button>
               </DialogFooter>
             </form>
+          ) : view === 'sms' ? (
+            <>
+              <DialogHeader>
+                <DialogTitle>Send {fullName} a new PIN?</DialogTitle>
+                <DialogDescription>
+                  Text a new PIN to{' '}
+                  {phone ? (
+                    <span className="tabular-nums">{phone}</span>
+                  ) : (
+                    'the phone on their record'
+                  )}
+                  ? Their old PIN stops working.
+                </DialogDescription>
+              </DialogHeader>
+              <AuthFormMessage error={error ?? undefined} />
+              <DialogFooter>
+                <Button type="button" variant="outline" disabled={pending} onClick={close}>
+                  Cancel
+                </Button>
+                <Button type="button" disabled={pending} onClick={sendSms}>
+                  {pending ? 'Sending...' : 'Send new PIN'}
+                </Button>
+              </DialogFooter>
+            </>
           ) : view === 'remove' ? (
             <>
               <DialogHeader>
@@ -334,7 +399,9 @@ export function MemberPinControls({
               </DialogHeader>
               <AuthFormMessage error={error ?? undefined} />
               <div className="flex flex-wrap items-center gap-2">{actions}</div>
-              <p className="text-xs text-muted-foreground">{HELPER}</p>
+              <p className="text-xs text-muted-foreground">
+                {noPhone ? `${HELPER} ${NO_PHONE_HINT}` : HELPER}
+              </p>
             </>
           )}
         </DialogContent>

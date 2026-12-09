@@ -17,6 +17,7 @@ import {
   listPendingPinResetRequests,
   type PendingPinResetRequest,
 } from '@/lib/db/pin-reset-requests'
+import { getPinResetAutoSms } from '@/lib/db/orgs'
 import { listPendingRenewalRequests, type PendingRenewalRequest } from '@/lib/db/renewal-requests'
 import { formatDate, formatDateTime } from '@/lib/format'
 import { relativeTimeLabel } from '@/lib/relative-time'
@@ -175,9 +176,10 @@ export default async function RenewalRequestsPage({
   // The header's branch switcher narrows this list the way it narrows the
   // member list; RLS already keeps it to branches the caller covers.
   const scope = await resolveBranchScope(raw, staff)
-  const [rows, pinRows] = await Promise.all([
+  const [rows, pinRows, autoSms] = await Promise.all([
     listPendingRenewalRequests(scope.branchIds),
     listPendingPinResetRequests(scope.branchIds),
+    getPinResetAutoSms(staff.orgId).catch(() => false),
   ])
 
   return (
@@ -239,6 +241,9 @@ export default async function RenewalRequestsPage({
           <p className="text-sm text-muted-foreground">
             Members who tapped &ldquo;Forgot your PIN?&rdquo; in the app. Sending or handing over
             a new PIN closes the request by itself.
+            {autoSms
+              ? ' Auto-send is on, so the ones listed here could not be texted (no mobile, no SMS route, or already texted today).'
+              : null}
           </p>
         </div>
 

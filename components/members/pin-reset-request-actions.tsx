@@ -131,6 +131,7 @@ export function PinResetRequestActions({
         compactLabel="Hand over at desk"
         memberId={memberId}
         fullName={fullName}
+        phone={phone}
       />
       <DismissButton requestId={requestId} />
     </>

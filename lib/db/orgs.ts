@@ -73,6 +73,22 @@ export async function getFreezeEnabled(orgId: string): Promise<boolean> {
   )
 }
 
+/**
+ * Does a member's "Forgot your PIN?" text them a new one by itself? Off unless
+ * the owner turned it on (no stored value means off). The database reads the
+ * same key in public_pin_reset_request; this is for the console's own display.
+ */
+export async function getPinResetAutoSms(orgId: string): Promise<boolean> {
+  const org = await getOrgProfile(orgId)
+  const bag = org?.settings
+  return (
+    typeof bag === 'object' &&
+    bag !== null &&
+    !Array.isArray(bag) &&
+    (bag as Record<string, unknown>).pin_reset_auto_sms === true
+  )
+}
+
 /** Writes are owner-only; "owners update their own org" is what enforces it. */
 export async function updateOrgProfile(orgId: string, values: OrgUpdate) {
   const supabase = await createClient()

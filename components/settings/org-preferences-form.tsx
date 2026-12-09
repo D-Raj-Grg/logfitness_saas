@@ -38,6 +38,8 @@ function readSettings(settings: Json) {
     trackCheckOut: bag.track_check_out === true,
     // On unless the owner turned it off.
     freezeEnabled: bag.freeze_enabled !== false,
+    // Off unless the owner turned it on.
+    pinResetAutoSms: bag.pin_reset_auto_sms === true,
     balanceUrl: typeof bag.balance_url === 'string' ? bag.balance_url : '',
   }
 }
@@ -65,8 +67,9 @@ export function OrgPreferencesForm({
           <CardTitle>Preferences</CardTitle>
           <CardDescription>
             How class cancellations are handled, which language automatic messages use,
-            whether check-out is recorded, whether memberships can be frozen, and where the
-            QR on a printed card points.
+            whether check-out is recorded, whether memberships can be frozen, whether a
+            forgotten app PIN is texted automatically, and where the QR on a printed card
+            points.
           </CardDescription>
         </CardHeader>
 
@@ -143,6 +146,28 @@ export function OrgPreferencesForm({
                   A freeze pauses a membership for 7 days and adds those days to its end date.
                   Turn this off to remove the Freeze button. Freezes already running still end
                   on their resume date.
+                </p>
+              </div>
+            </div>
+          </div>
+
+          <div className="flex flex-col gap-2 sm:col-span-2">
+            <div className="flex items-start gap-3">
+              <input
+                id="pinResetAutoSms"
+                name="pinResetAutoSms"
+                type="checkbox"
+                defaultChecked={current.pinResetAutoSms}
+                className="mt-1 size-4 rounded border-input accent-primary"
+              />
+              <div className="flex flex-col gap-1">
+                <Label htmlFor="pinResetAutoSms">
+                  Auto-send a new PIN by SMS when a member asks
+                </Label>
+                <p className="text-xs text-muted-foreground">
+                  Uses your SIM or SMS gateway. The PIN goes only to the phone on the
+                  member&apos;s record, at most once a day per member. Off: requests wait for
+                  the desk.
                 </p>
               </div>
             </div>
