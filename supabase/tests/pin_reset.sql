@@ -104,7 +104,206 @@ begin
 
   delete from public.pin_reset_requests where org_id in (org_a, org_b);
 
-  -- TASK2_TESTS
+  -- Task 2: asking (as the Edge Function) ---------------------------------------
+  execute 'set local role service_role';
+  r  := public.public_pin_reset_request('rho-reset-test', '9841199999');  -- nobody
+  r2 := public.public_pin_reset_request('rho-reset-test', '9841100001');  -- m1
+  assert r = r2, format('unknown %s and known %s answers differ', r, r2);
+  assert r = '{"result":"ok","mode":"desk"}'::jsonb, format('setting off answered %s', r);
+  r := public.public_pin_reset_request('no-such-gym-xyz', '9841100001');
+  assert r = '{"result":"ok","mode":"desk"}'::jsonb, format('unknown org answered %s', r);
+  perform public.public_pin_reset_request('rho-reset-test', '9841100001');
+  execute 'reset role';
+
+  select count(*) into n from public.pin_reset_requests where org_id = org_a;
+  assert n = 1, format('expected one request in org A, got %s', n);
+  select * into req from public.pin_reset_requests where member_id = m1;
+  assert req.status = 'pending' and req.request_count = 2,
+    format('re-ask: status %s count %s', req.status, req.request_count);
+  select count(*) into n from public.notification_messages where member_id = m1;
+  assert n = 0, 'setting off still texted a PIN';
+
+  -- not callable by signed-in users or anon
+  perform set_config('request.jwt.claims', json_build_object(
+    'sub', gen_random_uuid()::text, 'role', 'authenticated',
+    'org_id', org_a::text, 'staff_id', st_desk::text,
+    'staff_role', 'front_desk', 'branch_ids', json_build_array(br_a1::text)
+  )::text, true);
+  execute 'set local role authenticated';
+  failed := false;
+  begin
+    perform public.public_pin_reset_request('rho-reset-test', '9841100001');
+  exception when insufficient_privilege then failed := true;
+  end;
+  assert failed, 'staff can call public_pin_reset_request';
+  execute 'reset role';
+
+  -- auto on but no way to send SMS: desk mode, nothing queued
+  update public.orgs set settings = coalesce(settings, '{}'::jsonb) || '{"pin_reset_auto_sms": true}'
+   where id = org_a;
+  execute 'set local role service_role';
+  r := public.public_pin_reset_request('rho-reset-test', '9841100002');
+  execute 'reset role';
+  assert r = '{"result":"ok","mode":"desk"}'::jsonb, format('no SMS route answered %s', r);
+  select count(*) into n from public.notification_messages where member_id = m2;
+  assert n = 0, 'texted with no SMS route';
+  select count(*) into n from public.pin_reset_requests where member_id = m2 and status = 'pending';
+  assert n = 1, 'no pending request for m2';
+
+  -- auto on with a gateway: the PIN is texted, the request closes
+  insert into public.notification_providers (org_id, channel, provider, sender_id)
+  values (org_a, 'sms', 'log_only', 'RhoReset');
+  execute 'set local role service_role';
+  r := public.public_pin_reset_request('rho-reset-test', '9841100001');
+  execute 'reset role';
+  assert r = '{"result":"ok","mode":"sms"}'::jsonb, format('auto answered %s', r);
+  select * into req from public.pin_reset_requests where member_id = m1;
+  assert req.status = 'done' and req.delivery = 'sms', format('auto: %s / %s', req.status, req.delivery);
+  select count(*) into n from public.notification_messages
+   where member_id = m1 and event = 'pin_reset' and status = 'queued' and to_address = '9841100001';
+  assert n = 1, format('auto queued %s PIN messages', n);
+  select m.body into body from public.notification_messages m where m.member_id = m1 and m.event = 'pin_reset';
+  assert body ~ '^Rho Fitness: your new app PIN is [0-9]{6}\. Didn''t ask for it\? Call reception\.$',
+    format('SMS body: %s', body);
+  pin := substring(body from 'PIN is ([0-9]{6})');
+  r := public.verify_member_pin(m1, pin);
+  assert r->>'result' = 'ok', format('texted PIN does not verify: %s', r);
+
+  -- asking again the same day: no second SMS, a pending request for the desk
+  execute 'set local role service_role';
+  r := public.public_pin_reset_request('rho-reset-test', '9841100001');
+  execute 'reset role';
+  assert r = '{"result":"ok","mode":"sms"}'::jsonb, format('second auto answered %s', r);
+  select count(*) into n from public.notification_messages where member_id = m1 and event = 'pin_reset';
+  assert n = 1, format('second ask in a day texted again (%s messages)', n);
+  select count(*) into n from public.pin_reset_requests where member_id = m1 and status = 'pending';
+  assert n = 1, 'second ask left no pending request';
+  r := public.verify_member_pin(m1, pin);
+  assert r->>'result' = 'ok', 'second ask changed the PIN';
+
+  -- Task 2: the desk sends by SMS ------------------------------------------------
+  perform set_config('request.jwt.claims', json_build_object(
+    'sub', gen_random_uuid()::text, 'role', 'authenticated',
+    'org_id', org_a::text, 'staff_id', st_desk::text,
+    'staff_role', 'front_desk', 'branch_ids', json_build_array(br_a1::text)
+  )::text, true);
+  execute 'set local role authenticated';
+  r := public.send_member_pin_sms(m1);
+  assert r = '{"result":"ok","to":"98411xxxxx"}'::jsonb, format('desk send answered %s', r);
+  assert r::text !~ '[0-9]{6}', 'desk send returned the PIN';
+  failed := false;
+  begin
+    perform public.send_member_pin_sms(m2);  -- branch 2
+  exception when no_data_found then failed := true;
+  end;
+  assert failed, 'desk of branch 1 texted a branch-2 member';
+  failed := false;
+  begin
+    perform public.send_member_pin_sms(m3);  -- phone 12345
+  exception when check_violation then failed := true;
+  end;
+  assert failed, 'texted a member with no valid mobile';
+  -- a queued PIN SMS is invisible to staff
+  select count(*) into n from public.notification_messages where member_id = m1;
+  assert n = 0, format('desk sees %s queued PIN messages', n);
+  execute 'reset role';
+
+  -- both m1 rows share one created_at inside this transaction: assert by content
+  select count(*) into n from public.pin_reset_requests where member_id = m1 and status = 'pending';
+  assert n = 0, 'desk send left the request pending';
+  select count(*) into n from public.pin_reset_requests
+   where member_id = m1 and status = 'done' and delivery = 'sms' and handled_by = st_desk;
+  assert n = 1, 'desk send did not close the request as sms by the desk';
+  select count(*) into n from public.notification_messages where member_id = m1 and event = 'pin_reset';
+  assert n = 2, format('desk send: %s messages', n);
+
+  perform set_config('request.jwt.claims', json_build_object(
+    'sub', gen_random_uuid()::text, 'role', 'authenticated',
+    'org_id', org_a::text, 'staff_id', st_tr::text,
+    'staff_role', 'trainer', 'branch_ids', json_build_array(br_a1::text)
+  )::text, true);
+  execute 'set local role authenticated';
+  failed := false;
+  begin
+    perform public.send_member_pin_sms(m1);
+  exception when insufficient_privilege then failed := true;
+  end;
+  assert failed, 'a trainer texted a PIN';
+  execute 'reset role';
+
+  -- once sent, staff see it with the PIN blanked
+  update public.notification_messages set status = 'sent', sent_at = now()
+   where member_id = m1 and event = 'pin_reset';
+  perform set_config('request.jwt.claims', json_build_object(
+    'sub', gen_random_uuid()::text, 'role', 'authenticated',
+    'org_id', org_a::text, 'staff_id', st_desk::text,
+    'staff_role', 'front_desk', 'branch_ids', json_build_array(br_a1::text)
+  )::text, true);
+  execute 'set local role authenticated';
+  select count(*) into n from public.notification_messages
+   where member_id = m1 and body like '%PIN is ******.%' and body !~ '[0-9]{6}';
+  assert n = 2, format('desk sees %s scrubbed messages', n);
+  execute 'reset role';
+
+  -- Task 2: the desk hands one over, or dismisses --------------------------------
+  perform set_config('request.jwt.claims', json_build_object(
+    'sub', gen_random_uuid()::text, 'role', 'authenticated',
+    'org_id', org_a::text, 'staff_id', st_desk2::text,
+    'staff_role', 'front_desk', 'branch_ids', json_build_array(br_a2::text)
+  )::text, true);
+  execute 'set local role authenticated';
+  perform public.set_member_pin(m2);
+  execute 'reset role';
+  select * into req from public.pin_reset_requests where member_id = m2;
+  assert req.status = 'done' and req.delivery = 'desk' and req.handled_by = st_desk2,
+    format('hand-over left %s / %s / %s', req.status, req.delivery, req.handled_by);
+
+  execute 'set local role service_role';
+  perform public.public_pin_reset_request('rho-reset-test', '9841100002');
+  execute 'reset role';
+  select * into req from public.pin_reset_requests where member_id = m2 and status = 'pending';
+  assert found, 'no new pending request for m2';
+  execute 'set local role authenticated';
+  perform public.handle_pin_reset_request(req.id);
+  failed := false;
+  begin
+    perform public.handle_pin_reset_request(req.id);
+  exception when check_violation then failed := true;
+  end;
+  assert failed, 'a handled request was dismissed twice';
+  execute 'reset role';
+  select * into req from public.pin_reset_requests where id = req.id;
+  assert req.status = 'rejected' and req.handled_by = st_desk2, format('dismiss left %s', req.status);
+
+  -- Task 2: the setting -----------------------------------------------------------
+  perform set_config('request.jwt.claims', json_build_object(
+    'sub', gen_random_uuid()::text, 'role', 'authenticated',
+    'org_id', org_a::text, 'staff_id', st_owner::text,
+    'staff_role', 'owner', 'branch_ids', json_build_array()
+  )::text, true);
+  execute 'set local role authenticated';
+  r := public.set_org_setting('pin_reset_auto_sms', 'false'::jsonb);
+  assert r->'pin_reset_auto_sms' = 'false'::jsonb, format('setting not saved: %s', r);
+  failed := false;
+  begin
+    perform public.set_org_setting('pin_reset_auto_sms', '"yes"'::jsonb);
+  exception when sqlstate '22023' then failed := true;
+  end;
+  assert failed, 'pin_reset_auto_sms took a string';
+  execute 'reset role';
+  perform set_config('request.jwt.claims', json_build_object(
+    'sub', gen_random_uuid()::text, 'role', 'authenticated',
+    'org_id', org_a::text, 'staff_id', st_mgr::text,
+    'staff_role', 'manager', 'branch_ids', json_build_array(br_a1::text)
+  )::text, true);
+  execute 'set local role authenticated';
+  failed := false;
+  begin
+    perform public.set_org_setting('pin_reset_auto_sms', 'true'::jsonb);
+  exception when sqlstate '42501' then failed := true;
+  end;
+  assert failed, 'a manager changed pin_reset_auto_sms';
+  execute 'reset role';
 
   -- cleanup -------------------------------------------------------------------
   delete from public.orgs where id in (org_a, org_b);
