@@ -29,20 +29,29 @@ import {
   updateSmsModemSettings,
 } from '@/lib/db/sms-modem'
 import type { DeviceCommandView } from '@/lib/notifications/sms-modem'
+import { setOrgSetting } from '@/lib/db/orgs'
 import { rpcErrorMessage } from '@/lib/rpc-error'
 import type { Json } from '@/lib/types/database'
 import {
   notificationProviderFormSchema,
-  notificationRuleFormSchema,
+  notificationRuleEnabledSchema,
+  notificationRuleFieldsSchema,
   notificationTemplateFormSchema,
   notificationTestSendSchema,
   sendNowEventSchema,
   sendNowSchema,
   sendNowTestSchema,
+  providerActiveSchema,
   smsModemCommandSchema,
+  smsModemEnabledSchema,
   smsModemSettingsSchema,
+  smsRetryPolicySchema,
+  smsRouteSchema,
   type NotificationProviderInput,
 } from '@/lib/validation/notifications'
+
+/** What a typed (non-form) settings action hands back to an auto-saving control. */
+export type ToggleResult = { error?: string; success?: string }
 
 export type NotificationSettingsState = {
   error?: string
@@ -191,6 +200,28 @@ export async function saveNotificationProvider(
   return { success: 'Gateway saved.' }
 }
 
+/** The "Active" switch on a gateway. Credentials keep their own Save. */
+export async function setProviderActive(
+  providerId: string,
+  active: boolean
+): Promise<ToggleResult> {
+  await requireRole('owner')
+
+  const parsed = providerActiveSchema.safeParse({ providerId, active })
+  if (!parsed.success) return { error: 'That gateway does not exist.' }
+
+  try {
+    await updateNotificationProvider(parsed.data.providerId, { is_active: parsed.data.active })
+  } catch (error) {
+    return { error: dbErrorMessage(error) }
+  }
+
+  revalidatePath('/settings/notifications')
+  revalidatePath('/notifications')
+  revalidatePath('/announcements')
+  return { success: parsed.data.active ? 'Sending on this gateway.' : 'Paused.' }
+}
+
 export async function removeNotificationProvider(
   _prevState: NotificationSettingsState,
   formData: FormData
@@ -235,37 +266,57 @@ export async function forgetNotificationToken(
   return { success: 'Token cleared. Nothing will be sent on that channel until a new one is set.' }
 }
 
-export async function saveNotificationRule(
-  _prevState: NotificationSettingsState,
-  formData: FormData
-): Promise<NotificationSettingsState> {
+/** The on/off switch on one automatic message. */
+export async function setNotificationRuleEnabled(
+  ruleId: string,
+  enabled: boolean
+): Promise<ToggleResult> {
   await requireRole('owner')
 
-  const parsed = notificationRuleFormSchema.safeParse({
-    ruleId: formData.get('ruleId'),
-    enabled: formData.get('enabled') === 'on',
-    minAmount: formData.get('minAmount'),
-    repeatAfterDays: formData.get('repeatAfterDays'),
-    sendAtLocal: formData.get('sendAtLocal'),
-  })
-  if (!parsed.success) {
-    return { fieldErrors: z.flattenError(parsed.error).fieldErrors }
-  }
+  const parsed = notificationRuleEnabledSchema.safeParse({ ruleId, enabled })
+  if (!parsed.success) return { error: 'That message does not exist.' }
 
   try {
-    await updateNotificationRule(parsed.data.ruleId, {
-      enabled: parsed.data.enabled,
+    await updateNotificationRule(parsed.data.ruleId, { enabled: parsed.data.enabled })
+  } catch (error) {
+    return { error: dbErrorMessage(error) }
+  }
+
+  revalidatePath('/settings/notifications')
+  return { success: parsed.data.enabled ? 'Turned on.' : 'Turned off.' }
+}
+
+/**
+ * One rule's timing, saved as the owner leaves a field. Only the fields given
+ * are written, so saving the time never touches the amount.
+ */
+export async function saveNotificationRuleFields(input: {
+  ruleId: string
+  sendAtLocal?: string
+  minAmount?: number
+  repeatAfterDays?: number
+}): Promise<ToggleResult> {
+  await requireRole('owner')
+
+  const parsed = notificationRuleFieldsSchema.safeParse(input)
+  if (!parsed.success) {
+    return { error: parsed.error.issues[0]?.message ?? 'That did not save.' }
+  }
+
+  const { ruleId, sendAtLocal, minAmount, repeatAfterDays } = parsed.data
+  try {
+    await updateNotificationRule(ruleId, {
+      ...(sendAtLocal !== undefined ? { send_at_local: sendAtLocal } : {}),
       // Money is integer paisa everywhere below the render boundary.
-      min_amount_paisa: Math.round(parsed.data.minAmount * 100),
-      repeat_after_days: parsed.data.repeatAfterDays,
-      send_at_local: parsed.data.sendAtLocal,
+      ...(minAmount !== undefined ? { min_amount_paisa: Math.round(minAmount * 100) } : {}),
+      ...(repeatAfterDays !== undefined ? { repeat_after_days: repeatAfterDays } : {}),
     })
   } catch (error) {
     return { error: dbErrorMessage(error) }
   }
 
   revalidatePath('/settings/notifications')
-  return { success: 'Reminder saved.' }
+  return { success: 'Saved.' }
 }
 
 export async function saveNotificationTemplate(
@@ -427,11 +478,10 @@ const MODEM_ROLES = ['owner'] as const
 
 const MODEM_FIELD_LABELS: Record<string, string> = {
   dailyLimit: 'Daily limit',
-  fallbackAfterMin: 'Hand over after',
-  maxSimAttempts: 'SIM tries',
   balanceUssd: 'Balance code',
 }
 
+/** Daily limit and balance code. The on/off is its own switch (setSmsModemEnabled). */
 export async function saveSmsModemSettings(
   _prevState: NotificationSettingsState,
   formData: FormData
@@ -440,10 +490,7 @@ export async function saveSmsModemSettings(
 
   const parsed = smsModemSettingsSchema.safeParse({
     deviceId: formData.get('deviceId'),
-    enabled: formData.get('enabled') === 'on',
     dailyLimit: formData.get('dailyLimit'),
-    fallbackAfterMin: formData.get('fallbackAfterMin'),
-    maxSimAttempts: formData.get('maxSimAttempts'),
     balanceUssd: formData.get('balanceUssd'),
   })
   if (!parsed.success) {
@@ -464,11 +511,90 @@ export async function saveSmsModemSettings(
   }
 
   revalidatePath('/settings/notifications')
+  return { success: 'SIM settings saved.' }
+}
+
+/** The "SIM enabled" switch: sms_modems.enabled through update_sms_modem_settings. */
+export async function setSmsModemEnabled(
+  deviceId: string,
+  enabled: boolean
+): Promise<ToggleResult> {
+  await requireRole(...MODEM_ROLES)
+
+  const parsed = smsModemEnabledSchema.safeParse({ deviceId, enabled })
+  if (!parsed.success) return { error: 'That device does not exist.' }
+
+  try {
+    await updateSmsModemSettings({
+      deviceId: parsed.data.deviceId,
+      enabled: parsed.data.enabled,
+    })
+  } catch (error) {
+    return { error: rpcErrorMessage(error, 'The SIM could not be switched.') }
+  }
+
+  revalidatePath('/settings/notifications')
+  revalidatePath('/notifications')
+  revalidatePath('/announcements')
   return {
     success: parsed.data.enabled
-      ? 'SIM settings saved.'
-      : 'Saved. The SIM is off, so every SMS goes through the gateway.',
+      ? 'SIM on.'
+      : 'SIM off. On the SIM route, SMS now wait until it is back on.',
   }
+}
+
+// --------------------------------------------------------------------------
+// The SMS route (org settings, owner only via set_org_setting). One route,
+// no fallback: the owner picks SIM or gateway, and how long to keep trying.
+// --------------------------------------------------------------------------
+
+export async function setSmsRoute(route: string): Promise<ToggleResult> {
+  await requireRole('owner')
+
+  const parsed = smsRouteSchema.safeParse(route)
+  if (!parsed.success) return { error: 'Pick SIM or Gateway.' }
+
+  try {
+    await setOrgSetting('sms_route', parsed.data)
+  } catch (error) {
+    return { error: rpcErrorMessage(error, 'The route could not be saved.') }
+  }
+
+  revalidatePath('/settings/notifications')
+  revalidatePath('/notifications')
+  revalidatePath('/announcements')
+  return {
+    success:
+      parsed.data === 'sim'
+        ? 'SMS now go through the SIM.'
+        : 'SMS now go through the gateway.',
+  }
+}
+
+export async function saveSmsRetryPolicy(input: {
+  retryMax?: number
+  giveUpHours?: number
+}): Promise<ToggleResult> {
+  await requireRole('owner')
+
+  const parsed = smsRetryPolicySchema.safeParse(input)
+  if (!parsed.success) {
+    return { error: parsed.error.issues[0]?.message ?? 'That did not save.' }
+  }
+
+  try {
+    if (parsed.data.retryMax !== undefined) {
+      await setOrgSetting('sms_retry_max', parsed.data.retryMax)
+    }
+    if (parsed.data.giveUpHours !== undefined) {
+      await setOrgSetting('sms_give_up_hours', parsed.data.giveUpHours)
+    }
+  } catch (error) {
+    return { error: rpcErrorMessage(error, 'The retry settings could not be saved.') }
+  }
+
+  revalidatePath('/settings/notifications')
+  return { success: 'Retry settings saved.' }
 }
 
 /**

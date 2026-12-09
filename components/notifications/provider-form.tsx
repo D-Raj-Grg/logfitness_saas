@@ -1,6 +1,6 @@
 'use client'
 
-import { useActionState, useEffect, useRef, useState } from 'react'
+import { useActionState, useEffect, useRef, useState, useTransition } from 'react'
 
 import { toast } from 'sonner'
 
@@ -10,20 +10,13 @@ import {
   removeNotificationProvider,
   saveNotificationProvider,
   sendTestNotification,
+  setProviderActive,
   startGatewayBalanceCheck,
   type NotificationSettingsState,
 } from '@/app/(app)/settings/notifications/actions'
 import { AuthFormMessage, FieldError } from '@/components/auth/auth-form-message'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
-import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from '@/components/ui/card'
-import { Checkbox } from '@/components/ui/checkbox'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import {
@@ -33,6 +26,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select'
+import { Switch } from '@/components/ui/switch'
 import { Textarea } from '@/components/ui/textarea'
 import type {
   GatewayBalanceRoute,
@@ -232,23 +226,54 @@ export function ProviderForm({
     senderNcell: typeof stored.sender_ncell === 'string' ? stored.sender_ncell : '',
   }
 
-  return (
-    <Card>
-      <CardHeader>
-        <CardTitle className="flex items-center gap-2">
-          {CHANNEL_LABELS[channel]}
-          {provider?.is_active ? <Badge variant="secondary">Connected</Badge> : null}
-          {provider && !provider.is_active ? <Badge variant="outline">Paused</Badge> : null}
-          {provider && !hasToken ? (
-            <Badge variant="outline" className="border-amber-500/40 text-amber-600">
-              No token yet
-            </Badge>
-          ) : null}
-        </CardTitle>
-        <CardDescription>{choice.hint}</CardDescription>
-      </CardHeader>
+  // The switch saves on its own; the form carries its current value so saving
+  // credentials never flips it back.
+  const [active, setActive] = useState(provider?.is_active ?? true)
+  const [toggling, startToggle] = useTransition()
+  const [lastActive, setLastActive] = useState(provider?.is_active ?? true)
+  if ((provider?.is_active ?? true) !== lastActive) {
+    setLastActive(provider?.is_active ?? true)
+    setActive(provider?.is_active ?? true)
+  }
 
-      <CardContent className="flex flex-col gap-4">
+  return (
+    <div className="flex flex-col gap-4">
+      <div className="flex flex-wrap items-start justify-between gap-x-6 gap-y-3">
+        <p className="max-w-prose text-sm text-muted-foreground">{choice.hint}</p>
+        {provider ? (
+          <div className="flex items-center gap-2">
+            <Switch
+              id={`${channel}-active`}
+              checked={active}
+              disabled={toggling}
+              onCheckedChange={(next) => {
+                const on = Boolean(next)
+                setActive(on)
+                startToggle(async () => {
+                  const result = await setProviderActive(provider.id, on)
+                  if (result.error) {
+                    setActive(!on)
+                    toast.error(`${CHANNEL_LABELS[channel]}: ${result.error}`)
+                  } else {
+                    toast.success(`${CHANNEL_LABELS[channel]}: ${result.success ?? 'saved.'}`)
+                  }
+                })
+              }}
+            />
+            <Label htmlFor={`${channel}-active`} className="font-normal">
+              {active ? 'Active' : 'Paused'}
+            </Label>
+          </div>
+        ) : null}
+      </div>
+
+      {provider && !hasToken ? (
+        <p className="text-xs text-amber-700 dark:text-amber-400">
+          No token saved yet, so nothing goes out on this gateway.
+        </p>
+      ) : null}
+
+      <div className="flex flex-col gap-4">
         <AuthFormMessage
           error={state.error ?? forgetState.error ?? removeState.error}
           notice={state.success ?? forgetState.success ?? removeState.success}
@@ -257,6 +282,7 @@ export function ProviderForm({
         <form action={formAction} className="flex flex-col gap-4">
           <input type="hidden" name="channel" value={channel} />
           <input type="hidden" name="providerId" value={provider?.id ?? ''} />
+          {active ? <input type="hidden" name="isActive" value="on" /> : null}
 
           <div className="grid gap-4 sm:grid-cols-2">
             <div className="flex flex-col gap-2">
@@ -438,13 +464,6 @@ export function ProviderForm({
             <FieldError messages={state.fieldErrors?.apiToken} />
           </div>
 
-          <div className="flex items-center gap-2">
-            <Checkbox id={`${channel}-active`} name="isActive" defaultChecked={provider?.is_active ?? true} />
-            <Label htmlFor={`${channel}-active`} className="font-normal">
-              Send on this channel
-            </Label>
-          </div>
-
           <div className="flex flex-wrap items-center gap-3">
             <Button type="submit" disabled={pending}>
               {pending ? 'Saving…' : provider ? 'Save gateway' : 'Connect gateway'}
@@ -499,7 +518,7 @@ export function ProviderForm({
             </div>
           </div>
         ) : null}
-      </CardContent>
-    </Card>
+      </div>
+    </div>
   )
 }

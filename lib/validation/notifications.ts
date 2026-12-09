@@ -171,17 +171,77 @@ export const notificationProviderFormSchema = z
     { path: ['configJson'], message: 'The gateway settings must be a JSON object' }
   )
 
-export const notificationRuleFormSchema = z.object({
+/**
+ * One rule's timing, saved a field at a time as the owner leaves each input.
+ * Every field is optional: only what was edited is sent and written.
+ */
+export const notificationRuleFieldsSchema = z
+  .object({
+    ruleId: z.uuid(),
+    sendAtLocal: z
+      .string()
+      .trim()
+      .regex(/^\d{2}:\d{2}$/, 'Enter the time as HH:MM')
+      .optional(),
+    // Rupees on screen; the action turns it into paisa.
+    minAmount: z
+      .number({ error: 'Enter an amount' })
+      .min(0, 'Cannot be negative')
+      .max(10_000_000, 'That is too large')
+      .optional(),
+    repeatAfterDays: z
+      .number({ error: 'Enter a number of days' })
+      .int('Whole days only')
+      .min(1, 'At least 1 day')
+      .max(365, 'At most 365 days')
+      .optional(),
+  })
+  .refine(
+    (value) =>
+      value.sendAtLocal !== undefined ||
+      value.minAmount !== undefined ||
+      value.repeatAfterDays !== undefined,
+    'Nothing to save'
+  )
+
+export const notificationRuleEnabledSchema = z.object({
   ruleId: z.uuid(),
-  enabled: z.coerce.boolean().default(false),
-  minAmount: z.coerce.number().min(0).max(10_000_000).catch(0).default(0),
-  repeatAfterDays: z.coerce.number().int().min(1).max(365).catch(7).default(7),
-  sendAtLocal: z
-    .string()
-    .trim()
-    .regex(/^\d{2}:\d{2}$/, 'Enter the time as HH:MM')
-    .default('09:00'),
+  enabled: z.boolean(),
 })
+
+export const providerActiveSchema = z.object({
+  providerId: z.uuid(),
+  active: z.boolean(),
+})
+
+/**
+ * The one SMS route the org sends on (org setting `sms_route`). No fallback:
+ * a message on the SIM route waits for the SIM, it never spills to the gateway.
+ */
+export const smsRouteSchema = z.enum(['sim', 'gateway'])
+export type SmsRoute = z.infer<typeof smsRouteSchema>
+
+/** Org settings `sms_retry_max` and `sms_give_up_hours`; bounds mirror set_org_setting. */
+export const smsRetryPolicySchema = z.object({
+  retryMax: z
+    .number({ error: 'Enter a number' })
+    .int('Whole numbers only')
+    .min(1, 'At least 1 try')
+    .max(10, 'At most 10 tries'),
+  giveUpHours: z
+    .number({ error: 'Enter a number of hours' })
+    .int('Whole hours only')
+    .min(1, 'At least 1 hour')
+    .max(72, 'At most 72 hours'),
+})
+  // Each field saves on its own: sending both would let a stale value of the
+  // other field (props not yet revalidated) undo an edit made a moment ago.
+  .partial()
+  .refine((value) => value.retryMax !== undefined || value.giveUpHours !== undefined, {
+    message: 'Nothing to save',
+  })
+
+export const SMS_RETRY_DEFAULTS = { retryMax: 4, giveUpHours: 24 } as const
 
 export const notificationTemplateFormSchema = z.object({
   event: notificationEventSchema,
@@ -261,22 +321,11 @@ export type NotificationTemplateInput = z.infer<typeof notificationTemplateFormS
 
 export const smsModemSettingsSchema = z.object({
   deviceId: z.uuid(),
-  enabled: z.boolean(),
   dailyLimit: z.coerce
     .number({ error: 'Enter a number' })
     .int('Whole numbers only')
     .min(1, 'At least 1')
     .max(2000, 'At most 2000 a day'),
-  fallbackAfterMin: z.coerce
-    .number({ error: 'Enter a number' })
-    .int('Whole minutes only')
-    .min(1, 'At least 1 minute')
-    .max(1440, 'At most 1440 minutes (a day)'),
-  maxSimAttempts: z.coerce
-    .number({ error: 'Enter a number' })
-    .int('Whole numbers only')
-    .min(1, 'At least 1')
-    .max(5, 'At most 5'),
   balanceUssd: z
     .string()
     .trim()
@@ -287,6 +336,12 @@ export const smsModemSettingsSchema = z.object({
       (value) => value === null || /^[*#0-9]{2,20}$/.test(value),
       'Only digits, * and #, e.g. *400#'
     ),
+})
+
+/** The SIM's own on/off (sms_modems.enabled), separate from its settings form. */
+export const smsModemEnabledSchema = z.object({
+  deviceId: z.uuid(),
+  enabled: z.boolean(),
 })
 
 export const deviceCommandKindSchema = z.enum([

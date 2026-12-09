@@ -1,6 +1,6 @@
 'use client'
 
-import { useActionState, useEffect, useRef, useState } from 'react'
+import { useActionState, useEffect, useRef, useState, useTransition } from 'react'
 
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
@@ -10,6 +10,7 @@ import {
   pollDeviceCommand,
   queueSmsModemCommand,
   saveSmsModemSettings,
+  setSmsModemEnabled,
   type NotificationSettingsState,
 } from '@/app/(app)/settings/notifications/actions'
 import { FieldError } from '@/components/auth/auth-form-message'
@@ -27,14 +28,6 @@ import {
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from '@/components/ui/card'
-import { Checkbox } from '@/components/ui/checkbox'
-import {
   Dialog,
   DialogContent,
   DialogDescription,
@@ -45,6 +38,7 @@ import {
 } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
+import { Switch } from '@/components/ui/switch'
 import { Textarea } from '@/components/ui/textarea'
 import type { SmsModemDevice } from '@/lib/db/sms-modem'
 import { formatDateTime } from '@/lib/format'
@@ -68,11 +62,6 @@ const REFRESH_MS = 15_000
 /** Command polling: every 3 s for up to two minutes (two heartbeats). */
 const COMMAND_POLL_MS = 3_000
 const COMMAND_POLL_MAX = 40
-
-export type SmsGatewaySummary = {
-  label: string
-  active: boolean
-} | null
 
 function seenLabel(value: string | null, now: number) {
   if (!value) return 'Never'
@@ -187,7 +176,7 @@ function DailyUsage({ sent, limit }: { sent: number; limit: number }) {
       </div>
       {share >= 1 ? (
         <p className="text-xs text-muted-foreground">
-          Limit reached. The gateway carries the rest until tomorrow.
+          Limit reached. The rest wait until tomorrow.
         </p>
       ) : null}
     </div>
@@ -409,14 +398,55 @@ function RestartDeviceButton({
 // the modem tile
 // --------------------------------------------------------------------------
 
+/** "SIM enabled": sms_modems.enabled, saved the moment it is flipped. */
+function SimEnabledSwitch({ device }: { device: SmsModemDevice }) {
+  const saved = device.modem?.enabled ?? true
+  const [checked, setChecked] = useState(saved)
+  const [last, setLast] = useState(saved)
+  if (saved !== last) {
+    setLast(saved)
+    setChecked(saved)
+  }
+  const [pending, startTransition] = useTransition()
+  const id = `sim-${device.id}-enabled`
+
+  return (
+    <div className="flex items-center gap-2">
+      <Switch
+        id={id}
+        checked={checked}
+        disabled={pending}
+        onCheckedChange={(next) => {
+          const on = Boolean(next)
+          setChecked(on)
+          startTransition(async () => {
+            const result = await setSmsModemEnabled(device.id, on)
+            if (result.error) {
+              setChecked(!on)
+              toast.error(`${device.name}: ${result.error}`)
+            } else {
+              toast.success(`${device.name}: ${result.success ?? 'saved.'}`)
+            }
+          })
+        }}
+      />
+      <Label htmlFor={id} className="text-sm font-normal">
+        SIM enabled
+      </Label>
+    </div>
+  )
+}
+
 function ModemTile({
   device,
   now,
   today,
+  route,
 }: {
   device: SmsModemDevice
   now: number
   today: string
+  route: 'sim' | 'gateway'
 }) {
   const modem = device.modem
   const online = device.status === 'active' && smsModemOnline(modem, now)
@@ -442,21 +472,25 @@ function ModemTile({
                 Paused
               </Badge>
             ) : null}
-            {modem && !modem.enabled ? <Badge variant="outline">SIM route off</Badge> : null}
           </div>
           <p className="text-xs text-muted-foreground">
-            {online ? 'Sending SMS first.' : `${reason}. The gateway is sending everything.`}
+            {online
+              ? route === 'sim'
+                ? 'Sending SMS.'
+                : 'Online. Handles calls and replies; SMS go through the gateway.'
+              : route === 'sim'
+                ? `${reason}. SMS wait until it is back.`
+                : `${reason}.`}{' '}
+            Last seen {seenLabel(modem?.last_seen_at ?? null, now)}
+            {modem?.fw ? ` · fw ${modem.fw}` : ''}
           </p>
         </div>
-        <p className="text-xs text-muted-foreground">
-          Last seen {seenLabel(modem?.last_seen_at ?? null, now)}
-          {modem?.fw ? ` · fw ${modem.fw}` : ''}
-        </p>
+        <SimEnabledSwitch device={device} />
       </div>
 
       {modem?.last_seen_at ? (
         <>
-          <dl className="grid grid-cols-2 gap-x-6 gap-y-3 sm:grid-cols-4">
+          <dl className="grid grid-cols-2 gap-x-6 gap-y-3 sm:grid-cols-3 lg:grid-cols-6">
             <Fact label="Signal">
               <SignalBars csq={modem.csq} />
             </Fact>
@@ -483,22 +517,13 @@ function ModemTile({
                 {modem.reg_state ?? 'unknown'}
               </span>
             </Fact>
-          </dl>
-
-          <div className="grid gap-4 sm:grid-cols-2">
-            <DailyUsage sent={sentTodayFor(modem, today)} limit={modem.daily_limit} />
-            <div className="flex flex-col gap-0.5">
-              <span className="text-xs text-muted-foreground">Balance</span>
-              <span className="text-sm font-medium break-words">
-                {modem.balance_text || 'Not checked yet'}
-              </span>
-              {modem.balance_at ? (
-                <span className="text-xs text-muted-foreground">
-                  {seenLabel(modem.balance_at, now)}
-                </span>
-              ) : null}
+            <Fact label="Balance">
+              <span className="break-words">{modem.balance_text || 'Not checked'}</span>
+            </Fact>
+            <div className="col-span-2 sm:col-span-1">
+              <DailyUsage sent={sentTodayFor(modem, today)} limit={modem.daily_limit} />
             </div>
-          </div>
+          </dl>
 
           {modem.last_error ? (
             <p className="rounded-md border border-destructive/30 bg-destructive/5 px-3 py-2 text-xs text-destructive break-words">
@@ -513,13 +538,14 @@ function ModemTile({
         </p>
       )}
 
-      <div className="flex flex-col gap-3 border-t pt-4">
+      <div className="flex flex-col gap-3 border-t pt-3">
+        <ModemSettingsForm device={device} />
         <div className="flex flex-wrap items-center gap-2">
           <Button
             variant="outline"
             size="sm"
             disabled={busy || !modem?.balance_ussd}
-            title={modem?.balance_ussd ? undefined : 'Set a balance code below first'}
+            title={modem?.balance_ussd ? undefined : 'Set a balance code first'}
             onClick={() => run({ command: 'check_balance' })}
           >
             Check balance
@@ -542,11 +568,6 @@ function ModemTile({
             onConfirm={() => run({ command: 'restart_device' })}
           />
         </div>
-        {!modem?.balance_ussd ? (
-          <p className="text-xs text-muted-foreground">
-            Check balance needs the operator&apos;s balance code, set below.
-          </p>
-        ) : null}
         {current ? <CommandStatus command={current} /> : null}
       </div>
     </section>
@@ -557,6 +578,7 @@ function ModemTile({
 // settings
 // --------------------------------------------------------------------------
 
+/** Daily limit and balance code, with one Save. The on/off is the switch above. */
 function ModemSettingsForm({ device }: { device: SmsModemDevice }) {
   const modem = device.modem
   const [state, formAction, pending] = useActionState<NotificationSettingsState, FormData>(
@@ -568,156 +590,73 @@ function ModemSettingsForm({ device }: { device: SmsModemDevice }) {
   useEffect(() => {
     if (seen.current === state) return
     seen.current = state
-    if (state.error) toast.error(`SIM: ${state.error}`)
-    else if (state.success) toast.success(`SIM: ${state.success}`)
-  }, [state])
+    if (state.error) toast.error(`${device.name}: ${state.error}`)
+    else if (state.success) toast.success(`${device.name}: ${state.success}`)
+  }, [state, device.name])
 
   const id = (name: string) => `sim-${device.id}-${name}`
 
   return (
-    <form action={formAction} className="flex flex-col gap-4">
+    <form action={formAction} className="flex flex-wrap items-end gap-3">
       <input type="hidden" name="deviceId" value={device.id} />
 
-      <div className="flex items-start gap-2">
-        <Checkbox
-          id={id('enabled')}
-          name="enabled"
-          defaultChecked={modem?.enabled ?? true}
-          className="mt-0.5"
+      <div className="flex flex-col gap-1">
+        <Label htmlFor={id('limit')} className="text-xs font-normal text-muted-foreground">
+          Daily limit (SMS parts)
+        </Label>
+        <Input
+          id={id('limit')}
+          name="dailyLimit"
+          type="number"
+          min={1}
+          max={2000}
+          inputMode="numeric"
+          defaultValue={modem?.daily_limit ?? 300}
+          className="h-8 w-28 tabular-nums"
+          aria-invalid={state.fieldErrors?.dailyLimit ? true : undefined}
         />
-        <div className="flex flex-col gap-0.5">
-          <Label htmlFor={id('enabled')} className="font-normal">
-            Send SMS through the SIM on {device.name}
-          </Label>
-          <p className="text-xs text-muted-foreground">
-            Off sends everything through the gateway. The device keeps reporting its
-            status either way.
-          </p>
-        </div>
       </div>
-
-      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-        <div className="flex flex-col gap-2">
-          <Label htmlFor={id('limit')}>Daily limit</Label>
-          <Input
-            id={id('limit')}
-            name="dailyLimit"
-            type="number"
-            min={1}
-            max={2000}
-            inputMode="numeric"
-            defaultValue={modem?.daily_limit ?? 300}
-          />
-          <p className="text-xs text-muted-foreground">SMS parts a day, per your SIM pack.</p>
-          <FieldError messages={state.fieldErrors?.dailyLimit} />
-        </div>
-        <div className="flex flex-col gap-2">
-          <Label htmlFor={id('fallback')}>Hand over after</Label>
-          <div className="flex items-center gap-2">
-            <Input
-              id={id('fallback')}
-              name="fallbackAfterMin"
-              type="number"
-              min={1}
-              max={1440}
-              inputMode="numeric"
-              defaultValue={modem?.fallback_after_min ?? 10}
-            />
-            <span className="text-sm text-muted-foreground">min</span>
-          </div>
-          <p className="text-xs text-muted-foreground">
-            A message waiting longer goes via the gateway.
-          </p>
-          <FieldError messages={state.fieldErrors?.fallbackAfterMin} />
-        </div>
-        <div className="flex flex-col gap-2">
-          <Label htmlFor={id('tries')}>SIM tries</Label>
-          <Input
-            id={id('tries')}
-            name="maxSimAttempts"
-            type="number"
-            min={1}
-            max={5}
-            inputMode="numeric"
-            defaultValue={modem?.max_sim_attempts ?? 2}
-          />
-          <p className="text-xs text-muted-foreground">Failures before the gateway takes it.</p>
-          <FieldError messages={state.fieldErrors?.maxSimAttempts} />
-        </div>
-        <div className="flex flex-col gap-2">
-          <Label htmlFor={id('ussd')}>Balance code</Label>
-          <Input
-            id={id('ussd')}
-            name="balanceUssd"
-            defaultValue={modem?.balance_ussd ?? ''}
-            placeholder="*400#"
-            className="font-mono"
-            maxLength={20}
-          />
-          <p className="text-xs text-muted-foreground">
-            USSD the operator answers with your balance.
-          </p>
-          <FieldError messages={state.fieldErrors?.balanceUssd} />
-        </div>
+      <div className="flex flex-col gap-1">
+        <Label htmlFor={id('ussd')} className="text-xs font-normal text-muted-foreground">
+          Balance code (USSD)
+        </Label>
+        <Input
+          id={id('ussd')}
+          name="balanceUssd"
+          defaultValue={modem?.balance_ussd ?? ''}
+          placeholder="*400#"
+          className="h-8 w-28 font-mono"
+          maxLength={20}
+          aria-invalid={state.fieldErrors?.balanceUssd ? true : undefined}
+        />
       </div>
-
-      <div className="flex flex-wrap items-center gap-3">
-        <Button type="submit" disabled={pending}>
-          {pending ? 'Saving…' : 'Save SIM settings'}
-        </Button>
-        {state.error ? <span className="text-sm text-destructive">{state.error}</span> : null}
-        {!state.error && state.success ? (
-          <span className="text-sm text-emerald-600">{state.success}</span>
-        ) : null}
-      </div>
+      <Button type="submit" variant="outline" size="sm" disabled={pending}>
+        {pending ? 'Saving…' : 'Save'}
+      </Button>
+      <FieldError
+        messages={[
+          ...(state.fieldErrors?.dailyLimit ?? []),
+          ...(state.fieldErrors?.balanceUssd ?? []),
+        ]}
+      />
     </form>
   )
 }
 
 // --------------------------------------------------------------------------
-// the card
+// the section
 // --------------------------------------------------------------------------
-
-function PriorityRow({
-  rank,
-  title,
-  detail,
-  online,
-}: {
-  rank: number
-  title: React.ReactNode
-  detail: React.ReactNode
-  online: boolean
-}) {
-  return (
-    <li className="flex items-start gap-3 py-3 first:pt-0 last:pb-0">
-      <span
-        aria-hidden
-        className="flex size-6 shrink-0 items-center justify-center rounded-full border text-xs font-semibold tabular-nums"
-      >
-        {rank}
-      </span>
-      <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-        <span className="flex flex-wrap items-center gap-2 font-medium">
-          {title}
-          <StatusDot online={online} />
-        </span>
-        <span className="text-xs text-muted-foreground">{detail}</span>
-      </div>
-    </li>
-  )
-}
 
 export function SmsRoutingCard({
   devices,
-  gateway,
+  route,
   today,
   renderedAt,
 }: {
   /** Devices with `sms_modem` on, with their modem row if it has reported. */
   devices: SmsModemDevice[]
-  /** The SMS gateway from notification_providers, or null when none is set up. */
-  gateway: SmsGatewaySummary
+  /** The org's SMS route, to word each tile's status. */
+  route: 'sim' | 'gateway'
   /** The gym's calendar day, YYYY-MM-DD, for the sent-today rollover. */
   today: string
   /** Server render time, so the first client render agrees with the server's. */
@@ -745,112 +684,40 @@ export function SmsRoutingCard({
     }
   }, [devices.length, router])
 
-  if (devices.length === 0) {
-    return (
-      <Card>
-        <CardHeader>
-          <CardTitle>SMS routing</CardTitle>
-          <CardDescription>
-            Send SMS from your own SIM card first, and keep the paid gateway as the
-            backup.
-          </CardDescription>
-        </CardHeader>
-        <CardContent className="flex flex-col gap-3 text-sm">
-          <p className="text-muted-foreground">
+  return (
+    <section aria-labelledby="sim-heading" className="flex flex-col gap-3">
+      <h3 id="sim-heading" className="text-sm font-semibold">
+        SIM
+      </h3>
+      {devices.length === 0 ? (
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-dashed p-4 text-sm">
+          <p className="max-w-prose text-muted-foreground">
             No device carries a SIM yet. Fit a SIM800L module to a door board, then turn
             on <span className="font-medium text-foreground">SIM modem</span> for that
-            device. Until then every SMS goes through
-            {gateway ? ` ${gateway.label}` : ' the gateway'}.
+            device.
           </p>
-          <div>
-            <Button variant="outline" size="sm" render={<Link href="/settings/devices" />}>
-              Go to Devices
-            </Button>
-          </div>
-        </CardContent>
-      </Card>
-    )
-  }
-
-  const primary =
-    devices.find((device) => device.status === 'active' && smsModemOnline(device.modem, now)) ??
-    devices[0]
-  const simOnline = primary.status === 'active' && smsModemOnline(primary.modem, now)
-  const maxTries = primary.modem?.max_sim_attempts ?? 2
-
-  return (
-    <Card>
-      <CardHeader>
-        <CardTitle className="flex flex-wrap items-center gap-2">
-          SMS routing
-          <OnlineBadge online={simOnline} />
-        </CardTitle>
-        <CardDescription>
-          SIM sends first; the gateway takes over when the SIM is offline, over its
-          daily limit, or fails {maxTries} {maxTries === 1 ? 'time' : 'times'}.
-        </CardDescription>
-      </CardHeader>
-
-      <CardContent className="flex flex-col gap-6">
-        <ol className="divide-y">
-          <PriorityRow
-            rank={1}
-            online={simOnline}
-            title={<>SIM · {primary.name}</>}
-            detail={
-              simOnline
-                ? `Online · last seen ${seenLabel(primary.modem?.last_seen_at ?? null, now)}`
-                : (primary.status === 'disabled'
-                    ? 'Device is disabled'
-                    : smsModemOfflineReason(primary.modem, now)) ?? 'Offline'
-            }
-          />
-          <PriorityRow
-            rank={2}
-            online={gateway?.active ?? false}
-            title={<>Paid gateway · {gateway ? gateway.label : 'none set up'}</>}
-            detail={
-              gateway ? (
-                gateway.active ? (
-                  'Takes whatever the SIM cannot send.'
-                ) : (
-                  'Paused. If the SIM is offline, nothing goes out.'
-                )
-              ) : (
-                <>
-                  No backup: if the SIM is offline, SMS wait.{' '}
-                  <a href="#sms-gateway" className="underline underline-offset-4">
-                    Connect a gateway below
-                  </a>
-                  .
-                </>
-              )
-            }
-          />
-        </ol>
-
-        {devices.map((device) => (
-          <ModemTile key={device.id} device={device} now={now} today={today} />
-        ))}
-
-        {devices.length > 1 ? (
-          <p className="text-xs text-muted-foreground">
-            More than one device has SIM modem on. One online SIM sends at a time; the
-            settings below are per device.
-          </p>
-        ) : null}
-
-        <div className="flex flex-col gap-6 border-t pt-6">
-          {devices.map((device) => (
-            <div key={device.id} className="flex flex-col gap-3">
-              {devices.length > 1 ? (
-                <h3 className="text-sm font-medium">{device.name}</h3>
-              ) : null}
-              <ModemSettingsForm device={device} />
-            </div>
-          ))}
+          <Button variant="outline" size="sm" render={<Link href="/settings/devices" />}>
+            Go to Devices
+          </Button>
         </div>
-      </CardContent>
-    </Card>
+      ) : (
+        <>
+          {devices.map((device) => (
+            <ModemTile
+              key={device.id}
+              device={device}
+              now={now}
+              today={today}
+              route={route}
+            />
+          ))}
+          {devices.length > 1 ? (
+            <p className="text-xs text-muted-foreground">
+              More than one device has SIM modem on. One online SIM sends at a time.
+            </p>
+          ) : null}
+        </>
+      )}
+    </section>
   )
 }

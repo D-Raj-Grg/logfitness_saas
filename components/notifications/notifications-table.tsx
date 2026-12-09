@@ -101,17 +101,10 @@ function ViaCell({
 
   if (row.provider) {
     return (
-      <div className="flex flex-col gap-1">
-        <span className="truncate text-sm">
-          {NOTIFICATION_PROVIDERS[row.provider] ?? row.provider.replace(/_/g, ' ')}
-        </span>
-        {/* Tried on the SIM first and handed over. */}
-        {row.sim_attempts > 0 ? (
-          <span className="text-xs text-muted-foreground">
-            after {row.sim_attempts} SIM {row.sim_attempts === 1 ? 'try' : 'tries'}
-          </span>
-        ) : null}
-      </div>
+      // One route per org and no fallback: a gateway row never came off the SIM.
+      <span className="truncate text-sm">
+        {NOTIFICATION_PROVIDERS[row.provider] ?? row.provider.replace(/_/g, ' ')}
+      </span>
     )
   }
 

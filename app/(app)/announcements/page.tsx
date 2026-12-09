@@ -1,13 +1,11 @@
-import Link from 'next/link'
-
 import { NewAnnouncementButton } from '@/components/announcements/announcement-composer'
 import { AnnouncementsTable } from '@/components/announcements/announcements-table'
 import { Pagination } from '@/components/app/pagination'
 import { LiveRefresh } from '@/components/notifications/live-refresh'
+import { SmsRouteBanner } from '@/components/notifications/sms-route-banner'
 import { requireRole } from '@/lib/auth'
 import { listAnnouncements } from '@/lib/db/announcements'
 import { listBranches } from '@/lib/db/branches'
-import { listNotificationProviders } from '@/lib/db/notifications'
 import { smsModemRemainingToday } from '@/lib/db/sms-modem'
 import { announcementListQuerySchema } from '@/lib/validation/announcements'
 
@@ -33,18 +31,13 @@ export default async function AnnouncementsPage({
   })
   const query = parsed.success ? parsed.data : announcementListQuerySchema.parse({})
 
-  const [result, branches, providers, simLeftToday] = await Promise.all([
+  const [result, branches, simLeftToday] = await Promise.all([
     listAnnouncements({ page: query.page, pageSize: query.pageSize }),
     listBranches(),
-    // Managers cannot read gateway rows -- RLS is owner-only -- so this comes
-    // back empty for them, and so does the banner.
-    staff.role === 'owner' ? listNotificationProviders() : Promise.resolve([]),
     // A hint for the composer, never a reason to fail the page: before the SIM
     // migration lands, or on any read error, it is simply left out.
     smsModemRemainingToday().catch(() => null),
   ])
-
-  const hasGateway = providers.some((provider) => provider.is_active)
 
   // How many messages on this page are still in flight. Nothing moving means
   // no polling at all, which is the common case a day after a closure notice.
@@ -71,18 +64,11 @@ export default async function AnnouncementsPage({
         />
       </div>
 
-      {staff.role === 'owner' && !hasGateway ? (
-        <div className="rounded-lg border border-dashed p-4 text-sm">
-          <p className="font-medium">No gateway is set up yet</p>
-          <p className="mt-1 text-muted-foreground">
-            An announcement can be written and queued, but nothing leaves the building
-            until an SMS account is connected.{' '}
-            <Link href="/settings/notifications" className="underline underline-offset-4">
-              Connect one
-            </Link>
-            .
-          </p>
-        </div>
+      {staff.role === 'owner' ? (
+        <SmsRouteBanner
+          orgId={staff.orgId}
+          idle="An announcement can be written and queued, but nothing leaves the building until it can."
+        />
       ) : null}
 
       <AnnouncementsTable rows={result.rows} />

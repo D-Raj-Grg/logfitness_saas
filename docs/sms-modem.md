@@ -1,7 +1,8 @@
 # SIM SMS gateway (SIM800L on a door board): contract
 
-The gym's own SIM sends SMS **first**; the paid gateway (SMSPasal/Sparrow/Aakash,
-`notification_providers`) is the **fallback**. The SIM sits on a device that is
+Each gym picks **one** SMS route (`orgs.settings.sms_route`): its own SIM **or** the
+paid gateway (SMSPasal/Sparrow/Aakash, `notification_providers`). There is **no
+fallback** between them (since 2026-12-10, see "Routing" below). The SIM sits on a device that is
 already a reader (`devices` row, `x-device-key`), today the women-gate NodeMCU
 (`firmware/door-lock-8266`). The modem **pulls** work; Postgres never calls it.
 
@@ -18,10 +19,10 @@ This flag marks a device that carries a SIM. Owners and managers toggle it throu
 |---|---|---|
 | device_id | uuid PK, FK devices(id, org_id) | |
 | org_id | uuid not null | RLS: staff read own org; writes only via RPC |
-| enabled | bool default true | false = SIM route off (everything goes via the gateway) |
+| enabled | bool default true | false = this modem claims nothing (SIM-route SMS wait, then give up) |
 | daily_limit | int default 300 (1..2000) | SMS *parts* the SIM may send per org day |
-| fallback_after_min | int default 10 (1..1440) | a queued SMS older than this goes to the gateway |
-| max_sim_attempts | int default 2 (1..5) | SIM failures before the gateway takes it |
+| fallback_after_min | int default 10 (1..1440) | **unused since 2026-12-10** (kept for `update_sms_modem_settings`) |
+| max_sim_attempts | int default 2 (1..5) | **unused since 2026-12-10** (see `sms_retry_max`) |
 | balance_ussd | text null (e.g. `*400#`) | `^[*#0-9]{2,20}$` |
 | last_seen_at | timestamptz | set by heartbeat |
 | fw | text | |
@@ -57,21 +58,61 @@ and sim_state = 'READY' and reg_state in ('home','roaming')`. The SQL helper is
 - RLS: staff read own org. Inserts only via `queue_device_command(p_device_id, p_command, p_args)`, for owner/manager only. That RPC refuses SMS commands on a device without `sms_modem`, and `test_sms` with an invalid number (uses `normalise_msisdn`). Every insert is audited.
 
 ### `notification_messages` additions
-- `route text check (route in ('sim','gateway'))`: null until claimed or sent
+- `route text check (route in ('sim','gateway'))`: null until claimed or sent; reset by "Send again"
+- `retry_window_started_at timestamptz not null default now()`: start of the give-up window. A trigger moves it
+  forward to `next_attempt_at` / `scheduled_for` when those are ahead (night-queued reminders, scheduled
+  announcements), so nothing is given up before it is due; Send again restarts it. Queued SMS already over a
+  lowered `sms_retry_max` fail at the next sweep as "Gave up after N tries".
+  (created_at at insert, reset to now() by `retry_notification`)
 - `device_id uuid`: the modem that claimed it
 - `sim_attempts int not null default 0`
 - `notification_provider` gets a new value `device_sim`
 
-### Routing rule (`send_notification_batch`, `channel = 'sms'` rows only)
-`send_notification_batch` **leaves an SMS row for the SIM** (does not claim it) when all of these hold:
-`sms_modem_online(org)` is not null, that modem's `sent_today < daily_limit`
-(after the day rollover), `sim_attempts < max_sim_attempts` and
-`created_at > now() - fallback_after_min`. Otherwise it goes the existing
-paid-gateway path, untouched, with `route = 'gateway'`.
+### Routing: one route per gym, no fallback (migration 20261210010000_sms_single_route)
+A welcome SMS once went to Sparrow (no token, so `skipped`) because the SIM was off for a
+minute: the old rule handed a row to the gateway whenever the modem was offline, the row
+was older than `fallback_after_min` or out of `max_sim_attempts`. The owner decided: **no
+fallback**. Org settings, written only through `set_org_setting` (owner only, `22023` on a
+bad value, `42501` for anyone else):
+
+| key | value | default when absent |
+|---|---|---|
+| `sms_route` | `"sim"` \| `"gateway"` | derived: `sim` if the org has an enabled `sms_modems` row on an active device with `devices.sms_modem`, else `gateway` (the migration wrote the derived value into every existing org) |
+| `sms_retry_max` | integer 1..10 | 4 |
+| `sms_give_up_hours` | integer 1..72 | 24 |
+
+- `sms_route(org) returns text` (staff-callable, security invoker: another org's staff get
+  null). `sms_retry_max(org)`, `sms_give_up_hours(org)` are internal.
+- `sms_left_for_sim(...)` is now just `channel = 'sms' and sms_route(org) = 'sim'`.
+  `send_notification_batch` never claims a SIM-route SMS; `sms_modem_claim` never claims a
+  gateway-route one. A SIM-route SMS waits through an offline SIM, a used-up daily limit
+  or failures, until it is sent, runs out of tries or gives up.
+- `org_can_send(org, 'sms')`: route `sim` -> an enabled modem on an active device; route
+  `gateway` -> an active sms provider row. Other channels unchanged.
+- **Retries:** every try (SIM or gateway) counts in `attempts`. After a failed try the
+  row is requeued with `next_attempt_at = now() + backoff(attempts)`, backoff = 1, 5, 15,
+  60 minutes, then 60. At `attempts >= sms_retry_max` it is `failed`, `last_error =
+  'Gave up after N tries: <error>'` (SIM report and SIM stale reaper; the gateway reaper
+  uses the same limit and backoff for SMS, while email/Viber keep 4 tries and 5/25/125 min).
+- **Permanent SIM errors** fail at once with the device's text (`sms_error_is_permanent`,
+  case-insensitive): `invalid number`, `invalid phone`, `unassigned`, `barred`,
+  `+CMS ERROR: 1` (unassigned number), `+CMS ERROR: 21` (transfer rejected).
+- **Sweeps** (`sweep_sms_give_up()`, run at the start of every `send_notification_batch`,
+  i.e. every minute; the cron command is unchanged):
+  - queued SMS whose number `normalise_msisdn` rejects -> `failed`, `Not a valid phone number`;
+  - queued SMS with `now() >= retry_window_started_at + sms_give_up_hours` -> `failed`,
+    `SIM offline for N hours` when the route is `sim` and no modem is online, else
+    `Gave up after N hours`.
+- **Send again** (`retry_notification`) resets `attempts`, `sim_attempts`, `route`,
+  `provider`, `device_id`, `request_id`, `provider_status`, `provider_message_id`,
+  `sim_refs`, `sim_refs_done`, `delivery_status`, `delivered_at`, `last_error`, and sets
+  `retry_window_started_at = next_attempt_at = now()`, so the row follows the org's
+  current route.
 
 The stale-`sending` reaper treats `provider = 'device_sim'` rows separately (there is
 no pg_net response to wait for). A row claimed more than 10 min ago with no report goes
-back to `queued`, and if `sim_attempts >= max_sim_attempts` it is left for the gateway.
+back to `queued` with the backoff, or `failed` once it has had `sms_retry_max` tries. It
+stays the SIM's.
 
 ## Device RPCs (service_role only; every one takes `p_key_hash` = sha256 hex of the device key)
 
@@ -85,18 +126,21 @@ in the same way `rfid_sync_cards` does. Every call also bumps `devices.last_seen
   "server_time":epoch,"commands":[{"id","command","args"}]}`. The returned commands become `picked`.
 - `sms_modem_claim(p_key_hash, p_limit int) returns jsonb`. `p_limit` is 1..10.
   It claims due rows (`status='queued'`, `next_attempt_at <= now()`, channel `sms`,
-  same org, `sim_attempts < max_sim_attempts`, created within `fallback_after_min`)
-  oldest first, `FOR UPDATE SKIP LOCKED`, and caps them by the remaining `daily_limit`.
+  same org, org route `sim`, `attempts < sms_retry_max`, inside the give-up window, valid
+  number) oldest first, `FOR UPDATE SKIP LOCKED`, and caps them by the remaining `daily_limit`.
   Claimed rows get `status='sending'`, `provider='device_sim'`, `route='sim'`,
   `device_id`, `sim_attempts+1`, `attempts+1`, `sent_at=now()`.
   Returns `{"decision":"ok","messages":[{"id","to","body"}]}`. `to` is E.164 without `+`, as
-  stored (`977XXXXXXXXXX`). An empty list when the modem is disabled or paused.
+  stored (`977XXXXXXXXXX`). An empty list when the modem is disabled or paused, or the
+  org's route is `gateway`.
 - `sms_modem_report(p_key_hash, p_results jsonb) returns jsonb`. `p_results` =
   `[{"id","ok":bool,"parts":int,"ref":text?,"error":text?}]`, max 20.
   - Only rows `sending` + `device_sim` + this device are touched.
   - ok → `status='sent'`, `provider_message_id=ref`, `last_error=null`, and `sent_today += parts`.
-  - fail → `status='queued'`, `next_attempt_at=now()`, `last_error=error`. After `max_sim_attempts`
-    the routing rule hands the row to the gateway on the next batch.
+  - fail → a permanent error (see Routing) → `failed`, `last_error=error`; else at
+    `attempts >= sms_retry_max` → `failed`, `last_error='Gave up after N tries: error'`;
+    else `queued`, `next_attempt_at=now()+backoff(attempts)`, `last_error=error`. Never
+    handed to the gateway.
   - Returns `{"decision":"ok","updated":n}`.
 - `sms_modem_command_done(p_key_hash, p_id uuid, p_ok bool, p_result text) returns jsonb`.
   Sets `done`/`failed` + `result`. A `check_balance` result also goes into
@@ -158,7 +202,7 @@ Built 2026-12-06 in migrations `20261206120000`–`20261206120400`, the Edge Fun
 - **Heartbeat** returns at most 5 commands per call. It returns commands even when the modem is disabled or paused, because they are maintenance. A missing `paused` keeps the stored value. A missing `last_error` keeps the stored value, and an explicit `null` clears it. `csq` outside 0..31 is stored as 99.
 - **Return shapes.** `sms_modem_command_done` returns `{"decision":"ok","updated":0|1}`. `updated` is 0 for an unknown command id or another device's command. `sms_modem_report` silently skips malformed items, other devices' rows and rows that are no longer `sending`. A second report for the same row counts 0.
 - **`parts`** is clamped to 1..10 and defaults to 1. An ok report sets `sent_at = now()`, the delivery time. The claim time is overwritten.
-- **Attempts budget.** A SIM claim adds 1 to both `sim_attempts` and the shared `attempts`. The gateway reaper still fails a row once `attempts >= 4`. With the default `max_sim_attempts = 2`, the gateway therefore gets 2 tries. With `max_sim_attempts = 5`, it gets 1.
+- **Attempts budget.** *(Superseded 2026-12-10: one route per row, `sms_retry_max` tries in total; see Routing.)* A SIM claim adds 1 to both `sim_attempts` and the shared `attempts`. The gateway reaper used to fail a row once `attempts >= 4`, so with `max_sim_attempts = 2` the gateway got 2 tries.
 - **Gateway after SIM.** When `send_notification_batch` claims a row that a SIM tried, it sets `route='gateway'` and resets `provider` from `device_sim` to null until the gateway is chosen. It keeps `device_id` and `sim_attempts`, so the delivery log can still show which SIM tried. The batch sets `route='gateway'` on every row it claims, on every channel, not only SMS.
 - **Several modems in one org.** `sms_modem_online` prefers a modem with room under its daily limit, then the most recently seen one. Claim checks only the calling modem's own limits.
 - **Console RPCs.** `update_sms_modem_settings` treats a null argument as "leave as is" and `p_balance_ussd = ''` as clear. It needs `sms_modem = true`. Turning `set_device_sms_modem` off keeps the `sms_modems` row, so the settings survive. Every console RPC returns jsonb: `set_device_sms_modem` returns the device row minus `key_hash`, `update_sms_modem_settings` returns the `sms_modems` row, and `queue_device_command` returns the `device_commands` row. Audit rows go to `audit_log` with entity `devices` (`{sms_modem}` before/after), `sms_modems` (settings before/after) and `device_commands` (INSERT).

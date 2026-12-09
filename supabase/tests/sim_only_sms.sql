@@ -1,9 +1,11 @@
--- SIM-only SMS (migration 20261208140000_sim_only_sms): an org with an enabled
--- SIM modem and no paid gateway can queue SMS; the desk's send works; the batch
--- leaves the row for the SIM (even while the modem is offline) for 24 hours;
--- the SIM claims a row older than the 10-minute fallback window; email stays
--- refused; a paid gateway restores the normal fallback rule; a disabled modem
--- means nothing can send.
+-- SIM-only SMS (migration 20261208140000_sim_only_sms, reworked by
+-- 20261210010000_sms_single_route): an org with an enabled SIM modem and no
+-- paid gateway derives the 'sim' route and can queue SMS; the desk's send
+-- works; the batch leaves the row for the SIM (even while the modem is
+-- offline) whatever its age -- the give-up sweep, not the routing, ends it;
+-- the SIM claims an old row; email stays refused; adding a paid gateway does
+-- not change the route (only the owner's sms_route setting does); a disabled
+-- modem means nothing can send.
 --
 -- Seeds one org, asserts, then removes its fixtures. A failed assertion aborts.
 --
@@ -46,15 +48,15 @@ begin
   assert public.sms_sim_only(org_a), 'org with a modem and no gateway is not sim-only';
   assert public.sms_modem_online(org_a) is null, 'precondition: modem is offline';
 
-  -- the batch leaves it for the (offline) SIM for 24 h, then lets it go
+  -- the route is the SIM: the batch leaves every SMS for the (offline) SIM,
+  -- whatever its age or attempts (no fallback)
+  assert public.sms_route(org_a) = 'sim', 'a modem and no gateway does not derive the sim route';
   assert public.sms_left_for_sim(org_a, 'sms', 0, now() - interval '3 hours', '9841000001'),
     'sim-only: an SMS was not left for an offline SIM';
-  assert not public.sms_left_for_sim(org_a, 'sms', 0, now() - interval '25 hours', '9841000001'),
-    'sim-only: an SMS older than 24 h was still left for the SIM';
-  assert not public.sms_left_for_sim(org_a, 'sms', 2, now(), '9841000001'),
-    'sim-only: an SMS out of SIM attempts was still left for the SIM';
-  assert not public.sms_left_for_sim(org_a, 'sms', 0, now(), '01-5550000'),
-    'sim-only: a landline was left for the SIM';
+  assert public.sms_left_for_sim(org_a, 'sms', 0, now() - interval '25 hours', '9841000001'),
+    'sim-only: an old SMS fell back to the gateway';
+  assert public.sms_left_for_sim(org_a, 'sms', 2, now(), '9841000001'),
+    'sim-only: an SMS with SIM attempts fell back to the gateway';
   assert not public.sms_left_for_sim(org_a, 'email', 0, now(), 'a@b.test'),
     'sim-only: email was left for the SIM';
 
@@ -89,7 +91,7 @@ begin
   assert (select status from public.notification_messages where id = msg.id) = 'queued',
     'the gateway batch took a sim-only SMS';
 
-  -- the SIM claims it once it is 30 minutes old (past the 10-minute fallback window)
+  -- the SIM claims it at 30 minutes old (the old 10-minute fallback window is gone)
   update public.notification_messages set created_at = now() - interval '30 minutes' where id = msg.id;
   execute 'set local role service_role';
   result := public.sms_modem_claim(v_hash, 5);
@@ -99,12 +101,18 @@ begin
     format('the SIM did not claim a 30-minute-old sim-only SMS: %s', result);
   assert (select route from public.notification_messages where id = msg.id) = 'sim', 'claimed row not routed to sim';
 
-  -- a paid gateway restores the normal rule: offline modem -> the gateway takes it
+  -- a paid gateway alone does not move the route; the owner's setting does
   insert into public.notification_providers (org_id, channel, provider, sender_id)
   values (org_a, 'sms', 'log_only', 'SimOnly');
-  assert not public.sms_sim_only(org_a), 'still sim-only with a gateway';
+  assert public.sms_sim_only(org_a), 'adding a gateway changed the derived route';
+  assert public.sms_left_for_sim(org_a, 'sms', 0, now(), '9841000001'),
+    'with a gateway, an offline modem lost the SMS (no fallback)';
+  update public.orgs set settings = coalesce(settings, '{}'::jsonb) || '{"sms_route":"gateway"}'
+   where id = org_a;
+  assert not public.sms_sim_only(org_a), 'sms_route=gateway is still sim-only';
   assert not public.sms_left_for_sim(org_a, 'sms', 0, now(), '9841000001'),
-    'with a gateway, an offline modem was still left the SMS';
+    'sms_route=gateway still left the SMS for the SIM';
+  update public.orgs set settings = settings - 'sms_route' where id = org_a;
   delete from public.notification_providers where org_id = org_a;
 
   -- a disabled modem: nothing can send again

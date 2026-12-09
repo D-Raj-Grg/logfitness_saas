@@ -577,3 +577,108 @@ export async function sendNotificationNow(
     skippedRecent: Number(raw.skipped_recent ?? 0),
   }
 }
+
+// --------------------------------------------------------------------------
+// SMS route (org setting `sms_route`): one route per org, no fallback.
+// --------------------------------------------------------------------------
+
+export type SmsRoute = 'sim' | 'gateway'
+
+export type SmsSendingStatus = {
+  /** The effective route: the owner's setting, or the database's default. */
+  route: SmsRoute
+  /** Whether an SMS queued now has something to go out on. */
+  canSend: boolean
+  /** The SIM route: is a modem enabled on an active device? */
+  simConfigured: boolean
+  /** The SIM route: a modem is set up but none is online (including never seen). */
+  simOffline: boolean
+  /** The SIM route: when the online modem was last heard from, if none is online. */
+  simOfflineSince: string | null
+}
+
+/**
+ * The generated types may not carry `sms_route` yet (it ships with the
+ * single-route migration), so the call goes through an untyped view of rpc.
+ */
+type UntypedRpc = (
+  fn: string,
+  args: Record<string, unknown>
+) => PromiseLike<{ data: unknown; error: { message: string; code?: string } | null }>
+
+/**
+ * Which route SMS takes for this org and whether it can send at all. Asks the
+ * database (`sms_route`, `org_can_send`) and, if either RPC is not callable by
+ * this role, works the same answer out from the rows the owner can read --
+ * the banner is a hint, and it must never take the page down.
+ */
+export async function getSmsSendingStatus(
+  orgId: string,
+  input: {
+    settings: unknown
+    providers: NotificationProviderRow[]
+    modems: {
+      status: 'active' | 'disabled'
+      modem: { enabled: boolean; last_seen_at: string | null } | null
+    }[]
+    simOnline: boolean
+  }
+): Promise<SmsSendingStatus> {
+  const supabase = await createClient()
+  const rpc = supabase.rpc.bind(supabase) as unknown as UntypedRpc
+
+  const simConfigured = input.modems.some(
+    (device) => device.status === 'active' && device.modem?.enabled
+  )
+
+  const [routeResult, canSendResult] = await Promise.all([
+    rpc('sms_route', { p_org_id: orgId }),
+    rpc('org_can_send', { p_org_id: orgId, p_channel: 'sms' }),
+  ])
+
+  let route: SmsRoute
+  if (!routeResult.error && (routeResult.data === 'sim' || routeResult.data === 'gateway')) {
+    route = routeResult.data
+  } else {
+    const bag = input.settings
+    const stored =
+      typeof bag === 'object' && bag !== null && !Array.isArray(bag)
+        ? (bag as Record<string, unknown>).sms_route
+        : undefined
+    route = stored === 'sim' || stored === 'gateway' ? stored : simConfigured ? 'sim' : 'gateway'
+  }
+
+  let canSend: boolean
+  if (!canSendResult.error && typeof canSendResult.data === 'boolean') {
+    canSend = canSendResult.data
+  } else {
+    canSend =
+      route === 'sim'
+        ? simConfigured
+        : input.providers.some((provider) => provider.channel === 'sms' && provider.is_active)
+  }
+
+  // A gateway with no token sends nothing either, whatever is_active says.
+  if (canSend && route === 'gateway') {
+    const active = input.providers.find(
+      (provider) => provider.channel === 'sms' && provider.is_active
+    )
+    canSend = active ? await notificationHasCredential(active.id).catch(() => true) : false
+  }
+
+  const lastSeen = input.modems
+    .filter((device) => device.status === 'active' && device.modem?.enabled)
+    .map((device) => device.modem?.last_seen_at ?? null)
+    .filter((value): value is string => value !== null)
+    .sort()
+    .at(-1)
+
+  return {
+    route,
+    canSend,
+    simConfigured,
+    simOffline: route === 'sim' && simConfigured && !input.simOnline,
+    simOfflineSince:
+      route === 'sim' && simConfigured && !input.simOnline ? (lastSeen ?? null) : null,
+  }
+}

@@ -10,8 +10,6 @@ export type SmsModemStatus = {
   enabled: boolean
   paused: boolean
   daily_limit: number
-  fallback_after_min: number
-  max_sim_attempts: number
   balance_ussd: string | null
   last_seen_at: string | null
   fw: string | null
