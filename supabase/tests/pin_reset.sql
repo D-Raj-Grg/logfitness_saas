@@ -365,3 +365,60 @@ begin
   raise notice 'pin_reset hardening: all assertions passed';
 end;
 $$;
+
+-- Final review: caps never drop a real ask; a failed PIN text re-opens it.
+do $$
+declare
+  org_a uuid := 'e1e1e1e1-1111-1111-1111-111111111111';
+  br_a1 uuid := 'e1b00000-0000-0000-0000-000000000001';
+  m1 uuid; m2 uuid; n int; i int; mid uuid;
+begin
+  insert into public.orgs (id, name, slug, settings) values (org_a, 'Rho Fitness', 'rho-reset-test', '{"pin_reset_auto_sms": true}');
+  insert into public.branches (id, org_id, name) values (br_a1, org_a, 'Rho One');
+  insert into public.members (org_id, home_branch_id, full_name, phone) values (org_a, br_a1, 'Reset One', '9841100001') returning id into m1;
+  insert into public.members (org_id, home_branch_id, full_name, phone) values (org_a, br_a1, 'Reset Two', '9841100002') returning id into m2;
+  insert into public.notification_providers (org_id, channel, provider, sender_id) values (org_a, 'sms', 'log_only', 'RhoReset');
+
+  -- org cap (30 asks/hour) reached: filed, not texted
+  for i in 1..30 loop
+    insert into public.members (org_id, home_branch_id, full_name, phone)
+      values (org_a, br_a1, 'Flood ' || i, '98412' || lpad(i::text, 5, '0')) returning id into mid;
+    insert into public.pin_reset_requests (org_id, member_id) values (org_a, mid);
+  end loop;
+  execute 'set local role service_role';
+  perform public.public_pin_reset_request('rho-reset-test', '9841100001');
+  execute 'reset role';
+  select count(*) into n from public.pin_reset_requests where member_id = m1 and status = 'pending';
+  assert n = 1, 'a real ask was dropped at the org cap';
+  select count(*) into n from public.notification_messages where member_id = m1;
+  assert n = 0, 'texted a PIN past the org cap';
+
+  -- daily cap (20 PIN texts/day) reached: filed, not texted
+  delete from public.pin_reset_requests where org_id = org_a;
+  for i in 1..20 loop
+    insert into public.notification_messages (org_id, channel, event, to_address, body, dedupe_key)
+    values (org_a, 'sms', 'pin_reset', '9841299999', 'x: PIN ******', 'cap-test-' || i);
+  end loop;
+  execute 'set local role service_role';
+  perform public.public_pin_reset_request('rho-reset-test', '9841100002');
+  execute 'reset role';
+  select count(*) into n from public.notification_messages where member_id = m2;
+  assert n = 0, 'texted past the daily auto-SMS cap';
+  select count(*) into n from public.pin_reset_requests where member_id = m2 and status = 'pending';
+  assert n = 1, 'daily cap dropped the request';
+
+  -- a failed PIN text re-opens the request
+  delete from public.notification_messages where org_id = org_a;
+  execute 'set local role service_role';
+  perform public.public_pin_reset_request('rho-reset-test', '9841100001');
+  execute 'reset role';
+  select count(*) into n from public.pin_reset_requests where member_id = m1 and status = 'pending';
+  assert n = 0, 'auto send left m1 pending';
+  update public.notification_messages set status = 'failed' where member_id = m1;
+  select count(*) into n from public.pin_reset_requests where member_id = m1 and status = 'pending';
+  assert n = 1, 'a failed PIN text did not re-open the request';
+
+  delete from public.orgs where id = org_a;
+  raise notice 'pin_reset caps: all assertions passed';
+end;
+$$;

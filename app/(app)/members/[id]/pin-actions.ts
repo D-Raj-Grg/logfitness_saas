@@ -29,6 +29,9 @@ const BAD_MEMBER = 'That member could not be found.'
 
 function revalidateMember(memberId: string) {
   revalidatePath(`/members/${memberId}`)
+  // A new PIN closes the member's PIN reset request (database trigger).
+  revalidatePath('/members/requests')
+  revalidatePath('/')
 }
 
 /** Best effort: a failed status read must not hide a PIN that was just made. */

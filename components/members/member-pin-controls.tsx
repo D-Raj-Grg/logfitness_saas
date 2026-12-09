@@ -138,7 +138,7 @@ export function MemberPinControls({
         setError(result.error)
         return
       }
-      toast.success(`New PIN sent to ${result.to}`)
+      toast.success(`New PIN queued by SMS to ${result.to}. If it does not arrive, it shows up again under Member requests.`)
       // The PIN was never here; only the status moved (new PIN, lock cleared).
       absorb(await getMemberPinStatus(memberId))
       close()

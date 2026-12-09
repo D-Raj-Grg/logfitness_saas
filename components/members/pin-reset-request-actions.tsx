@@ -41,7 +41,7 @@ function SendPinSmsDialog({
         return
       }
       setOpen(false)
-      toast.success(`New PIN sent to ${result.to}`)
+      toast.success(`New PIN queued by SMS to ${result.to}. If it does not arrive, the request comes back here.`)
     })
   }
 

@@ -242,7 +242,7 @@ export default async function RenewalRequestsPage({
             Members who tapped &ldquo;Forgot your PIN?&rdquo; in the app. Sending or handing over
             a new PIN closes the request by itself.
             {autoSms
-              ? ' Auto-send is on, so the ones listed here could not be texted (no mobile, no SMS route, or already texted today).'
+              ? ' Auto-send is on, so the ones listed here were not texted: no mobile, no SMS route, already texted today, a daily or hourly limit was reached, the text failed, or they asked before auto-send was on.'
               : null}
           </p>
         </div>
