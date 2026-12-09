@@ -2686,6 +2686,80 @@ export type Database = {
           },
         ]
       }
+      pin_reset_requests: {
+        Row: {
+          created_at: string
+          delivery: string | null
+          handled_at: string | null
+          handled_by: string | null
+          id: string
+          last_requested_at: string
+          member_id: string
+          org_id: string
+          request_count: number
+          requested_at: string
+          status: Database["public"]["Enums"]["pin_reset_request_status"]
+          updated_at: string
+        }
+        Insert: {
+          created_at?: string
+          delivery?: string | null
+          handled_at?: string | null
+          handled_by?: string | null
+          id?: string
+          last_requested_at?: string
+          member_id: string
+          org_id: string
+          request_count?: number
+          requested_at?: string
+          status?: Database["public"]["Enums"]["pin_reset_request_status"]
+          updated_at?: string
+        }
+        Update: {
+          created_at?: string
+          delivery?: string | null
+          handled_at?: string | null
+          handled_by?: string | null
+          id?: string
+          last_requested_at?: string
+          member_id?: string
+          org_id?: string
+          request_count?: number
+          requested_at?: string
+          status?: Database["public"]["Enums"]["pin_reset_request_status"]
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "pin_reset_requests_handled_by_fkey"
+            columns: ["handled_by", "org_id"]
+            isOneToOne: false
+            referencedRelation: "staff"
+            referencedColumns: ["id", "org_id"]
+          },
+          {
+            foreignKeyName: "pin_reset_requests_member_fkey"
+            columns: ["member_id", "org_id"]
+            isOneToOne: false
+            referencedRelation: "member_overview"
+            referencedColumns: ["id", "org_id"]
+          },
+          {
+            foreignKeyName: "pin_reset_requests_member_fkey"
+            columns: ["member_id", "org_id"]
+            isOneToOne: false
+            referencedRelation: "members"
+            referencedColumns: ["id", "org_id"]
+          },
+          {
+            foreignKeyName: "pin_reset_requests_org_id_fkey"
+            columns: ["org_id"]
+            isOneToOne: false
+            referencedRelation: "orgs"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       renewal_requests: {
         Row: {
           card_stock_id: string | null
@@ -4247,6 +4321,10 @@ export type Database = {
         Returns: Json
       }
       generate_class_sessions: { Args: { p_class_id: string }; Returns: number }
+      handle_pin_reset_request: {
+        Args: { p_request_id: string }
+        Returns: undefined
+      }
       handle_renewal_request: {
         Args: {
           p_note?: string
@@ -4972,6 +5050,10 @@ export type Database = {
         Args: { p_left_on?: string; p_member_id: string; p_reason?: string }
         Returns: Json
       }
+      send_member_pin_sms: {
+        Args: { p_member_id: string }
+        Returns: Json
+      }
       set_member_pin: {
         Args: { p_member_id: string; p_pin?: string }
         Returns: Json
@@ -5163,6 +5245,7 @@ export type Database = {
         | "payment_received"
         | "dues_cleared"
         | "membership_renewed"
+        | "pin_reset"
       notification_provider:
         | "sparrow_sms"
         | "aakash_sms"
@@ -5184,6 +5267,7 @@ export type Database = {
       payment_method: "cash" | "esewa" | "khalti" | "fonepay" | "bank" | "card"
       plan_type: "time" | "session_pack"
       pt_session_status: "scheduled" | "completed" | "cancelled"
+      pin_reset_request_status: "pending" | "done" | "rejected"
       renewal_request_status: "pending" | "done" | "rejected"
       staff_role: "owner" | "manager" | "front_desk" | "trainer"
       staff_status: "invited" | "active" | "inactive"
@@ -5375,6 +5459,7 @@ export const Constants = {
         "payment_received",
         "dues_cleared",
         "membership_renewed",
+        "pin_reset",
       ],
       notification_provider: [
         "sparrow_sms",
@@ -5399,6 +5484,7 @@ export const Constants = {
       payment_method: ["cash", "esewa", "khalti", "fonepay", "bank", "card"],
       plan_type: ["time", "session_pack"],
       pt_session_status: ["scheduled", "completed", "cancelled"],
+      pin_reset_request_status: ["pending", "done", "rejected"],
       renewal_request_status: ["pending", "done", "rejected"],
       staff_role: ["owner", "manager", "front_desk", "trainer"],
       staff_status: ["invited", "active", "inactive"],

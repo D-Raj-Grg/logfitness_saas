@@ -43,6 +43,8 @@ export const NOTIFICATION_EVENTS = {
   payment_received: 'Payment receipt',
   dues_cleared: 'Balance cleared',
   membership_renewed: 'Membership renewed',
+  // Not a template: the database writes the body and masks the PIN once sent.
+  pin_reset: 'App PIN reset',
 } as const
 
 export const NOTIFICATION_CHANNELS = {

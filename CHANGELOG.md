@@ -54,6 +54,28 @@ Two conventions worth knowing while reading:
 
 ---
 
+## 2026-12-09 — Forgot PIN: requests, SMS delivery, auto-send (branch `feat/pin-reset`)
+
+### Added
+
+- **Forgot PIN.** Members ask from the app's sign-in screen (Edge Function `pin-reset`); the desk sees
+  "App PIN resets" on Member requests, a badge, a dashboard card and a live toast, and can text a new
+  PIN to the phone on record (never shown to staff) or hand one over. Owner setting "Auto-send a new
+  PIN by SMS when a member asks" texts it automatically, at most once a day per member.
+
+### Database
+
+- `pin_reset_requests`, `pin_reset` event, `public_pin_reset_request`, `send_member_pin_sms`,
+  `handle_pin_reset_request`, `pin_reset_auto_sms` setting (migrations `20261209150000`, `150100`, `20261210040000`..`040003`).
+
+### Security
+
+- A texted PIN is hidden from staff while queued, scrubbed to `******` once final (incl. failed), masked
+  on the Phone page, and cannot be re-queued. The public endpoint answers the same for members and
+  strangers, with a fixed reply floor against timing.
+
+---
+
 ## 2026-12-08 — Women gate opens: low-trigger relay (fw 8266-1.2.1)
 
 ### Fixed

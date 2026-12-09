@@ -276,6 +276,8 @@ Context: `PLANNING.md` (architecture) · `docs/PRD.md` (product).
 
 ## Discovered
 
+- [ ] **2026-12-09** `renewal_requests` (and likely other tables) still carry Supabase's default TRUNCATE grant to anon/authenticated; TRUNCATE bypasses RLS. Revoke across the schema.
+- [ ] **2026-12-09** Advisor: `unconvert_visitors_of_deleted_member()` is executable by anon (security definer).
 - [x] **2026-12-08** Women-gate relay is low-trigger: fw 8266-1.2.1 drives it open-drain; door opens on taps.
 - [x] **2026-12-08** Settings -> Notifications: "Send now" for renewal, dues, birthday, visitor follow-up (owner; skip-or-include recently reminded). Tested: `supabase/tests/send_now.sql`.
 - [ ] Women-gate ESP8266 still OOMs (~4.4 KB heap under TLS; SIM init alloc fails) and reboots every few minutes. Serialise SIM work with TLS calls or shrink buffers.
@@ -429,6 +431,21 @@ Plan: free freezes defer renewal cash (live: 10 freezes, 60 days, about Rs 5,180
 - [ ] With a renewal already queued, `member_overview` picks the upcoming row as current, so the panel hides Freeze for the active membership (pre-existing current-membership choice). Freeze before renewing, or teach the panel to offer the active row.
 - [ ] Unfreeze shifts queued renewals the caller can update under RLS; a renewal sold at a branch the front desk does not work stays put. Rare; move the shift into a security definer helper if it shows up.
 - [ ] Later, if wanted: paid freeze beyond the free days (charge + invoice + payment RPC).
+
+### Forgot PIN / PIN reset requests (2026-12-09)
+
+Spec `docs/superpowers/specs/2026-12-09-pin-reset-design.md`, plan `docs/superpowers/plans/2026-12-09-pin-reset.md`.
+
+- [x] `pin_reset_requests` (one pending per member, staff read at reachable branches, realtime, TRUNCATE revoked) + `notification_event` `pin_reset`. Migrations `20261209150000`..`150100`.
+- [x] `public_pin_reset_request` (service role; same answer for unknown members; org cap 30/h; auto-send once per member per 24 h), `send_member_pin_sms`, `handle_pin_reset_request`, close-on-new-PIN trigger, `set_org_setting('pin_reset_auto_sms')` owner-only. Migration `20261210040000`.
+- [x] PIN never stays readable: pin_reset rows hidden from staff until final; body scrubbed on sent/skipped/cancelled/failed; Phone page readers mask it; a scrubbed PIN SMS cannot be re-queued; texted PIN keeps `lock_level`. Migrations `20261210040001`..`040003`.
+- [x] Edge Function `pin-reset` (verify_jwt false, per-IP 5 asks/h + 60 junk/h, ≥1.2 s reply floor). Deployed v2, prod smoke ok.
+- [x] Console: Member requests page "App PIN resets", badge, dashboard card, live toast; member PIN dialog "Send new PIN by SMS"; Settings toggle.
+- [x] Gate: `supabase/tests/pin_reset.sql` (run via MCP rollback trick).
+- [ ] Browser check of console screens with a seeded request (not done by the build).
+- [ ] Members' app 1.2 with the Forgot PIN sheet (branch `feat/pin-reset` in `logfitness_membership_flutter`) after 1.1 clears review.
+- [ ] If abuse shows up: keep the old PIN valid until the texted one is first used (pending PIN in `member_pins`, promote in `verify_member_pin`).
+- [ ] `phone_thread` / `phone_conversations` were patched in place to mask PINs; any future redefinition must keep the `pin_reset` mask.
 
 ### Gym schedule, attendance calendar, renewal read (backend B1, 2026-11-09)
 

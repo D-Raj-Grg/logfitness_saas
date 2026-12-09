@@ -6,6 +6,7 @@ import {
   RecentMembershipsPanel,
   RecentPaymentsPanel,
   RecentVisitorsPanel,
+  PinResetRequestsPanel,
   RenewalRequestsPanel,
 } from '@/components/dashboard/activity-panels'
 import { BranchTable } from '@/components/dashboard/branch-table'
@@ -110,6 +111,11 @@ export default async function DashboardPage({
         {memberLists ? (
           <Suspense key={`renewals-${scope.label}`} fallback={<ChartSkeleton className="[&>*:last-child]:h-[150px]" />}>
             <RenewalRequestsPanel branchIds={scope.branchIds} />
+          </Suspense>
+        ) : null}
+        {memberLists ? (
+          <Suspense key={`pin-resets-${scope.label}`} fallback={<ChartSkeleton className="[&>*:last-child]:h-[150px]" />}>
+            <PinResetRequestsPanel branchIds={scope.branchIds} />
           </Suspense>
         ) : null}
         {charts ? (

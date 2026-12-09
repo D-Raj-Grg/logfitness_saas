@@ -340,6 +340,7 @@ export default async function MemberProfilePage({
               memberId={id}
               fullName={overview.full_name}
               initialStatus={pinStatus}
+              phone={overview.phone}
             />
             <MemberCardAccess
               memberId={id}

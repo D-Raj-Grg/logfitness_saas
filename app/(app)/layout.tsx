@@ -9,10 +9,12 @@ import {
   SidebarTrigger,
 } from '@/components/ui/sidebar'
 import { PhoneLiveAlerts } from '@/components/phone/phone-live-alerts'
+import { PinResetLiveAlerts } from '@/components/pin-reset/pin-reset-live-alerts'
 import { RenewalLiveAlerts } from '@/components/renewals/renewal-live-alerts'
 import { Skeleton } from '@/components/ui/skeleton'
 import { requireStaff, type CurrentStaff } from '@/lib/auth'
 import { phoneUnreadCounts } from '@/lib/db/phone'
+import { countPendingPinResetRequests } from '@/lib/db/pin-reset-requests'
 import { countPendingRenewalRequests } from '@/lib/db/renewal-requests'
 import { countNewAppBookings } from '@/lib/db/visitors'
 import { canUsePhone, canViewMembers } from '@/lib/roles'
@@ -34,7 +36,7 @@ async function BranchSwitcherSlot({ staff }: { staff: CurrentStaff }) {
 
 /**
  * The sidebar paints at once with no badge; this swaps in the same sidebar with
- * the pending-renewal and new app-booking counts once they land. The counts
+ * the pending member-request (renewal + PIN reset) and new app-booking counts once they land. The counts
  * follow the branch the header switcher remembers (its cookie), like every
  * other list. A failed count shows no badge rather than taking the navigation
  * down.
@@ -42,8 +44,9 @@ async function BranchSwitcherSlot({ staff }: { staff: CurrentStaff }) {
 async function AppSidebarSlot({ staff }: { staff: CurrentStaff }) {
   const scope = await resolveBranchScope({}, staff)
   // Phone is the owner's and managers' only; the RPC refuses everyone else.
-  const [renewalRequests, visitRequests, phone] = await Promise.all([
+  const [renewals, pinResets, visitRequests, phone] = await Promise.all([
     countPendingRenewalRequests(scope.branchIds).catch(() => 0),
+    countPendingPinResetRequests(scope.branchIds).catch(() => 0),
     countNewAppBookings(scope.branchIds).catch(() => 0),
     canUsePhone(staff)
       ? phoneUnreadCounts()
@@ -51,6 +54,8 @@ async function AppSidebarSlot({ staff }: { staff: CurrentStaff }) {
           .catch(() => 0)
       : Promise.resolve(0),
   ])
+  // Both kinds of member request live on /members/requests; one badge sums them.
+  const renewalRequests = renewals + pinResets
   return <AppSidebar staff={staff} badges={{ renewalRequests, visitRequests, phone }} />
 }
 
@@ -82,6 +87,7 @@ export default async function AppLayout({
         )}
       </div>
       {canViewMembers(staff) ? <RenewalLiveAlerts /> : null}
+      {canViewMembers(staff) ? <PinResetLiveAlerts /> : null}
       {canUsePhone(staff) ? <PhoneLiveAlerts /> : null}
       <SidebarInset>
         <header className="flex h-14 min-w-0 shrink-0 items-center gap-2 border-b px-4 print:hidden">

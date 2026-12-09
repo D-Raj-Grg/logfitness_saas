@@ -59,6 +59,7 @@ const EVENT_LABELS: Record<NotificationMessageRow['event'], string> = {
   payment_received: 'Receipt',
   dues_cleared: 'Settled',
   membership_renewed: 'Renewed',
+  pin_reset: 'App PIN reset',
 }
 
 const CHANNEL_LABELS: Record<NotificationMessageRow['channel'], string> = {
