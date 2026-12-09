@@ -158,6 +158,38 @@ begin
   r := public.set_org_setting('app_download_url', 'null'::jsonb);
   execute 'reset role';
 
+  -- {{pin}} must stand alone; scrub takes whole digit runs and the subject
+  perform set_config('request.jwt.claims', json_build_object(
+    'sub', gen_random_uuid()::text, 'role', 'authenticated',
+    'org_id', org_a::text, 'staff_id', st_desk::text,
+    'staff_role', 'front_desk', 'branch_ids', json_build_array(br_a1::text))::text, true);
+  execute 'set local role authenticated';
+  failed := false;
+  begin perform public.invite_member_to_app(m1, 'sms', 'custom', 'PIN 0{{pin}}');
+  exception when check_violation then failed := true; end;
+  assert failed, 'digit glued to {{pin}} accepted';
+  failed := false;
+  begin perform public.invite_member_to_app(m1, 'sms', 'custom', '{{login_id}}{{pin}}');
+  exception when check_violation then failed := true; end;
+  assert failed, 'placeholder glued to {{pin}} accepted';
+  execute 'reset role';
+  failed := false;
+  begin insert into public.notification_templates (org_id, event, channel, locale, body)
+        values (org_a, 'app_invite', 'sms', 'en', 'x {{pin}}9');
+  exception when check_violation then failed := true; end;
+  assert failed, 'template with digit glued to {{pin}} saved';
+  failed := false;
+  begin insert into public.notification_templates (org_id, event, channel, locale, subject, body)
+        values (org_a, 'app_invite', 'email', 'en', 'Your PIN {{pin}}', 'x {{pin}} y');
+  exception when check_violation then failed := true; end;
+  assert failed, 'template subject with {{pin}} saved';
+  insert into public.notification_messages (org_id, member_id, channel, event, to_address, subject, body, dedupe_key)
+    values (org_a, m1, 'email', 'app_invite', 'r@x.test', 'S 1234567', 'code 12345678 end', 'scrub-run');
+  update public.notification_messages set status = 'sent' where dedupe_key = 'scrub-run';
+  select count(*) into n from public.notification_messages
+   where dedupe_key = 'scrub-run' and (body ~ '[0-9]' or subject ~ '[0-9]');
+  assert n = 0, 'scrub left digits of a long run or in the subject';
+
   delete from public.orgs where id in (org_a, org_b);
   raise notice 'app_invite: all assertions passed';
 end;
