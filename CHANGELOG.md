@@ -17,6 +17,13 @@ Two conventions worth knowing while reading:
 
 ---
 
+## 2026-12-10 — Who is on the member app
+
+- **Members list:** each row shows "On app" (signed in) or "Invited" (not signed in yet); the header counts active members signed in, invited and waiting, and not invited.
+- **Member page:** "App activity" under App & door access lists each invite (SMS/email, which link, sending / sent / delivered / failed) and first and last app sign-in.
+
+---
+
 ## 2026-12-10 — Invite many members to the app at once
 
 - **Members:** owners and managers get "Invite to app" on the Members page. Choose who (not on the app yet, or all active members), the wording and SMS or email; it shows how many will get it and a sample of the text. Each member gets their own new PIN. Anyone invited in the last 7 days is skipped, so pressing it again only reaches new people.

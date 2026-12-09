@@ -16,7 +16,7 @@ import {
   TableRow,
 } from '@/components/ui/table'
 import { cardLabel } from '@/lib/cards/card-no'
-import type { MemberOverviewRow } from '@/lib/db/members'
+import type { MemberAppState, MemberOverviewRow } from '@/lib/db/members'
 import type { LastPayment } from '@/lib/db/payments'
 import { formatDate, formatMoney, todayInTimezone } from '@/lib/format'
 import { lastVisitLabel } from '@/lib/last-visit'
@@ -90,6 +90,7 @@ export function MembersTable({
   filtered,
   photoUrls,
   lastPayments,
+  appState = {},
   sort,
   dir,
   params,
@@ -104,6 +105,7 @@ export function MembersTable({
   photoUrls: Record<string, string>
   /** Each member's latest payment keyed by member id; absent = never paid. */
   lastPayments: Record<string, LastPayment>
+  appState?: Record<string, MemberAppState>
   sort: MemberSort
   dir: MemberSortDir
   /** Current query, so a sort click keeps the search, filter and branch scope. */
@@ -226,6 +228,22 @@ export function MembersTable({
                   {/* Only ever seen under the Archived filter, where it says why
                       these rows are missing from every other view. */}
                   {row.archived_at ? <Badge variant="outline">Archived</Badge> : null}
+                  {appState[row.id]?.first_login_at ? (
+                    <Badge
+                      variant="secondary"
+                      title={`Signed in to the app ${formatDate(appState[row.id].first_login_at as string)}`}
+                    >
+                      On app
+                    </Badge>
+                  ) : appState[row.id]?.invited_at ? (
+                    <Badge
+                      variant="outline"
+                      className="text-muted-foreground"
+                      title={`App invite sent ${formatDate(appState[row.id].invited_at as string)}, not signed in yet`}
+                    >
+                      Invited
+                    </Badge>
+                  ) : null}
                 </div>
               </TableCell>
               <TableCell>

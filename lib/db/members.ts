@@ -369,3 +369,60 @@ export async function memberStatusCounts(branchIds?: string[] | null) {
     withDues: dues.count ?? 0,
   }
 }
+
+// --------------------------------------------------------------------------
+// member app: who was invited, who signed in
+// --------------------------------------------------------------------------
+
+export type MemberAppState = {
+  invited_at: string | null
+  first_login_at: string | null
+  last_login_at: string | null
+}
+
+/** App invite / sign-in state for one page of members, in one query. */
+export async function appStateForMembers(memberIds: string[]) {
+  const state: Record<string, MemberAppState> = {}
+  if (memberIds.length === 0) return state
+  const supabase = await createClient()
+  const { data, error } = await supabase
+    .from('members')
+    .select('id, app_invited_at, app_first_login_at, app_last_login_at')
+    .in('id', memberIds)
+  if (error) throw error
+  for (const row of data ?? []) {
+    state[row.id] = {
+      invited_at: row.app_invited_at,
+      first_login_at: row.app_first_login_at,
+      last_login_at: row.app_last_login_at,
+    }
+  }
+  return state
+}
+
+export type AppAdoption = { signedIn: number; invitedWaiting: number; notInvited: number }
+
+/** Active members split by app state, within the branches in view. */
+export async function appAdoption(branchIds?: string[] | null): Promise<AppAdoption> {
+  const supabase = await createClient()
+  const base = () => {
+    let q = supabase
+      .from('members')
+      .select('id', { count: 'exact', head: true })
+      .eq('status', 'active')
+      .is('archived_at', null)
+    if (branchIds && branchIds.length > 0) q = q.in('home_branch_id', branchIds)
+    return q
+  }
+  const [signedIn, invitedWaiting, notInvited] = await Promise.all([
+    base().not('app_first_login_at', 'is', null),
+    base().is('app_first_login_at', null).not('app_invited_at', 'is', null),
+    base().is('app_first_login_at', null).is('app_invited_at', null),
+  ])
+  for (const r of [signedIn, invitedWaiting, notInvited]) if (r.error) throw r.error
+  return {
+    signedIn: signedIn.count ?? 0,
+    invitedWaiting: invitedWaiting.count ?? 0,
+    notInvited: notInvited.count ?? 0,
+  }
+}

@@ -3,6 +3,7 @@ import { notFound } from 'next/navigation'
 import { Printer } from 'lucide-react'
 
 import { MemberAppAccess } from '@/components/members/member-app-access'
+import { MemberAppLog } from '@/components/members/member-app-log'
 import { MemberCardAccess } from '@/components/members/member-card-access'
 import { MemberHistoryTabs } from '@/components/members/member-history-tabs'
 import { MemberMessageActions } from '@/components/members/member-message-actions'
@@ -336,6 +337,13 @@ export default async function MemberProfilePage({
               appFirstLoginAt={member.app_first_login_at}
               acceptedAt={member.accepted_at}
               hasAuthUser={Boolean(member.auth_user_id)}
+            />
+            <MemberAppLog
+              messages={messages}
+              appInvitedAt={member.app_invited_at}
+              appInvitedVia={member.app_invited_via}
+              appFirstLoginAt={member.app_first_login_at}
+              appLastLoginAt={member.app_last_login_at}
             />
             <MemberPinControls
               memberId={id}
