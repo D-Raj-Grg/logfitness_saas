@@ -326,7 +326,7 @@ export async function resetStaffPassword(
   // from here, not from the form.
   const { data: target } = await supabase
     .from('staff')
-    .select('id, role, status, auth_user_id, email, full_name, branch_ids')
+    .select('id, role, status, auth_user_id, account_link, email, full_name, branch_ids')
     .eq('id', parsed.data.staffId)
     .eq('org_id', actor.orgId)
     .maybeSingle()
@@ -357,18 +357,38 @@ export async function resetStaffPassword(
 
   let authUserId = target.auth_user_id
 
-  // Defence in depth, before any side effect: only write a password to an
-  // account that is demonstrably this person's alone (same email as the staff
-  // row, no other staff row or member on it). staff.auth_user_id is no longer
-  // client-writable (migration 20261210060000), but this is the second wall: it
-  // keeps "reset that staff member" from ever changing someone else's login.
-  // Generic copy on purpose; the reason stays in the log. An account linked or
-  // created below was matched by this row's own email a moment ago.
+  // A password is only ever written to an account that is demonstrably this
+  // person's own, and that has two halves, both checked before any side effect.
+  //
+  // PROVENANCE (staff.account_link, set only by the database): the row's login
+  // was linked by the account holder themselves ('self') or created by this very
+  // flow ('created'). An 'adopted' link (a pre-existing auth user attached by
+  // email on a manager's say-so), a missing label or an unknown one is NEVER a
+  // password write, however clean the account looks afterwards: a manager can
+  // edit the email of an unlinked row, so "adopt, then reset again" would
+  // otherwise turn any unreferenced login into one they can set the password
+  // of. Those rows get the reset email instead and the mailbox owner stays in
+  // control. Migration 20261210083338.
+  //
+  // EXCLUSIVITY: same email as the staff row, no other staff row or member on
+  // it. staff.auth_user_id is not client-writable (migration 20261210060000),
+  // so this is the second wall: it keeps "reset that staff member" from ever
+  // changing someone else's login. Generic copy on purpose; the reason stays in
+  // the log.
+  const passwordWritable = target.account_link === 'self' || target.account_link === 'created'
+  let resetEmailOnly = false
+
   if (authUserId) {
-    const exclusive = await staffAccountIsExclusive(admin, authUserId, target)
-    if (!exclusive.ok) {
-      console.error('resetStaffPassword account refused', exclusive.reason)
-      return { error: 'You cannot reset that person\'s password.' }
+    if (passwordWritable) {
+      const exclusive = await staffAccountIsExclusive(admin, authUserId, target)
+      if (!exclusive.ok) {
+        console.error('resetStaffPassword account refused', exclusive.reason)
+        return { error: 'You cannot reset that person\'s password.' }
+      }
+    } else {
+      // The label is one of a fixed set (or null), so it is safe to log.
+      console.error('resetStaffPassword reset email only', target.account_link ?? 'unlabelled')
+      resetEmailOnly = true
     }
   }
 
@@ -379,14 +399,13 @@ export async function resetStaffPassword(
   // this password, so "reset" doubles as "set up". Either way the row ends up
   // linked, and current_staff() can find them the next time they sign in.
   //
-  // The password is only ever written to an account this org already holds:
-  // one linked before this call, or one created inside it. An account merely
+  // The password is only ever written to an account this flow created inside
+  // this call (or one already labelled self/created, above). An account merely
   // adopted here by email was created by someone else for their own purposes
   // (the RPC refuses one that is already staff elsewhere, but a lone signup
   // still qualifies), and overwriting its password would take it from them.
   // They get a reset email instead, so the mailbox owner stays in control.
   let created = false
-  let adopted = false
   if (!authUserId) {
     const { data: linked, error: linkError } = await supabase.rpc(
       'link_staff_account_by_email',
@@ -396,7 +415,7 @@ export async function resetStaffPassword(
       return { error: linkError.message }
     }
     authUserId = linked
-    adopted = Boolean(linked)
+    resetEmailOnly = Boolean(linked)
 
     if (!authUserId) {
       const { data: account, error: createError } = await admin.auth.admin.createUser({
@@ -415,11 +434,36 @@ export async function resetStaffPassword(
       created = true
       authUserId = account.user.id
 
-      const { error: relinkError } = await supabase.rpc('link_staff_account_by_email', {
-        p_staff_id: target.id,
-      })
+      const { data: relinked, error: relinkError } = await supabase.rpc(
+        'link_staff_account_by_email',
+        { p_staff_id: target.id }
+      )
       if (relinkError) {
         return { error: relinkError.message }
+      }
+      // The row's email can be edited between the create and the relink (it is
+      // unlinked, so managers may). If the relink found a DIFFERENT account,
+      // the row is now linked to that one as 'adopted' and the account made here
+      // is not its login: do not say "Account created".
+      if (relinked !== authUserId) {
+        console.error('resetStaffPassword relink mismatch')
+        return { error: 'Something went wrong' }
+      }
+
+      // The database labelled that link 'adopted' (it found an existing user by
+      // email); this flow made the account, so promote it. A compare-and-set:
+      // this row, still linked to that account, still 'adopted'. A failure
+      // leaves the label 'adopted' -- the safe side: the next reset sends an
+      // email instead of writing a password -- and is logged by code.
+      const { data: marked, error: markError } = await admin
+        .from('staff')
+        .update({ account_link: 'created' })
+        .eq('id', target.id)
+        .eq('auth_user_id', authUserId)
+        .eq('account_link', 'adopted')
+        .select('id')
+      if (markError || marked?.length !== 1) {
+        console.error('resetStaffPassword mark created failed', markError?.code ?? 'no_row')
       }
     }
   }
@@ -433,7 +477,7 @@ export async function resetStaffPassword(
       .eq('org_id', actor.orgId)
   }
 
-  if (adopted) {
+  if (resetEmailOnly) {
     await supabase.auth.resetPasswordForEmail(target.email, {
       // /forgot-password, not /auth/callback: this email is sent from the
       // actor's session, so its PKCE code can never be exchanged in the
