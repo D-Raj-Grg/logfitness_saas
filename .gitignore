@@ -51,3 +51,6 @@ next-env.d.ts
 
 # ESP32 reader settings (WiFi password, device key)
 firmware/**/config.h
+
+# Compiled firmware embeds the WiFi password and device key from config.h
+firmware/**/build/

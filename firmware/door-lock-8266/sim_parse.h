@@ -1,7 +1,7 @@
 // sim_parse.h -- pure parsers for the SIM800L phone features (door-lock-8266 fw 8266-1.2.0).
 //
 // Plain C++ (no Arduino calls) so it can be unit-tested on a PC. Covers:
-//   - +CMGL / +CMGR / +CMTI / +CDS / +CLIP / +CCFC result lines
+//   - +CMGL / +CMGR / +CMTI / +CDS / +CLIP / +CCFC / +CSCA result lines
 //   - PDU sanity checks (hex, length vs. the header's TPDU length)
 //   - the sender / status-report fields the local web page shows
 //   - the /inbox.q record lines (one compact JSON object a line)
@@ -125,6 +125,26 @@ inline bool parseClip(const char *line, char *out, size_t outSize) {
   const char *e = strchr(q + 1, '"');
   cleanNumber(q + 1, e ? (size_t)(e - q - 1) : strlen(q + 1), out, outSize);
   return true;
+}
+
+// set_smsc argument: digits only, 977 first, 12 or 13 digits.
+inline bool validSmsc(const char *s) {
+  size_t n = 0;
+  for (; s[n]; n++)
+    if (s[n] < '0' || s[n] > '9' || n >= 13) return false;
+  return n >= 12 && strncmp(s, "977", 3) == 0;
+}
+
+// "+CSCA: "<sca>",<tosca>" -> sca, unchanged. Empty if absent or longer than out.
+inline bool parseCsca(const char *line, char *out, size_t outSize) {
+  if (outSize) out[0] = '\0';
+  if (strncmp(line, "+CSCA:", 6) != 0) return false;
+  const char *q = strchr(line, '"');
+  const char *e = q ? strchr(q + 1, '"') : nullptr;
+  if (!e || (size_t)(e - q - 1) >= outSize) return false;
+  memcpy(out, q + 1, (size_t)(e - q - 1));
+  out[e - q - 1] = '\0';
+  return e > q + 1;
 }
 
 // "+CCFC: <status>,<class>[,"<num>",<type>[,<subaddr>,<satype>[,<time>]]]"
