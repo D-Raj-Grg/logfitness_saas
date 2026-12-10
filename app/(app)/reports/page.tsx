@@ -69,7 +69,7 @@ export default async function ReportsPage({
   ])
 
   return (
-    <div className="flex flex-col gap-8">
+    <div className="flex flex-col gap-6">
       <div>
         <h1 className="text-2xl font-semibold">Reports</h1>
         <p className="text-sm text-muted-foreground">
@@ -77,28 +77,27 @@ export default async function ReportsPage({
         </p>
       </div>
 
-      <Suspense key={scope.label} fallback={<OverviewSkeleton />}>
-        <OverviewBody branchIds={scope.branchIds} perms={perms} />
-      </Suspense>
-
-      <section className="flex flex-col gap-3 print:hidden">
-        <h2 className="text-lg font-semibold">All reports</h2>
-        <ul className="grid gap-2 sm:grid-cols-2 xl:grid-cols-4">
+      <nav aria-label="All reports" className="print:hidden">
+        <ul className="flex flex-wrap gap-1.5">
           {REPORTS.filter((report) => !report.permission || perms.includes(report.permission)).map(
             (report) => (
               <li key={report.href}>
                 <Link
                   href={report.href}
-                  className="block h-full rounded-lg border px-3 py-2 transition-colors hover:border-primary/50 hover:bg-muted/40 focus-visible:outline-2 focus-visible:outline-ring"
+                  title={report.description}
+                  className="block rounded-lg border px-3 py-1.5 text-sm transition-colors hover:border-primary/50 hover:bg-muted/40 focus-visible:outline-2 focus-visible:outline-ring"
                 >
-                  <span className="block text-sm font-medium">{report.title}</span>
-                  <span className="block text-xs text-muted-foreground">{report.description}</span>
+                  {report.title}
                 </Link>
               </li>
             )
           )}
         </ul>
-      </section>
+      </nav>
+
+      <Suspense key={scope.label} fallback={<OverviewSkeleton />}>
+        <OverviewBody branchIds={scope.branchIds} perms={perms} />
+      </Suspense>
     </div>
   )
 }

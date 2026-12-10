@@ -22,9 +22,11 @@ export function ChartCard({
   linkLabel?: string
   children: ReactNode
 }) {
+  // `grow`, never `h-full`: alone in a page column, 100% means the whole page.
+  // A grid row stretches its cards by itself.
   return (
-    <Card className="h-full">
-      <CardContent className="flex h-full flex-col gap-3 py-4">
+    <Card className="grow">
+      <CardContent className="flex grow flex-col gap-3 py-4">
         <div className="flex items-start justify-between gap-3">
           <div className="min-w-0">
             <CardTitle className="text-base">{title}</CardTitle>

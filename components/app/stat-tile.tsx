@@ -32,8 +32,8 @@ export function StatTile({
 }) {
   const card = (
     <Card className={cn('h-full', href && 'transition-colors hover:bg-muted/40')}>
-      <CardContent className="flex flex-col gap-1 py-4">
-        <span className="text-xs font-medium tracking-wide text-muted-foreground uppercase">
+      <CardContent className="flex flex-col gap-0.5 py-3">
+        <span className="text-xs text-muted-foreground">
           {label}
         </span>
         <span className={cn('text-2xl font-semibold tabular-nums', className)}>{value}</span>

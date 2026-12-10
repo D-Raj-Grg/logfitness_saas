@@ -79,7 +79,7 @@ export async function OverviewBody({
               href={perms.includes('payments.view') ? '/payments?view=arrears' : undefined}
             />
           </div>
-          <div className="min-w-0 break-inside-avoid lg:col-span-2">
+          <div className="flex min-w-0 flex-col break-inside-avoid lg:col-span-2">
             <ChartCard
               title="Weekly collections"
               description="Last 12 weeks. The faded, dashed bar is this week, still unfinished."
@@ -113,7 +113,7 @@ export async function OverviewBody({
               href={perms.includes('members.view') ? '/members' : undefined}
             />
           </div>
-          <div className="min-w-0 break-inside-avoid lg:col-span-2">
+          <div className="flex min-w-0 flex-col break-inside-avoid lg:col-span-2">
             <ChartCard
               title="New and lost members each month"
               description="Renewals are not counted as new. The current month is still running."
@@ -135,7 +135,7 @@ export async function OverviewBody({
       </Section>
 
       <div className="grid gap-3 xl:grid-cols-3 print:block print:space-y-3">
-        <div className="min-w-0 break-inside-avoid xl:col-span-2">
+        <div className="flex min-w-0 flex-col break-inside-avoid xl:col-span-2">
           <ChartCard
             title="Busy hours"
             description="Check-ins by day and hour, last 60 days. Plan staff and classes around it."
@@ -145,7 +145,7 @@ export async function OverviewBody({
             <VisitHeatmap cells={data.heatmap} />
           </ChartCard>
         </div>
-        <div className="min-w-0 break-inside-avoid">
+        <div className="flex min-w-0 flex-col break-inside-avoid">
           <ChartCard
             title="Walk-ins to members"
             description={

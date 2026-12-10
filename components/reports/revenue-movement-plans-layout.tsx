@@ -17,7 +17,7 @@ export function ReportPanel({
   children: ReactNode
 }) {
   return (
-    <Card className="avoid-break h-full">
+    <Card className="avoid-break">
       <CardContent className="flex flex-col gap-3 py-4">
         <div>
           <CardTitle className="text-base">{title}</CardTitle>
