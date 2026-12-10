@@ -32,6 +32,12 @@
 -- SELECT, DELETE and the rest are untouched. `anon` never writes staff (every
 -- policy is `to authenticated`); it is revoked and not granted back.
 --
+-- WARNING: the table-level INSERT/UPDATE grant is gone, so any column added to
+-- public.staff LATER must be granted explicitly in its own migration, e.g.
+--   grant insert (new_col), update (new_col) on public.staff to authenticated;
+-- or the console / Gym Tross will fail with "permission denied for table staff"
+-- when they write it. Do NOT grant auth_user_id back.
+--
 -- Test: supabase/tests/staff_auth_user_id_locked.sql
 
 revoke insert, update on public.staff from anon, authenticated;

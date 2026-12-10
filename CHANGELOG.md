@@ -17,15 +17,15 @@ Two conventions worth knowing while reading:
 
 ---
 
-## 2026-12-10 — Staff password reset for Gym Tross (Edge Function, not deployed yet)
+## 2026-12-10 — Staff password reset for Gym Tross (Edge Function deployed, migration applied)
 
 - **Edge Function `staff-password-reset`** (`verify_jwt: true`): the Gym Tross app's twin of the console's *Reset password*. `POST {staff_id, password}` with the staff member's own session token. Same rules and sentences as `resetStaffPassword`: owner/manager only, not yourself, a manager only resets front desk and trainers on branches they cover, the target is read through the caller's RLS, a linked account gets the new password, an unlinked row with no account gets one created, and an existing account found by email is linked and sent a reset email instead of having its password overwritten. The caller comes from `current_staff()` on their own JWT, never from the body; the service role is used only after every check. The password is never echoed or logged.
 - **Security (console and function):** a manager could set a front-desk row's `staff.auth_user_id` to the owner's auth user and then reset "that person's" password, taking over the owner's login. Now: a password is written only to an account whose email is the staff row's and that no other staff row or member references (`lib/staff-account.ts`), refused with the generic "You cannot reset that person's password."; and a manager may only reset staff whose branches are all branches they cover (`coversBranches`).
 - **Fix:** the "linked, reset email sent" path pointed at `/auth/callback`, which could never complete; it now lands on `/forgot-password` and the message says they can use "Forgot your password?".
-- **Database (written, not applied):** migration `20261210060000_staff_auth_user_id_not_client_writable.sql` revokes INSERT/UPDATE on `staff.auth_user_id` from `authenticated` and `anon` (the other columns are granted back); only `link_staff_account`, `link_staff_account_by_email` and `create_org_with_owner` (all SECURITY DEFINER) write it. Test: `supabase/tests/staff_auth_user_id_locked.sql`.
+- **Database (applied to production 2026-12-10):** migration `20261210060000_staff_auth_user_id_not_client_writable.sql` revokes INSERT/UPDATE on `staff.auth_user_id` from `authenticated` and `anon` (the other columns are granted back); only `link_staff_account`, `link_staff_account_by_email` and `create_org_with_owner` (all SECURITY DEFINER) write it. Test: `supabase/tests/staff_auth_user_id_locked.sql`. The table-level INSERT/UPDATE grant on `staff` is gone, so a column added to `staff` later must be granted to `authenticated` explicitly (noted in the migration).
 - **Tests:** `supabase/functions/staff-password-reset/handler_test.ts` (41 `deno test` cases over the decision logic with fake ports; also checked case by case against the real zod schema). First function in the repo with automated tests: run `DENO_NO_PACKAGE_JSON=1 deno test --no-lock supabase/functions/staff-password-reset/`.
 - **Housekeeping:** `.claude/worktrees/` is git-ignored.
-- Deploy of the function and the migration are pending the owner's go-ahead.
+- **Shipped 2026-12-10** with the owner's go-ahead: the migration was applied to production first, then `staff-password-reset` was deployed (`verify_jwt: true`), then this branch merged for the console.
 
 ---
 
