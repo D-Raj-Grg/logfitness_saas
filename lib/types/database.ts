@@ -3188,6 +3188,107 @@ export type Database = {
           },
         ]
       }
+      permissions: {
+        Row: {
+          allowed_roles: Database["public"]["Enums"]["staff_role"][]
+          description: string | null
+          grp: string
+          key: string
+          label: string
+          sort: number
+        }
+        Insert: {
+          allowed_roles: Database["public"]["Enums"]["staff_role"][]
+          description?: string | null
+          grp: string
+          key: string
+          label: string
+          sort?: number
+        }
+        Update: {
+          allowed_roles?: Database["public"]["Enums"]["staff_role"][]
+          description?: string | null
+          grp?: string
+          key?: string
+          label?: string
+          sort?: number
+        }
+        Relationships: []
+      }
+      staff_role_permissions: {
+        Row: {
+          permission_key: string
+          role_id: string
+        }
+        Insert: {
+          permission_key: string
+          role_id: string
+        }
+        Update: {
+          permission_key?: string
+          role_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "staff_role_permissions_permission_key_fkey"
+            columns: ["permission_key"]
+            isOneToOne: false
+            referencedRelation: "permissions"
+            referencedColumns: ["key"]
+          },
+          {
+            foreignKeyName: "staff_role_permissions_role_id_fkey"
+            columns: ["role_id"]
+            isOneToOne: false
+            referencedRelation: "staff_roles"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      staff_roles: {
+        Row: {
+          base_role: Database["public"]["Enums"]["staff_role"]
+          color: string
+          created_at: string
+          description: string | null
+          id: string
+          is_system: boolean
+          name: string
+          org_id: string
+          updated_at: string
+        }
+        Insert: {
+          base_role: Database["public"]["Enums"]["staff_role"]
+          color?: string
+          created_at?: string
+          description?: string | null
+          id?: string
+          is_system?: boolean
+          name: string
+          org_id: string
+          updated_at?: string
+        }
+        Update: {
+          base_role?: Database["public"]["Enums"]["staff_role"]
+          color?: string
+          created_at?: string
+          description?: string | null
+          id?: string
+          is_system?: boolean
+          name?: string
+          org_id?: string
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "staff_roles_org_id_fkey"
+            columns: ["org_id"]
+            isOneToOne: false
+            referencedRelation: "orgs"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       staff: {
         Row: {
           accepted_at: string | null
@@ -3202,6 +3303,7 @@ export type Database = {
           org_id: string
           phone: string | null
           role: Database["public"]["Enums"]["staff_role"]
+          role_id: string | null
           status: Database["public"]["Enums"]["staff_status"]
           updated_at: string
         }
@@ -3218,6 +3320,7 @@ export type Database = {
           org_id: string
           phone?: string | null
           role: Database["public"]["Enums"]["staff_role"]
+          role_id?: string | null
           status?: Database["public"]["Enums"]["staff_status"]
           updated_at?: string
         }
@@ -3234,10 +3337,18 @@ export type Database = {
           org_id?: string
           phone?: string | null
           role?: Database["public"]["Enums"]["staff_role"]
+          role_id?: string | null
           status?: Database["public"]["Enums"]["staff_status"]
           updated_at?: string
         }
         Relationships: [
+          {
+            foreignKeyName: "staff_role_id_fkey"
+            columns: ["role_id"]
+            isOneToOne: false
+            referencedRelation: "staff_roles"
+            referencedColumns: ["id"]
+          },
           {
             foreignKeyName: "staff_invited_by_fkey"
             columns: ["invited_by"]
@@ -4196,6 +4307,19 @@ export type Database = {
           status: Database["public"]["Enums"]["member_status"]
           timezone: string
         }[]
+      }
+      get_my_permissions: { Args: never; Returns: string[] }
+      has_permission: { Args: { _key: string }; Returns: boolean }
+      save_staff_role: {
+        Args: {
+          _base_role: Database["public"]["Enums"]["staff_role"]
+          _color: string
+          _description: string
+          _id: string
+          _name: string
+          _permission_keys: string[]
+        }
+        Returns: string
       }
       current_staff: {
         Args: never
