@@ -1,5 +1,5 @@
 -- staff.account_link: provenance of a staff row's login
--- (migration 20261210070000_staff_account_provenance.sql).
+-- (migration 20261210083338_staff_account_provenance.sql).
 --
 -- The attack this closes ("adopt then reset"): a manager edits an UNLINKED
 -- row's email to the email of an auth user nobody has linked to staff, resets

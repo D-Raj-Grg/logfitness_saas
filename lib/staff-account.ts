@@ -18,7 +18,7 @@ export type AccountRefusal = 'lookup' | 'email_mismatch' | 'other_staff' | 'memb
  * It is necessary, not sufficient. "Exclusive" is also what an account looks like
  * right after a manager ADOPTED an unreferenced login by pointing an unlinked
  * row's email at it, so callers must also require `staff.account_link` to be
- * 'self' or 'created' (migration 20261210070000) before writing a password.
+ * 'self' or 'created' (migration 20261210083338) before writing a password.
  *
  * Mirrored in supabase/functions/staff-password-reset/handler.ts.
  */

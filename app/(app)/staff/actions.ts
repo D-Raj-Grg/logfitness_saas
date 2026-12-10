@@ -368,7 +368,7 @@ export async function resetStaffPassword(
   // edit the email of an unlinked row, so "adopt, then reset again" would
   // otherwise turn any unreferenced login into one they can set the password
   // of. Those rows get the reset email instead and the mailbox owner stays in
-  // control. Migration 20261210070000.
+  // control. Migration 20261210083338.
   //
   // EXCLUSIVITY: same email as the staff row, no other staff row or member on
   // it. staff.auth_user_id is not client-writable (migration 20261210060000),

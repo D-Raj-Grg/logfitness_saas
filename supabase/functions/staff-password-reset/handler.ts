@@ -15,7 +15,7 @@
 //   staff id is a UUID       lib/validation/staff.ts      resetStaffPasswordSchema
 //   who may be reset         lib/roles.ts                 assignableRoles, coversBranches
 //   the account is theirs    lib/staff-account.ts         staffAccountIsExclusive
-//   how it got linked        supabase/migrations/20261210070000_staff_account_provenance.sql
+//   how it got linked        supabase/migrations/20261210083338_staff_account_provenance.sql
 //   the whole sequence       app/(app)/staff/actions.ts   resetStaffPassword
 //   reset-email redirect     lib/site-origin.ts           siteOrigin  (+ /forgot-password)
 //

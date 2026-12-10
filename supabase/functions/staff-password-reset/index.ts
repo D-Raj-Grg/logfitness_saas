@@ -57,7 +57,7 @@
 //
 // A password is only ever written to an account the database vouches for:
 //
-//   1. PROVENANCE. staff.account_link (migration 20261210070000) records how the
+//   1. PROVENANCE. staff.account_link (migration 20261210083338) records how the
 //      row was linked: 'self' (the account holder claimed it) or 'created' (this
 //      function made the account) allow a password write. 'adopted' (a pre-existing
 //      auth user attached by email on a manager's say-so), null or anything else

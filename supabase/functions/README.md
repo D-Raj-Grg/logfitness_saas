@@ -22,7 +22,7 @@ deploy time — through the MCP tool `deploy_edge_function` (`verify_jwt: false`
 for `rfid-check`, `rfid-sync`, `rfid-poll`, `public-balance`, `member-login`, `visit-request` and `pin-reset`; `true` for `push-fanout` and `staff-password-reset`)
 or `supabase functions deploy <name> --no-verify-jwt`. Include each function's
 `deno.json` alongside `index.ts` (and `handler.ts` for `staff-password-reset`; leave `handler_test.ts` out).
-`staff-password-reset` reads `staff.account_link`: apply migration `20261210070000_staff_account_provenance.sql` BEFORE deploying it (until then every reset would answer 500).
+`staff-password-reset` reads `staff.account_link`: apply migration `20261210083338_staff_account_provenance.sql` BEFORE deploying it (until then every reset would answer 500).
 
 Project secrets (`FCM_SERVICE_ACCOUNT_JSON`, `BALANCE_ALLOWED_ORIGINS`) can
 only be set from the Supabase dashboard or a logged-in CLI. Both are optional
