@@ -1,7 +1,15 @@
 import { inviteMemberToApp } from '@/lib/db/app-invite'
 import { listNotifications, listPinMessagesWaiting, retryNotification } from '@/lib/db/notifications'
 import { sendMemberPinSms } from '@/lib/db/pin-reset-requests'
-import { PIN_EVENTS, planBulkRetry } from '@/lib/notifications/bulk-retry'
+import {
+  applyRetryOptions,
+  isSettled,
+  OLD_AFTER_DAYS,
+  PIN_EVENTS,
+  planBulkRetry,
+  type RetryItem,
+  type RetryOptions,
+} from '@/lib/notifications/bulk-retry'
 import { createClient } from '@/lib/supabase/server'
 import type { Database } from '@/lib/types/database'
 import type { BulkRetryInput } from '@/lib/validation/notifications'
@@ -122,13 +130,79 @@ async function sendNewPin(row: Row) {
   })
 }
 
+/** The plan's messages with the facts the options filter on. */
+export async function retryItems(
+  plan: { resend: Row[]; newPin: Row[] },
+  allowPins: boolean
+) {
+  const rows = [...plan.resend, ...(allowPins ? plan.newPin : [])]
+  const memberIds = [...new Set(rows.flatMap((row) => (row.member_id ? [row.member_id] : [])))]
+
+  const supabase = await createClient()
+  const members = new Map<string, { due: number; left: boolean }>()
+  const bought = new Map<string, string[]>()
+  for (const ids of chunks(memberIds, CHUNK)) {
+    const [overview, memberships] = await Promise.all([
+      supabase
+        .from('member_overview')
+        .select('id, status, archived_at, due_paisa')
+        .in('id', ids),
+      supabase
+        .from('memberships')
+        .select('member_id, created_at')
+        .in('member_id', ids)
+        .is('cancelled_at', null),
+    ])
+    if (overview.error) throw overview.error
+    if (memberships.error) throw memberships.error
+    for (const member of overview.data ?? []) {
+      members.set(member.id!, {
+        due: member.due_paisa ?? 0,
+        left: member.status === 'left' || Boolean(member.archived_at),
+      })
+    }
+    for (const sale of memberships.data ?? []) {
+      bought.set(sale.member_id, [...(bought.get(sale.member_id) ?? []), sale.created_at])
+    }
+  }
+
+  const cutoff = Date.now() - OLD_AFTER_DAYS * 24 * 60 * 60 * 1000
+  const pins = new Set(plan.newPin.map((row) => row.id))
+
+  return rows.map((row): RetryItem & { row: Row } => {
+    const member = row.member_id ? members.get(row.member_id) : undefined
+    return {
+      id: row.id,
+      event: row.event,
+      createdAt: row.created_at,
+      old: new Date(row.created_at).getTime() < cutoff,
+      pin: pins.has(row.id),
+      // A member the reader cannot see is left as is, not called "paid".
+      settled: member
+        ? isSettled(row.event, row.created_at, member.due, bought.get(row.member_id!) ?? [])
+        : false,
+      left: member?.left ?? false,
+      row,
+    }
+  })
+}
+
 /** One bad row never stops the rest; the first refusal is reported back. */
 export async function runNotificationRetry(
   input: BulkRetryInput,
   branchIds: string[] | null,
-  allowPins: boolean
+  allowPins: boolean,
+  options: RetryOptions,
+  /** The messages the box counted. Nothing outside this list goes. */
+  shown: string[]
 ) {
   const plan = await planNotificationRetry(input, branchIds)
+  const counted = new Set(shown)
+  // The list is checked again: anything paid or superseded since drops out.
+  const chosen = applyRetryOptions(await retryItems(plan, allowPins), {
+    ...options,
+    limit: null,
+  }).filter((item) => counted.has(item.id))
   let queued = 0
   let failed = 0
   let firstError: string | null = null
@@ -143,11 +217,12 @@ export async function runNotificationRetry(
     }
   }
 
-  for (const batch of chunks(plan.resend, 10)) {
+  const resend = chosen.filter((item) => !item.pin).map((item) => item.row)
+  for (const batch of chunks(resend, 10)) {
     settle(await Promise.allSettled(batch.map((row) => retryNotification(row.id))))
   }
   // One at a time: each of these writes a PIN.
-  for (const row of allowPins ? plan.newPin : []) {
+  for (const { row } of chosen.filter((item) => item.pin)) {
     settle(await Promise.allSettled([sendNewPin(row)]))
   }
 

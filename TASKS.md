@@ -1934,6 +1934,14 @@ Order matters: the web code reads new columns, so the database goes first.
 - [x] `member_notes` writes require branch access to the member's home branch (security review 2026-12-11)
 - [x] Users & Roles opens on the Staff tab first
 
+## Ship: Retry options (built 2026-12-11, branch `feat/retry-options`)
+
+- [x] Checkboxes by reason, held-back groups, batch size; counts and sending use one function
+- [x] Invite again: audiences, PIN-free reminder, gap and batch (migration `20261212020000_app_invite_again`, applied; test `supabase/tests/app_invite_again.sql`)
+- [x] Review fixes: one bulk send at a time, hidden-link check, counts match what is sent (migration `20261212030000_app_invite_again_guards`)
+- [x] Commit, PR, merge (asked 2026-12-11)
+- [ ] Owner checks both boxes signed in on the live site
+
 ## Open questions (from the PRD)
 
 - [x] Which SMS/Viber gateway for Nepal, and cost per message at chain volume?
