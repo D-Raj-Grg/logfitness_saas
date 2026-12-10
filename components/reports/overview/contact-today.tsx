@@ -3,6 +3,8 @@
 import { Tabs } from '@base-ui/react/tabs'
 import Link from 'next/link'
 
+import { cn } from '@/lib/utils'
+
 export type ContactRow = {
   id: string
   name: string
@@ -25,21 +27,40 @@ export type ContactList = {
   more?: { href: string; label: string }
 }
 
+/**
+ * Columns by number of tabs, so a short set still fills its row. On a phone an
+ * odd last tab takes the whole width.
+ */
+const LAYOUTS: Record<number, { list: string; tab: string }> = {
+  1: { list: 'grid-cols-1', tab: '' },
+  2: { list: 'grid-cols-2', tab: '' },
+  3: { list: 'grid-cols-2 md:grid-cols-3', tab: 'last:col-span-2 md:last:col-span-1' },
+  4: { list: 'grid-cols-2 xl:grid-cols-4', tab: '' },
+  5: {
+    list: 'grid-cols-2 md:grid-cols-3 xl:grid-cols-5 print:grid-cols-5',
+    tab: 'last:col-span-2 md:last:col-span-1 print:last:col-span-1',
+  },
+}
+
 /** The tiles are the tabs: one control, and the count says which to open first. */
 export function ContactToday({ lists }: { lists: ContactList[] }) {
   const initial = lists.find((list) => list.count > 0) ?? lists[0]
+  const layout = LAYOUTS[lists.length] ?? LAYOUTS[5]
 
   return (
     <Tabs.Root defaultValue={initial.key} className="flex flex-col gap-3">
       <Tabs.List
         aria-label="Who to contact"
-        className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-5 print:grid-cols-5 print:gap-2"
+        className={cn('grid gap-3 print:gap-2', layout.list)}
       >
         {lists.map((list) => (
           <Tabs.Tab
             key={list.key}
             value={list.key}
-            className="flex min-w-0 cursor-pointer flex-col items-start gap-1 rounded-xl border bg-card p-3 text-left text-card-foreground transition-colors last:col-span-2 hover:bg-muted/40 focus-visible:outline-2 focus-visible:outline-ring data-active:border-primary data-active:ring-1 data-active:ring-primary md:last:col-span-1 print:last:col-span-1"
+            className={cn(
+              'flex min-w-0 cursor-pointer flex-col items-start gap-1 rounded-xl border bg-card p-3 text-left text-card-foreground transition-colors hover:bg-muted/40 focus-visible:outline-2 focus-visible:outline-ring data-active:border-primary data-active:ring-1 data-active:ring-primary',
+              layout.tab
+            )}
           >
             <span className="text-xs font-medium text-muted-foreground">{list.title}</span>
             <span className="text-2xl font-semibold tabular-nums">{list.count}</span>

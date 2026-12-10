@@ -17,6 +17,12 @@ Two conventions worth knowing while reading:
 
 ---
 
+## 2026-12-11 — Dashboard rebuilt around today
+
+- Tiles compare today with a normal day of the same weekday, and carry money at stake (reports permission only).
+- "Do today" tap-to-call lists: renewal requests, expiring in 7 days, walk-ins, not seen, PIN resets; empty ones are hidden.
+- This month's money against last month's, check-ins by hour against usual, one latest-activity list. Database: `dashboard_today`.
+
 ## 2026-12-11 — Reports with charts and "contact today" lists
 
 - **Reports front page:** who to contact (expiring in 14 days, lapsed in 30, not seen 14+ days, walk-ins not followed up, slow new joiners) with tap-to-call, money against last month, joined vs lost, busy hours, walk-in funnel. Database: `reports_overview`.

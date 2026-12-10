@@ -1909,9 +1909,15 @@ Order matters: the web code reads new columns, so the database goes first.
 
 ## Ship: Reports redesign (built 2026-12-11, branch `feat/reports-insights`)
 
+- [x] Migration `20261211200000` applied; merged 2026-12-11 (#42)
 - [ ] Click through `/reports` and each report in a browser, light and dark, phone width, print
 - [ ] Later, if the front desk works the lists: "called" ticks
 - [ ] Later, once there is enough history: renewal rate and retention by join month
+
+## Ship: Dashboard around today (built 2026-12-11, branch `feat/dashboard-today`)
+
+- [x] Apply migration `20261211210000`, owner review, PR and merge
+- [ ] Click through signed in as owner, front desk and trainer
 
 ## Open questions (from the PRD)
 
