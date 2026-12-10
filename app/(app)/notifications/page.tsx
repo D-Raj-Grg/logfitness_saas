@@ -1,6 +1,8 @@
 import Link from 'next/link'
 
 import { Pagination } from '@/components/app/pagination'
+import { TableSkeleton } from '@/components/app/skeletons'
+import { SearchResults, SearchScope } from '@/components/app/url-search'
 import { BulkRetryBar, BulkRetryProvider } from '@/components/notifications/bulk-retry'
 import { NotificationFilters } from '@/components/notifications/notification-filters'
 import { LiveRefresh } from '@/components/notifications/live-refresh'
@@ -93,7 +95,8 @@ export default async function NotificationsPage({
   // first page, in time order, when the filters would have shown them.
   const term = query.q?.trim().toLowerCase()
   const waitingRows =
-    query.page === 1 &&
+    // The page shown, which is not the one asked for if that was past the end.
+    result.page === 1 &&
     (query.status === 'all' || query.status === 'queued' || query.status === 'sending') &&
     query.via === 'all'
       ? pinWaiting
@@ -133,6 +136,13 @@ export default async function NotificationsPage({
   const branchNames = Object.fromEntries(branches.map((branch) => [branch.id, branch.name]))
   const staffNames = Object.fromEntries(staffList.map((member) => [member.id, member.full_name]))
   const deviceNames = Object.fromEntries(devices.map((device) => [device.id, device.name]))
+
+  const filtered =
+    query.q !== '' ||
+    query.status !== 'all' ||
+    query.event !== 'all' ||
+    query.channel !== 'all' ||
+    query.via !== 'all'
 
   return (
     <div className="flex flex-col gap-6">
@@ -179,46 +189,58 @@ export default async function NotificationsPage({
       </div>
 
 
-      <NotificationFilters
-        status={query.status as keyof typeof NOTIFICATION_STATUSES}
-        event={query.event as keyof typeof NOTIFICATION_EVENTS}
-        channel={query.channel as keyof typeof NOTIFICATION_CHANNELS}
-        via={query.via as keyof typeof NOTIFICATION_ROUTES}
-        q={query.q}
-      />
-
-      {/* Keyed on what is on screen, so a tick never survives onto rows the
-          reader can no longer see. */}
-      <BulkRetryProvider key={JSON.stringify([query, first(raw.branch)])}>
-        <BulkRetryBar
-          failedTotal={Math.min(failedTotal, 1000)}
-          filter={{ filter, branch: first(raw.branch) }}
+      <SearchScope>
+        <NotificationFilters
+          status={query.status as keyof typeof NOTIFICATION_STATUSES}
+          event={query.event as keyof typeof NOTIFICATION_EVENTS}
+          channel={query.channel as keyof typeof NOTIFICATION_CHANNELS}
+          via={query.via as keyof typeof NOTIFICATION_ROUTES}
+          q={query.q}
         />
 
-        <NotificationsTable
-          rows={rows}
-          branchNames={branchNames}
-          staffNames={staffNames}
-          deviceNames={deviceNames}
-          canAct
-        />
-      </BulkRetryProvider>
+        {/* The retry bar is in here too: "Select all failed" means the applied
+            filters, not the ones still being typed. */}
+        <SearchResults className="flex flex-col gap-6" fallback={<TableSkeleton columns={8} />}>
+          {/* Keyed on what is on screen, so a tick never survives onto rows the
+              reader can no longer see. */}
+          <BulkRetryProvider key={JSON.stringify([query, first(raw.branch)])}>
+            <BulkRetryBar
+              failedTotal={Math.min(failedTotal, 1000)}
+              filter={{ filter, branch: first(raw.branch) }}
+            />
 
-      <Pagination
-        basePath="/notifications"
-        page={result.page}
-        pageSize={result.pageSize}
-        total={result.total}
-        params={{
-          status: query.status === 'all' ? undefined : query.status,
-          event: query.event === 'all' ? undefined : query.event,
-          channel: query.channel === 'all' ? undefined : query.channel,
-          via: query.via === 'all' ? undefined : query.via,
-          q: query.q || undefined,
-          branch: first(raw.branch),
-          pageSize: first(raw.pageSize),
-        }}
-      />
+            {rows.length === 0 && filtered ? (
+              <p className="rounded-lg border border-dashed p-10 text-center text-sm text-muted-foreground">
+                No messages match these filters.
+              </p>
+            ) : (
+              <NotificationsTable
+                rows={rows}
+                branchNames={branchNames}
+                staffNames={staffNames}
+                deviceNames={deviceNames}
+                canAct
+              />
+            )}
+          </BulkRetryProvider>
+
+          <Pagination
+            basePath="/notifications"
+            page={result.page}
+            pageSize={result.pageSize}
+            total={result.total}
+            params={{
+              status: query.status === 'all' ? undefined : query.status,
+              event: query.event === 'all' ? undefined : query.event,
+              channel: query.channel === 'all' ? undefined : query.channel,
+              via: query.via === 'all' ? undefined : query.via,
+              q: query.q || undefined,
+              branch: first(raw.branch),
+              pageSize: first(raw.pageSize),
+            }}
+          />
+        </SearchResults>
+      </SearchScope>
     </div>
   )
 }

@@ -17,6 +17,7 @@ export function useCardStockLookup() {
   const [text, setTextState] = useState('')
   const [lookup, setLookup] = useState<CardStockLookup | null>(null)
   const [pending, setPending] = useState(false)
+  const [failed, setFailed] = useState(false)
   const requestId = useRef(0)
 
   // The synchronous part of a change lives here, not in the effect: a field
@@ -26,6 +27,7 @@ export function useCardStockLookup() {
     requestId.current += 1
     const isNumber = parseCardNo(next) !== null
     setPending(isNumber)
+    setFailed(false)
     if (!isNumber) setLookup(null)
   }
 
@@ -41,7 +43,10 @@ export function useCardStockLookup() {
         const result = await lookupCardStock(text)
         if (id === requestId.current) setLookup(result)
       } catch {
-        if (id === requestId.current) setLookup(null)
+        if (id === requestId.current) {
+          setLookup(null)
+          setFailed(true)
+        }
       } finally {
         if (id === requestId.current) setPending(false)
       }
@@ -49,5 +54,5 @@ export function useCardStockLookup() {
     return () => clearTimeout(timer)
   }, [text])
 
-  return { text, setText, lookup, pending, reset }
+  return { text, setText, lookup, pending, failed, reset }
 }

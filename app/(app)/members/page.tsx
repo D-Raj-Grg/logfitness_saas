@@ -3,6 +3,7 @@ import Link from 'next/link'
 
 import { Pagination } from '@/components/app/pagination'
 import { TableSkeleton } from '@/components/app/skeletons'
+import { SearchResults, SearchScope } from '@/components/app/url-search'
 import { BulkAppInvite } from '@/components/members/member-app-access'
 import { MemberSearch } from '@/components/members/member-search'
 import { MembersTable } from '@/components/members/members-table'
@@ -121,7 +122,8 @@ export default async function MembersPage({
   const scope = await resolveBranchScope(raw, staff)
 
   const parsed = memberListQuerySchema.safeParse({
-    q: first(raw.q),
+    // Cut rather than rejected: an over-long term must not drop the filters.
+    q: first(raw.q)?.trim().slice(0, 120),
     status: first(raw.status) || undefined,
     sort: first(raw.sort) || undefined,
     dir: first(raw.dir) || undefined,
@@ -173,21 +175,25 @@ export default async function MembersPage({
         </div>
       </div>
 
-      <MemberSearch q={query.q} status={query.status} />
+      <SearchScope>
+        <MemberSearch q={query.q} status={query.status} />
 
-      {/* Keyed on the query so a new search swaps in the skeleton rather than
-          leaving the previous page's rows on screen while the next set loads. */}
-      <Suspense
-        key={JSON.stringify(listParams)}
-        fallback={<TableSkeleton rows={10} columns={9} />}
-      >
-        <MembersList
-          query={query}
-          branchIds={scope.branchIds}
-          staff={staff}
-          listParams={listParams}
-        />
-      </Suspense>
+        <SearchResults className="flex flex-col gap-6" fallback={<TableSkeleton rows={10} columns={10} />}>
+          {/* Keyed on the query so a new search swaps in the skeleton rather than
+              leaving the previous page's rows on screen while the next set loads. */}
+          <Suspense
+            key={JSON.stringify({ ...listParams, page: query.page })}
+            fallback={<TableSkeleton rows={10} columns={10} />}
+          >
+            <MembersList
+              query={query}
+              branchIds={scope.branchIds}
+              staff={staff}
+              listParams={listParams}
+            />
+          </Suspense>
+        </SearchResults>
+      </SearchScope>
     </div>
   )
 }

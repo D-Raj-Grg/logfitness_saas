@@ -9,12 +9,18 @@ import {
   loadSessionBookings,
   searchMembersForBooking,
 } from '@/app/(app)/classes/actions'
+import { SearchFailed } from '@/components/app/search-failed'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
+import { Skeleton } from '@/components/ui/skeleton'
+import { useDebouncedSearch } from '@/hooks/use-debounced-search'
 import type { SessionBooking } from '@/lib/db/class-sessions'
 
 type Hit = { id: string; full_name: string; member_code: string; phone: string }
+
+const findMembers = async (term: string) =>
+  (await searchMembersForBooking(term)).members as Hit[]
 
 const STATUS_LABEL: Record<SessionBooking['status'], string> = {
   booked: 'Booked',
@@ -35,9 +41,8 @@ export function BookingPanel({
 }) {
   const [loaded, setLoaded] = useState<{ sessionId: string; list: SessionBooking[] } | null>(null)
   const bookings = loaded?.sessionId === sessionId ? loaded.list : null
-  const [term, setTerm] = useState('')
-  const [found, setFound] = useState<Hit[]>([])
-  const hits = term.trim().length < 2 ? [] : found
+  const search = useDebouncedSearch(findMembers)
+  const hits = search.results ?? []
   const [pending, startTransition] = useTransition()
 
   const reload = useCallback(async () => {
@@ -58,19 +63,6 @@ export function BookingPanel({
     }
   }, [sessionId])
 
-  useEffect(() => {
-    if (term.trim().length < 2) return
-    let stale = false
-    const timer = setTimeout(async () => {
-      const result = await searchMembersForBooking(term)
-      if (!stale) setFound(result.members as Hit[])
-    }, 250)
-    return () => {
-      stale = true
-      clearTimeout(timer)
-    }
-  }, [term])
-
   function book(member: Hit) {
     startTransition(async () => {
       const result = await bookMember({ sessionId, memberId: member.id })
@@ -83,8 +75,7 @@ export function BookingPanel({
           ? `${member.full_name} is on the waitlist (class is full).`
           : `${member.full_name} is booked.`
       )
-      setTerm('')
-      setFound([])
+      search.reset()
       await reload()
       onChanged?.()
     })
@@ -102,6 +93,8 @@ export function BookingPanel({
           ? 'Cancelled. The next person on the waitlist was moved up.'
           : 'Booking cancelled.'
       )
+      // Keep the typed name: a cancel often makes room for that very member.
+      search.refresh()
       await reload()
       onChanged?.()
     })
@@ -116,12 +109,44 @@ export function BookingPanel({
           </label>
           <Input
             id={`member-search-${sessionId}`}
-            value={term}
-            onChange={(event) => setTerm(event.target.value)}
+            value={search.term}
+            onChange={(event) => search.setTerm(event.target.value)}
+            maxLength={120}
             placeholder="Name, phone or member code"
             autoComplete="off"
           />
-          {hits.length > 0 ? (
+          <p role="status" className="sr-only">
+            {!search.searchable || search.failed
+              ? ''
+              : search.loading
+                ? 'Searching members'
+                : hits.length === 0
+                  ? 'No members match'
+                  : `${hits.length} ${hits.length === 1 ? 'match' : 'matches'}`}
+          </p>
+          {!search.searchable ? null : search.loading ? (
+            <div aria-hidden className="divide-y rounded-md border">
+              {[0, 1, 2].map((row) => (
+                <div key={row} className="flex items-center justify-between gap-2 p-2">
+                  <div>
+                    <div className="flex h-5 items-center">
+                      <Skeleton className="h-3.5 w-36" />
+                    </div>
+                    <div className="flex h-4 items-center">
+                      <Skeleton className="h-3 w-44" />
+                    </div>
+                  </div>
+                  <Skeleton className="h-8 w-14" />
+                </div>
+              ))}
+            </div>
+          ) : search.failed ? (
+            <SearchFailed onRetry={() => search.refresh()} />
+          ) : hits.length === 0 ? (
+            <p className="rounded-md border border-dashed px-3 py-2 text-sm text-muted-foreground">
+              No members match.
+            </p>
+          ) : (
             <ul className="divide-y rounded-md border">
               {hits.map((hit) => (
                 <li key={hit.id} className="flex items-center justify-between gap-2 p-2 text-sm">
@@ -137,7 +162,7 @@ export function BookingPanel({
                 </li>
               ))}
             </ul>
-          ) : null}
+          )}
         </div>
       ) : null}
 

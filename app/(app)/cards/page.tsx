@@ -5,6 +5,7 @@ import { Palette } from 'lucide-react'
 import { Pagination } from '@/components/app/pagination'
 import { StatTile } from '@/components/app/stat-tile'
 import { StatusTilesSkeleton, TableSkeleton } from '@/components/app/skeletons'
+import { SearchResults, SearchScope } from '@/components/app/url-search'
 import { CardHoldersTable } from '@/components/cards/card-holders-table'
 import { CardStockSearch } from '@/components/cards/card-stock-search'
 import { CardStockTable } from '@/components/cards/card-stock-table'
@@ -19,7 +20,6 @@ import {
   nextFreeCardNo,
 } from '@/lib/db/card-stock'
 import { listUnassignedCardScans } from '@/lib/db/member-cards'
-import { DEFAULT_PAGE_SIZE } from '@/lib/pagination'
 import { getMyPermissions } from '@/lib/permissions'
 import {
   cardHolderListQuerySchema,
@@ -27,6 +27,7 @@ import {
   type CardHolderListQuery,
   type CardStockListQuery,
 } from '@/lib/validation/cards'
+import { pageSizeSchema } from '@/lib/validation/pagination'
 import { cn } from '@/lib/utils'
 
 const HOLDER_OPTIONS = [
@@ -78,12 +79,14 @@ async function CardsInUseCounts() {
 
 async function HolderList({
   query,
+  pageSize,
   listParams,
 }: {
   query: CardHolderListQuery
+  pageSize: number
   listParams: Record<string, string | undefined>
 }) {
-  const result = await listCardHolders({ ...query, pageSize: DEFAULT_PAGE_SIZE })
+  const result = await listCardHolders({ ...query, pageSize })
   return (
     <>
       <CardHoldersTable rows={result.rows} filtered={Boolean(query.q || query.status !== 'all')} />
@@ -143,15 +146,17 @@ async function CardList({
   query,
   staff,
   canNumber,
+  pageSize,
   listParams,
 }: {
   query: CardStockListQuery
+  pageSize: number
   staff: CurrentStaff
   canNumber: boolean
   listParams: Record<string, string | undefined>
 }) {
   const [result, scans] = await Promise.all([
-    listCardStock({ ...query, pageSize: DEFAULT_PAGE_SIZE }),
+    listCardStock({ ...query, pageSize }),
     // The enrollment inbox feeds every Link chip dialog on the page. A failed
     // read is an empty picker; typing the UID still works.
     listUnassignedCardScans(staff.role === 'owner' ? null : staff.branchIds).catch(() => []),
@@ -186,19 +191,25 @@ export default async function CardsPage({ searchParams }: { searchParams: Search
 
   const raw = await searchParams
   const view = first(raw.view) === 'in-use' ? 'in-use' : 'stock'
+  // Cut rather than rejected: an over-long term must not drop the filters.
+  const q = first(raw.q)?.trim().slice(0, 120)
+  const pageSize = pageSizeSchema.parse(first(raw.pageSize))
+  // What Prev/Next must not drop besides the search and filter.
+  const kept = { branch: first(raw.branch), pageSize: first(raw.pageSize) }
   const holderParsed = cardHolderListQuerySchema.safeParse({
-    q: first(raw.q),
+    q,
     status: first(raw.status) || undefined,
     page: first(raw.page),
   })
   const holderQuery = holderParsed.success ? holderParsed.data : cardHolderListQuerySchema.parse({})
   const holderParams = {
+    ...kept,
     view: 'in-use',
     q: holderQuery.q || undefined,
     status: holderQuery.status === 'all' ? undefined : holderQuery.status,
   }
   const parsed = cardStockListQuerySchema.safeParse({
-    q: first(raw.q),
+    q,
     status: first(raw.status) || undefined,
     page: first(raw.page),
   })
@@ -206,6 +217,7 @@ export default async function CardsPage({ searchParams }: { searchParams: Search
   const query = parsed.success ? parsed.data : cardStockListQuerySchema.parse({})
 
   const listParams = {
+    ...kept,
     q: query.q || undefined,
     status: query.status === 'all' ? undefined : query.status,
   }
@@ -242,23 +254,28 @@ export default async function CardsPage({ searchParams }: { searchParams: Search
       <ViewSwitch view={view} />
 
       {view === 'in-use' ? (
-        <>
+        // Keyed per view: the two lists share `q` and `status`, and a half
+        // typed term must not carry from one to the other.
+        <SearchScope key="in-use">
           <CardStockSearch
+            id="card-holder-search"
             q={holderQuery.q}
             status={holderQuery.status}
             options={HOLDER_OPTIONS}
             placeholder="Member name, code, phone, card number, or chip UID"
             statusLabelText="Card"
           />
-          <Suspense
-            key={JSON.stringify({ ...holderParams, page: holderQuery.page })}
-            fallback={<TableSkeleton rows={10} columns={5} />}
-          >
-            <HolderList query={holderQuery} listParams={holderParams} />
-          </Suspense>
-        </>
+          <SearchResults className="flex flex-col gap-6" fallback={<TableSkeleton rows={10} columns={5} />}>
+            <Suspense
+              key={JSON.stringify({ ...holderParams, page: holderQuery.page })}
+              fallback={<TableSkeleton rows={10} columns={5} />}
+            >
+              <HolderList query={holderQuery} pageSize={pageSize} listParams={holderParams} />
+            </Suspense>
+          </SearchResults>
+        </SearchScope>
       ) : (
-        <>
+        <SearchScope key="stock">
           <Suspense fallback={<StatusTilesSkeleton count={5} />}>
             <CardCounts />
           </Suspense>
@@ -268,15 +285,23 @@ export default async function CardsPage({ searchParams }: { searchParams: Search
             it to a member.
           </p>
 
-          <CardStockSearch q={query.q} status={query.status} />
+          <CardStockSearch id="card-stock-search" q={query.q} status={query.status} />
 
-          <Suspense
-            key={JSON.stringify({ ...listParams, page: query.page })}
-            fallback={<TableSkeleton rows={10} columns={6} />}
-          >
-            <CardList query={query} staff={staff} canNumber={canNumber} listParams={listParams} />
-          </Suspense>
-        </>
+          <SearchResults className="flex flex-col gap-6" fallback={<TableSkeleton rows={10} columns={6} />}>
+            <Suspense
+              key={JSON.stringify({ ...listParams, page: query.page })}
+              fallback={<TableSkeleton rows={10} columns={6} />}
+            >
+              <CardList
+                query={query}
+                pageSize={pageSize}
+                staff={staff}
+                canNumber={canNumber}
+                listParams={listParams}
+              />
+            </Suspense>
+          </SearchResults>
+        </SearchScope>
       )}
     </div>
   )

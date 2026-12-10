@@ -1,6 +1,6 @@
 'use client'
 
-import { useEffect, useRef, useState } from 'react'
+import { useState } from 'react'
 import { toast } from 'sonner'
 
 import {
@@ -10,7 +10,7 @@ import {
   type CardMemberHit,
 } from '@/app/(app)/cards/actions'
 import { AuthFormMessage } from '@/components/auth/auth-form-message'
-import { Spinner } from '@/components/app/spinner'
+import { SearchFailed } from '@/components/app/search-failed'
 import { CardUidPicker, useCardUidPicker } from '@/components/cards/card-uid-picker'
 import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
@@ -25,10 +25,14 @@ import {
 } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
+import { Skeleton } from '@/components/ui/skeleton'
 import { cardLabel } from '@/lib/cards/card-no'
 import type { UnassignedCardScan } from '@/lib/db/member-cards'
 import { cn } from '@/lib/utils'
+import { useDebouncedSearch } from '@/hooks/use-debounced-search'
 import { useDismissibleActionState } from '@/hooks/use-dismissible-action-state'
+
+const findMembers = async (term: string) => (await searchMembersForCard(term)).members
 
 /**
  * Hand a free, chip-linked card to a member from the card list: find them
@@ -47,12 +51,10 @@ export function AssignCardDialog({
 }) {
   const [open, setOpen] = useState(false)
   const picker = useCardUidPicker(scans)
-  const [term, setTerm] = useState('')
-  const [hits, setHits] = useState<CardMemberHit[]>([])
-  const [searching, setSearching] = useState(false)
+  const search = useDebouncedSearch(findMembers)
+  const hits = search.results ?? []
   const [picked, setPicked] = useState<CardMemberHit | null>(null)
   const [replace, setReplace] = useState(false)
-  const requestId = useRef(0)
   const [state, formAction, pending, dismiss] = useDismissibleActionState<CardFormState>(
     async (prev, formData) => {
       const result = await assignCardToMember(prev, formData)
@@ -65,43 +67,20 @@ export function AssignCardDialog({
     {}
   )
 
-  // The synchronous half of a keystroke: a term too short to search drops
-  // the old hits at once, and any answer still in flight is disowned.
   function onTermChange(next: string) {
-    setTerm(next)
+    search.setTerm(next)
     setPicked(null)
-    requestId.current += 1
-    const searchable = next.trim().length >= 2
-    setSearching(searchable)
-    if (!searchable) setHits([])
   }
 
   function onOpenChange(next: boolean) {
     dismiss()
     picker.reset()
-    onTermChange('')
+    // A reopened dialog asks again: who holds a card may have changed.
+    search.reset()
+    setPicked(null)
     setReplace(false)
     setOpen(next)
   }
-
-  // Same shape as the check-in console: wait for the typing to stop, then one
-  // server round trip under the caller's RLS. A stale answer never lands.
-  useEffect(() => {
-    const cleaned = term.trim()
-    if (cleaned.length < 2) return
-    const id = requestId.current
-    const timer = setTimeout(async () => {
-      try {
-        const { members } = await searchMembersForCard(cleaned)
-        if (id === requestId.current) setHits(members)
-      } catch {
-        if (id === requestId.current) setHits([])
-      } finally {
-        if (id === requestId.current) setSearching(false)
-      }
-    }, 250)
-    return () => clearTimeout(timer)
-  }, [term])
 
   const label = cardLabel(cardNo)
   const holdsCard = Boolean(picked?.card_no)
@@ -129,23 +108,24 @@ export function AssignCardDialog({
 
           <div className="flex flex-col gap-2">
             <Label htmlFor={`assign-member-${cardNo}`}>Member</Label>
-            <div className="relative">
-              <Input
-                id={`assign-member-${cardNo}`}
-                type="search"
-                value={term}
-                onChange={(event) => onTermChange(event.target.value)}
-                placeholder="Phone, name, or member code"
-                autoComplete="off"
-                className="pr-9"
-              />
-              {searching ? (
-                <Spinner
-                  label="Searching members"
-                  className="absolute top-1/2 right-3 -translate-y-1/2"
-                />
-              ) : null}
-            </div>
+            <Input
+              id={`assign-member-${cardNo}`}
+              type="search"
+              value={search.term}
+              onChange={(event) => onTermChange(event.target.value)}
+              placeholder="Phone, name, or member code"
+              autoComplete="off"
+              maxLength={120}
+            />
+            <p role="status" className="sr-only">
+              {picked || !search.searchable || search.failed
+                ? ''
+                : search.loading
+                  ? 'Searching members'
+                  : hits.length === 0
+                    ? 'No members match'
+                    : `${hits.length} ${hits.length === 1 ? 'match' : 'matches'}`}
+            </p>
 
             {picked ? (
               <div className="flex items-center justify-between gap-3 rounded-md border bg-muted/40 px-3 py-2 text-sm">
@@ -161,11 +141,26 @@ export function AssignCardDialog({
                   Change
                 </Button>
               </div>
-            ) : term.trim().length >= 2 && !searching && hits.length === 0 ? (
+            ) : !search.searchable ? null : search.loading ? (
+              <div aria-hidden className="flex flex-col divide-y rounded-md border">
+                {[0, 1, 2].map((row) => (
+                  <div key={row} className="flex flex-col gap-0.5 px-3 py-2">
+                    <div className="flex h-5 items-center">
+                      <Skeleton className="h-3.5 w-36" />
+                    </div>
+                    <div className="flex h-4 items-center">
+                      <Skeleton className="h-3 w-48" />
+                    </div>
+                  </div>
+                ))}
+              </div>
+            ) : search.failed ? (
+              <SearchFailed onRetry={() => search.refresh()} />
+            ) : hits.length === 0 ? (
               <p className="rounded-md border border-dashed px-3 py-2 text-sm text-muted-foreground">
                 No members match.
               </p>
-            ) : hits.length > 0 ? (
+            ) : (
               <div
                 role="listbox"
                 aria-label="Matching members"
@@ -191,7 +186,7 @@ export function AssignCardDialog({
                   </button>
                 ))}
               </div>
-            ) : null}
+            )}
           </div>
 
           {needsChip ? (

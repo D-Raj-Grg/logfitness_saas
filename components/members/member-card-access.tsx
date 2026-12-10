@@ -63,6 +63,7 @@ function AssignCardDialog({
     setText: setCardNoText,
     lookup,
     pending: looking,
+    failed: lookupFailed,
     reset: resetCardNo,
   } = useCardStockLookup()
   const [state, formAction, pending, dismiss] = useDismissibleActionState<MemberFormState>(
@@ -141,14 +142,18 @@ function AssignCardDialog({
               id="assign-card-no-hint"
               className={cn(
                 'text-xs',
-                unusable || lookup?.found === false ? 'text-destructive' : 'text-muted-foreground'
+                unusable || lookup?.found === false || lookupFailed
+                  ? 'text-destructive'
+                  : 'text-muted-foreground'
               )}
             >
               {!hasNumber
                 ? 'Leave blank for a card with no printed number.'
                 : typedNo === null
                   ? 'Enter the number printed on the card (1–9999)'
-                  : looking || !lookup
+                  : lookupFailed
+                    ? 'Could not look up the card. Retype the number to try again.'
+                    : looking || !lookup
                     ? 'Looking up the card...'
                     : !lookup.found
                       ? lookup.label

@@ -1,6 +1,7 @@
 import Link from 'next/link'
 
 import { Pagination } from '@/components/app/pagination'
+import { SearchResults, SearchScope } from '@/components/app/url-search'
 import { LiveRefresh } from '@/components/notifications/live-refresh'
 import { CallsList } from '@/components/phone/calls-list'
 import { ConversationList } from '@/components/phone/conversation-list'
@@ -15,6 +16,7 @@ import {
   OptOutsCard,
 } from '@/components/phone/phone-settings'
 import { ThreadView } from '@/components/phone/thread-view'
+import { Skeleton } from '@/components/ui/skeleton'
 import { requirePermission } from '@/lib/auth'
 import {
   getPhoneThread,
@@ -128,12 +130,20 @@ async function MessagesTab({
         aria-label="Conversations"
         className={cn('flex min-h-0 flex-col border-r', n ? 'hidden md:flex' : 'flex')}
       >
-        <div className="border-b p-3">
-          <ConversationSearch q={q} activeMsisdn={n} />
-        </div>
-        <div className="flex min-h-0 flex-1 flex-col overflow-y-auto">
-          <ConversationList conversations={conversations} activeMsisdn={thread?.msisdn ?? n} search={q} />
-        </div>
+        <SearchScope>
+          <div className="border-b p-3">
+            <ConversationSearch q={q} />
+          </div>
+          <div className="flex min-h-0 flex-1 flex-col overflow-y-auto">
+            <SearchResults className="flex flex-1 flex-col" fallback={<ConversationListSkeleton />}>
+              <ConversationList
+                conversations={conversations}
+                activeMsisdn={thread?.msisdn ?? n}
+                search={q}
+              />
+            </SearchResults>
+          </div>
+        </SearchScope>
       </aside>
 
       <section
@@ -165,6 +175,23 @@ async function MessagesTab({
           </div>
         )}
       </section>
+    </div>
+  )
+}
+
+/** Same row shape as ConversationList. */
+function ConversationListSkeleton() {
+  return (
+    <div aria-hidden className="flex flex-col">
+      {Array.from({ length: 6 }, (_, index) => (
+        <div key={index} className="flex items-start gap-3 border-b px-3 py-3">
+          <Skeleton className="size-8 rounded-full" />
+          <div className="flex flex-1 flex-col gap-1.5">
+            <Skeleton className="h-3.5 w-2/3" />
+            <Skeleton className="h-3 w-full" />
+          </div>
+        </div>
+      ))}
     </div>
   )
 }

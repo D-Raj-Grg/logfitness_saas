@@ -1,4 +1,6 @@
 import { Pagination } from '@/components/app/pagination'
+import { TableSkeleton } from '@/components/app/skeletons'
+import { SearchResults, SearchScope } from '@/components/app/url-search'
 import { VisitorFilters } from '@/components/visitors/visitor-filters'
 import {
   NewVisitorButton,
@@ -94,6 +96,9 @@ export default async function VisitorsPage({
     today: todayInTimezone(),
   }
 
+  const filtered =
+    query.q !== '' || query.view !== 'open' || query.kind !== 'all' || query.source !== 'all'
+
   return (
     <div className="flex flex-col gap-6">
       <div className="flex items-start justify-between gap-4">
@@ -107,45 +112,58 @@ export default async function VisitorsPage({
         <NewVisitorButton context={context} />
       </div>
 
-      <VisitorFilters
-        view={query.view}
-        kind={query.kind}
-        source={query.source}
-        q={query.q}
-      />
+      <SearchScope>
+        <VisitorFilters
+          view={query.view}
+          kind={query.kind}
+          source={query.source}
+          q={query.q}
+        />
 
-      <VisitorsTable
-        rows={result.rows}
-        branchNames={branchNames}
-        showBranch={branches.length > 1}
-        planNames={planNames}
-        canDelete={
-          canWorkCallbacks && (staff.role === 'owner' || staff.role === 'manager')
-        }
-        canMessage={canWorkCallbacks}
-        canMarkArrived={canWorkCallbacks}
-        hints={hints}
-        today={context.today}
-        canOpenMember={perms.includes('members.view')}
-        canRegister={perms.includes('members.edit')}
-      />
+        <SearchResults
+          className="flex flex-col gap-6"
+          fallback={<TableSkeleton columns={branches.length > 1 ? 8 : 7} />}
+        >
+          {result.rows.length === 0 && filtered ? (
+            <p className="rounded-lg border border-dashed p-8 text-center text-sm text-muted-foreground">
+              No visitors match. Try another name or number, or set Show to Everyone.
+            </p>
+          ) : (
+            <VisitorsTable
+              rows={result.rows}
+              branchNames={branchNames}
+              showBranch={branches.length > 1}
+              planNames={planNames}
+              canDelete={
+                canWorkCallbacks && (staff.role === 'owner' || staff.role === 'manager')
+              }
+              canMessage={canWorkCallbacks}
+              canMarkArrived={canWorkCallbacks}
+              hints={hints}
+              today={context.today}
+              canOpenMember={perms.includes('members.view')}
+              canRegister={perms.includes('members.edit')}
+            />
+          )}
 
-      <Pagination
-        basePath="/visitors"
-        page={result.page}
-        pageSize={result.pageSize}
-        total={result.total}
-        params={{
-          // Everything the filters own, so Prev/Next do not quietly reset the
-          // list to the default view.
-          view: query.view === 'open' ? undefined : query.view,
-          kind: query.kind === 'all' ? undefined : query.kind,
-          source: query.source === 'all' ? undefined : query.source,
-          q: query.q || undefined,
-          branch: first(raw.branch),
-          pageSize: first(raw.pageSize),
-        }}
-      />
+          <Pagination
+            basePath="/visitors"
+            page={result.page}
+            pageSize={result.pageSize}
+            total={result.total}
+            params={{
+              // Everything the filters own, so Prev/Next do not quietly reset the
+              // list to the default view.
+              view: query.view === 'open' ? undefined : query.view,
+              kind: query.kind === 'all' ? undefined : query.kind,
+              source: query.source === 'all' ? undefined : query.source,
+              q: query.q || undefined,
+              branch: first(raw.branch),
+              pageSize: first(raw.pageSize),
+            }}
+          />
+        </SearchResults>
+      </SearchScope>
     </div>
   )
 }

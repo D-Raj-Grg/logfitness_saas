@@ -1,8 +1,6 @@
 'use client'
 
-import { usePathname, useRouter, useSearchParams } from 'next/navigation'
-
-import { Input } from '@/components/ui/input'
+import { SearchBox, useSearchScope } from '@/components/app/url-search'
 import {
   NOTIFICATION_CHANNELS,
   NOTIFICATION_EVENTS,
@@ -18,7 +16,8 @@ import {
   SelectValue,
 } from '@/components/ui/select'
 
-const ALL = 'all'
+/** 'all' is every select's default, so it stays out of the URL. */
+const param = (value: unknown) => (value === 'all' ? null : String(value))
 
 export {
   NOTIFICATION_CHANNELS,
@@ -44,27 +43,15 @@ export function NotificationFilters({
   via: keyof typeof NOTIFICATION_ROUTES
   q: string
 }) {
-  const router = useRouter()
-  const pathname = usePathname()
-  const searchParams = useSearchParams()
-
-  function navigate(changes: Record<string, string | null>) {
-    const params = new URLSearchParams(searchParams.toString())
-    // Any change to what is listed starts at page one again.
-    params.delete('page')
-    for (const [key, value] of Object.entries(changes)) {
-      if (value === null || value === '' || value === ALL) params.delete(key)
-      else params.set(key, value)
-    }
-    const query = params.toString()
-    router.replace(query ? `${pathname}?${query}` : pathname)
-  }
+  const { navigate } = useSearchScope()
 
   return (
     <div className="flex flex-wrap items-end gap-4">
+      <SearchBox id="notification-q" q={q} placeholder="Number, address or wording" />
+
       <div className="flex flex-col gap-2">
         <Label htmlFor="notification-status">Show</Label>
-        <Select value={status} onValueChange={(value) => navigate({ status: String(value) })}>
+        <Select value={status} onValueChange={(value) => navigate({ status: param(value) })}>
           <SelectTrigger id="notification-status" className="w-56">
             <SelectValue>{NOTIFICATION_STATUSES[status]}</SelectValue>
           </SelectTrigger>
@@ -80,7 +67,7 @@ export function NotificationFilters({
 
       <div className="flex flex-col gap-2">
         <Label htmlFor="notification-event">Reason</Label>
-        <Select value={event} onValueChange={(value) => navigate({ event: String(value) })}>
+        <Select value={event} onValueChange={(value) => navigate({ event: param(value) })}>
           <SelectTrigger id="notification-event" className="w-52">
             <SelectValue>{NOTIFICATION_EVENTS[event]}</SelectValue>
           </SelectTrigger>
@@ -96,7 +83,7 @@ export function NotificationFilters({
 
       <div className="flex flex-col gap-2">
         <Label htmlFor="notification-channel">Channel</Label>
-        <Select value={channel} onValueChange={(value) => navigate({ channel: String(value) })}>
+        <Select value={channel} onValueChange={(value) => navigate({ channel: param(value) })}>
           <SelectTrigger id="notification-channel" className="w-44">
             <SelectValue>{NOTIFICATION_CHANNELS[channel]}</SelectValue>
           </SelectTrigger>
@@ -112,7 +99,7 @@ export function NotificationFilters({
 
       <div className="flex flex-col gap-2">
         <Label htmlFor="notification-via">Via</Label>
-        <Select value={via} onValueChange={(value) => navigate({ via: String(value) })}>
+        <Select value={via} onValueChange={(value) => navigate({ via: param(value) })}>
           <SelectTrigger id="notification-via" className="w-44">
             <SelectValue>{NOTIFICATION_ROUTES[via]}</SelectValue>
           </SelectTrigger>
@@ -124,21 +111,6 @@ export function NotificationFilters({
             ))}
           </SelectContent>
         </Select>
-      </div>
-
-      <div className="flex flex-col gap-2">
-        <Label htmlFor="notification-q">Search</Label>
-        <Input
-          id="notification-q"
-          defaultValue={q}
-          placeholder="Number, address or wording"
-          className="w-64"
-          onKeyDown={(event_) => {
-            if (event_.key === 'Enter') {
-              navigate({ q: (event_.target as HTMLInputElement).value.trim() })
-            }
-          }}
-        />
       </div>
     </div>
   )

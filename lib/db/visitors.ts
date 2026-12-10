@@ -1,3 +1,5 @@
+import { orIlike } from '@/lib/db/like'
+import { isRangeNotSatisfiable, lastPageFor } from '@/lib/db/paging'
 import { normaliseMsisdn } from '@/lib/phone/format'
 import { createClient } from '@/lib/supabase/server'
 import type { Database } from '@/lib/types/database'
@@ -41,66 +43,77 @@ export type VisitorListResult = {
 export async function listVisitors(filter: VisitorListFilter): Promise<VisitorListResult> {
   const supabase = await createClient()
 
-  let request = supabase
-    .from('visitors')
-    // Branch and plan names are resolved on the page from the lists it already
-    // loads, rather than through an embed: two composite foreign keys point at
-    // the same rows and the join hint is a worse thing to maintain than a map.
-    .select('*', { count: 'exact' })
+  const query = (page: number) => {
+    let request = supabase
+      .from('visitors')
+      // Branch and plan names are resolved on the page from the lists it already
+      // loads, rather than through an embed: two composite foreign keys point at
+      // the same rows and the join hint is a worse thing to maintain than a map.
+      .select('*', { count: 'exact' })
 
-  // The id tiebreak is what makes paging safe: rows written in one
-  // transaction share created_at, and without a unique final sort key a row
-  // can land on two pages while another lands on none.
-  if (filter.source === 'app') {
-    // Who is still to come first -- an un-arrived booking has a null
-    // arrived_at, and nulls lead a descending sort -- soonest day first; then
-    // the ones who did arrive, latest arrival first. Old no-shows still sort
-    // by their day among the waiting rows, which is the desk's cue to clear them.
-    request = request
-      .eq('source', 'app')
-      .order('arrived_at', { ascending: false, nullsFirst: true })
-      .order('visited_on', { ascending: true })
-      .order('created_at', { ascending: true })
-      .order('id', { ascending: true })
-  } else {
-    request = request
-      .order('visited_on', { ascending: false })
-      .order('created_at', { ascending: false })
-      .order('id', { ascending: false })
-  }
-
-  if (filter.branchIds) {
-    request = request.in('branch_id', filter.branchIds)
-  }
-
-  // "Open" is the working view: everyone who has not been dealt with yet.
-  if (filter.status === 'open') {
-    request = request.in('status', ['new', 'contacted'])
-  } else if (filter.status) {
-    request = request.eq('status', filter.status)
-  }
-
-  if (filter.kind) {
-    request = request.eq('kind', filter.kind)
-  }
-
-  const term = filter.q?.trim()
-  if (term) {
-    const escaped = term.replace(/[%_,()]/g, ' ').trim()
-    if (escaped) {
-      request = request.or(`full_name.ilike.%${escaped}%,phone.ilike.${escaped}%`)
+    // The id tiebreak is what makes paging safe: rows written in one
+    // transaction share created_at, and without a unique final sort key a row
+    // can land on two pages while another lands on none.
+    if (filter.source === 'app') {
+      // Who is still to come first -- an un-arrived booking has a null
+      // arrived_at, and nulls lead a descending sort -- soonest day first; then
+      // the ones who did arrive, latest arrival first. Old no-shows still sort
+      // by their day among the waiting rows, which is the desk's cue to clear them.
+      request = request
+        .eq('source', 'app')
+        .order('arrived_at', { ascending: false, nullsFirst: true })
+        .order('visited_on', { ascending: true })
+        .order('created_at', { ascending: true })
+        .order('id', { ascending: true })
+    } else {
+      request = request
+        .order('visited_on', { ascending: false })
+        .order('created_at', { ascending: false })
+        .order('id', { ascending: false })
     }
+
+    if (filter.branchIds) {
+      request = request.in('branch_id', filter.branchIds)
+    }
+
+    // "Open" is the working view: everyone who has not been dealt with yet.
+    if (filter.status === 'open') {
+      request = request.in('status', ['new', 'contacted'])
+    } else if (filter.status) {
+      request = request.eq('status', filter.status)
+    }
+
+    if (filter.kind) {
+      request = request.eq('kind', filter.kind)
+    }
+
+    const term = filter.q?.trim()
+    if (term) {
+      request = request.or(
+        `full_name.ilike.${orIlike(term, 'contains')},phone.ilike.${orIlike(term, 'starts')}`
+      )
+    }
+
+    const from = (page - 1) * filter.pageSize
+    return request.range(from, from + filter.pageSize - 1)
   }
 
-  const from = (filter.page - 1) * filter.pageSize
-  const { data, error, count } = await request.range(from, from + filter.pageSize - 1)
+  let page = filter.page
+  let result = await query(page)
 
-  if (error) throw error
+  // Past the end (a stale bookmark, rows deleted): show the last real page.
+  if (page > 1 && (isRangeNotSatisfiable(result.error) || result.data?.length === 0)) {
+    const start = await query(1)
+    page = lastPageFor(start.count ?? 0, filter.pageSize)
+    result = page === 1 ? start : await query(page)
+  }
+
+  if (result.error) throw result.error
 
   return {
-    rows: data ?? [],
-    total: count ?? 0,
-    page: filter.page,
+    rows: result.data ?? [],
+    total: result.count ?? 0,
+    page,
     pageSize: filter.pageSize,
   }
 }
