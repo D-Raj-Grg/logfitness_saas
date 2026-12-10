@@ -200,7 +200,7 @@ const REPORTS: Record<string, ReportDefinition> = {
       { key: 'plan_name', header: 'Plan' },
       { key: 'plan_kind', header: 'Kind' },
       { key: 'active_memberships', header: 'Active memberships' },
-      { key: 'revenue', header: 'Revenue' },
+      { key: 'revenue', header: 'Value after discount' },
       { key: 'share', header: 'Share' },
     ],
   },

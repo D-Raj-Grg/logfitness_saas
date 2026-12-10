@@ -1,7 +1,8 @@
 import { Suspense } from 'react'
 
-import { TableSkeleton } from '@/components/app/skeletons'
 import { CsvLink } from '@/components/reports/csv-link'
+import { PlansSummary } from '@/components/reports/plans-summary'
+import { ReportBodySkeleton } from '@/components/reports/revenue-movement-plans-layout'
 import {
   Table,
   TableBody,
@@ -30,7 +31,7 @@ export default async function PlanMixPage({
         <div>
           <h1 className="text-2xl font-semibold">Plan mix</h1>
           <p className="text-sm text-muted-foreground print:hidden">
-            Active memberships and billed revenue by plan, for {scope.label}. Share is each
+            Active memberships and their value after discount by plan, for {scope.label}. Share is each
             plan&apos;s slice of its own branch&apos;s active memberships.
           </p>
         </div>
@@ -41,7 +42,7 @@ export default async function PlanMixPage({
 
       {/* Re-keyed on scope so switching branch swaps in the skeleton rather
           than leaving the previous branch's mix on screen. */}
-      <Suspense key={scope.label} fallback={<TableSkeleton rows={6} columns={5} />}>
+      <Suspense key={scope.label} fallback={<ReportBodySkeleton charts={2} rows={6} columns={5} />}>
         <PlanMixBody branchIds={scope.branchIds} label={scope.label} />
       </Suspense>
     </div>
@@ -94,6 +95,7 @@ async function PlanMixBody({
 
   return (
     <div className="flex flex-col gap-6">
+      <PlansSummary rows={rows} />
       {groups.map((group) => (
         <div key={group.branchName} className="flex flex-col gap-2">
           {groups.length > 1 ? (
@@ -105,7 +107,7 @@ async function PlanMixBody({
                 <TableHead>Plan</TableHead>
                 <TableHead>Kind</TableHead>
                 <TableHead className="text-right">Active memberships</TableHead>
-                <TableHead className="text-right">Revenue</TableHead>
+                <TableHead className="text-right">Value after discount</TableHead>
                 <TableHead className="text-right">Share</TableHead>
               </TableRow>
             </TableHeader>

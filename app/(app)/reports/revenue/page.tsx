@@ -1,8 +1,10 @@
 import { Suspense } from 'react'
 
-import { TableSkeleton } from '@/components/app/skeletons'
 import { CsvLink } from '@/components/reports/csv-link'
 import { PeriodPicker } from '@/components/reports/period-picker'
+import { spanDays } from '@/components/reports/revenue-movement-buckets'
+import { ReportBodySkeleton } from '@/components/reports/revenue-movement-plans-layout'
+import { RevenueSummary } from '@/components/reports/revenue-summary'
 import {
   Table,
   TableBody,
@@ -14,7 +16,7 @@ import {
 } from '@/components/ui/table'
 import { requirePermission } from '@/lib/auth'
 import { revenueReport } from '@/lib/db/reports'
-import { formatDate, formatMoney } from '@/lib/format'
+import { addDays, formatDate, formatMoney, todayInTimezone } from '@/lib/format'
 import { resolvePeriod, type ResolvedPeriod } from '@/lib/reports/period'
 import { resolveBranchScope } from '@/lib/scope'
 
@@ -33,12 +35,21 @@ async function RevenueBody({
   period: ResolvedPeriod
   label: string
 }) {
-  const rows = await revenueReport({
-    branchIds,
-    from: period.from,
-    to: period.to,
-    groupBy: period.groupBy,
-  })
+  // A "to" date in the future must not add empty days to the average or the
+  // comparison.
+  const today = todayInTimezone()
+  const upTo = period.to > today && period.from <= today ? today : period.to
+  const days = spanDays(period.from, upTo)
+  const [rows, previous] = await Promise.all([
+    revenueReport({ branchIds, from: period.from, to: period.to, groupBy: period.groupBy }),
+    // The same number of days just before, for the comparison on the first tile.
+    revenueReport({
+      branchIds,
+      from: addDays(period.from, -days),
+      to: addDays(period.from, -1),
+      groupBy: 'month',
+    }),
+  ])
 
   const totals = rows.reduce(
     (acc, row) => ({
@@ -61,46 +72,53 @@ async function RevenueBody({
   }
 
   return (
-    <Table>
-      <TableHeader>
-        <TableRow>
-          <TableHead>Period</TableHead>
-          <TableHead>Branch</TableHead>
-          <TableHead>Method</TableHead>
-          <TableHead className="text-right">Gross</TableHead>
-          <TableHead className="text-right">Refunds</TableHead>
-          <TableHead className="text-right">Reversals</TableHead>
-          <TableHead className="text-right">Net</TableHead>
-          <TableHead className="text-right">Transactions</TableHead>
-        </TableRow>
-      </TableHeader>
-      <TableBody>
-        {rows.map((row, index) => (
-          <TableRow key={`${row.period}-${row.branch_id}-${row.method}-${index}`}>
-            <TableCell>{formatDate(row.period)}</TableCell>
-            <TableCell>{row.branch_name}</TableCell>
-            <TableCell className="capitalize">{row.method}</TableCell>
-            <TableCell className="text-right tabular-nums">{formatMoney(row.gross_paisa)}</TableCell>
-            <TableCell className="text-right tabular-nums">{formatMoney(row.refunds_paisa)}</TableCell>
-            <TableCell className="text-right tabular-nums">{formatMoney(row.reversals_paisa)}</TableCell>
-            <TableCell className="text-right font-medium tabular-nums">
-              {formatMoney(row.net_paisa)}
-            </TableCell>
-            <TableCell className="text-right tabular-nums">{row.txn_count}</TableCell>
+    <div className="flex flex-col gap-6">
+      <RevenueSummary
+        rows={rows}
+        previousNet={previous.reduce((sum, row) => sum + row.net_paisa, 0)}
+        period={{ ...period, to: upTo }}
+      />
+      <Table>
+        <TableHeader>
+          <TableRow>
+            <TableHead>Period</TableHead>
+            <TableHead>Branch</TableHead>
+            <TableHead>Method</TableHead>
+            <TableHead className="text-right">Gross</TableHead>
+            <TableHead className="text-right">Refunds</TableHead>
+            <TableHead className="text-right">Reversals</TableHead>
+            <TableHead className="text-right">Net</TableHead>
+            <TableHead className="text-right">Transactions</TableHead>
           </TableRow>
-        ))}
-      </TableBody>
-      <TableFooter>
-        <TableRow>
-          <TableCell colSpan={3}>Total</TableCell>
-          <TableCell className="text-right tabular-nums">{formatMoney(totals.gross)}</TableCell>
-          <TableCell className="text-right tabular-nums">{formatMoney(totals.refunds)}</TableCell>
-          <TableCell className="text-right tabular-nums">{formatMoney(totals.reversals)}</TableCell>
-          <TableCell className="text-right tabular-nums">{formatMoney(totals.net)}</TableCell>
-          <TableCell className="text-right tabular-nums">{totals.txns}</TableCell>
-        </TableRow>
-      </TableFooter>
-    </Table>
+        </TableHeader>
+        <TableBody>
+          {rows.map((row, index) => (
+            <TableRow key={`${row.period}-${row.branch_id}-${row.method}-${index}`}>
+              <TableCell>{formatDate(row.period)}</TableCell>
+              <TableCell>{row.branch_name}</TableCell>
+              <TableCell className="capitalize">{row.method}</TableCell>
+              <TableCell className="text-right tabular-nums">{formatMoney(row.gross_paisa)}</TableCell>
+              <TableCell className="text-right tabular-nums">{formatMoney(row.refunds_paisa)}</TableCell>
+              <TableCell className="text-right tabular-nums">{formatMoney(row.reversals_paisa)}</TableCell>
+              <TableCell className="text-right font-medium tabular-nums">
+                {formatMoney(row.net_paisa)}
+              </TableCell>
+              <TableCell className="text-right tabular-nums">{row.txn_count}</TableCell>
+            </TableRow>
+          ))}
+        </TableBody>
+        <TableFooter>
+          <TableRow>
+            <TableCell colSpan={3}>Total</TableCell>
+            <TableCell className="text-right tabular-nums">{formatMoney(totals.gross)}</TableCell>
+            <TableCell className="text-right tabular-nums">{formatMoney(totals.refunds)}</TableCell>
+            <TableCell className="text-right tabular-nums">{formatMoney(totals.reversals)}</TableCell>
+            <TableCell className="text-right tabular-nums">{formatMoney(totals.net)}</TableCell>
+            <TableCell className="text-right tabular-nums">{totals.txns}</TableCell>
+          </TableRow>
+        </TableFooter>
+      </Table>
+    </div>
   )
 }
 
@@ -137,7 +155,7 @@ export default async function RevenueReportPage({
           instead of leaving the previous range's numbers on screen. */}
       <Suspense
         key={`${period.from}:${period.to}:${period.groupBy}:${scope.label}`}
-        fallback={<TableSkeleton rows={8} columns={8} />}
+        fallback={<ReportBodySkeleton charts={3} rows={8} columns={8} />}
       >
         <RevenueBody branchIds={scope.branchIds} period={period} label={scope.label} />
       </Suspense>

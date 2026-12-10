@@ -6,6 +6,7 @@ import {
   type ArrearsBucket,
 } from '@/components/payments/arrears-buckets'
 import { StatTile } from '@/components/app/stat-tile'
+import { BarList } from '@/components/reports/bar-list'
 import { Badge } from '@/components/ui/badge'
 import {
   Table,
@@ -54,9 +55,21 @@ export function ArrearsTable({
     ])
   ) as Record<ArrearsBucket, number>
 
+  const ageing = ARREARS_BUCKETS.map((bucket) => {
+    const paisa = allRows
+      .filter((row) => row.bucket === bucket)
+      .reduce((sum, row) => sum + row.due_paisa, 0)
+    return {
+      label: `${bucket} days`,
+      value: paisa,
+      display: formatMoney(paisa),
+      hint: `${Math.round((100 * paisa) / Math.max(totalOutstanding, 1))}%`,
+    }
+  })
+
   return (
     <div className="flex flex-col gap-4">
-      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
+      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5 print:grid-cols-5">
         <StatTile
           label="Total outstanding"
           value={formatMoney(totalOutstanding)}
@@ -71,6 +84,13 @@ export function ArrearsTable({
           />
         ))}
       </div>
+
+      {allRows.length > 0 ? (
+        <section className="flex break-inside-avoid flex-col gap-2">
+          <h2 className="text-base font-semibold">How old the money is</h2>
+          <BarList items={ageing} />
+        </section>
+      ) : null}
 
       {rows.length === 0 ? (
         <p className="rounded-lg border border-dashed p-8 text-center text-sm text-muted-foreground">

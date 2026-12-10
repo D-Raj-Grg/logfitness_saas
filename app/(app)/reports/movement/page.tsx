@@ -1,8 +1,9 @@
 import { Suspense } from 'react'
 
-import { TableSkeleton } from '@/components/app/skeletons'
 import { CsvLink } from '@/components/reports/csv-link'
+import { MovementSummary } from '@/components/reports/movement-summary'
 import { PeriodPicker } from '@/components/reports/period-picker'
+import { ReportBodySkeleton } from '@/components/reports/revenue-movement-plans-layout'
 import {
   Table,
   TableBody,
@@ -48,30 +49,33 @@ async function MovementBody({
   }
 
   return (
-    <Table>
-      <TableHeader>
-        <TableRow>
-          <TableHead>Period</TableHead>
-          <TableHead>Branch</TableHead>
-          <TableHead className="text-right">New</TableHead>
-          <TableHead className="text-right">Renewals</TableHead>
-          <TableHead className="text-right">Expiries</TableHead>
-          <TableHead className="text-right">Churned</TableHead>
-        </TableRow>
-      </TableHeader>
-      <TableBody>
-        {rows.map((row, index) => (
-          <TableRow key={`${row.period}-${row.branch_id}-${index}`}>
-            <TableCell>{formatDate(row.period)}</TableCell>
-            <TableCell>{row.branch_name}</TableCell>
-            <TableCell className="text-right tabular-nums">{row.new_members}</TableCell>
-            <TableCell className="text-right tabular-nums">{row.renewals}</TableCell>
-            <TableCell className="text-right tabular-nums">{row.expiries}</TableCell>
-            <TableCell className="text-right tabular-nums">{row.churned}</TableCell>
+    <div className="flex flex-col gap-6">
+      <MovementSummary rows={rows} period={period} />
+      <Table>
+        <TableHeader>
+          <TableRow>
+            <TableHead>Period</TableHead>
+            <TableHead>Branch</TableHead>
+            <TableHead className="text-right">New</TableHead>
+            <TableHead className="text-right">Renewals</TableHead>
+            <TableHead className="text-right">Expiries</TableHead>
+            <TableHead className="text-right">Churned</TableHead>
           </TableRow>
-        ))}
-      </TableBody>
-    </Table>
+        </TableHeader>
+        <TableBody>
+          {rows.map((row, index) => (
+            <TableRow key={`${row.period}-${row.branch_id}-${index}`}>
+              <TableCell>{formatDate(row.period)}</TableCell>
+              <TableCell>{row.branch_name}</TableCell>
+              <TableCell className="text-right tabular-nums">{row.new_members}</TableCell>
+              <TableCell className="text-right tabular-nums">{row.renewals}</TableCell>
+              <TableCell className="text-right tabular-nums">{row.expiries}</TableCell>
+              <TableCell className="text-right tabular-nums">{row.churned}</TableCell>
+            </TableRow>
+          ))}
+        </TableBody>
+      </Table>
+    </div>
   )
 }
 
@@ -106,7 +110,7 @@ export default async function MembershipMovementPage({
 
       <Suspense
         key={`${period.from}:${period.to}:${period.groupBy}:${scope.label}`}
-        fallback={<TableSkeleton rows={8} columns={6} />}
+        fallback={<ReportBodySkeleton charts={1} rows={8} columns={6} />}
       >
         <MovementBody branchIds={scope.branchIds} period={period} label={scope.label} />
       </Suspense>

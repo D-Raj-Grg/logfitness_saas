@@ -17,8 +17,9 @@ export function ChartCard({
 }: {
   title: string
   description: string
-  href: string
-  linkLabel: string
+  /** Omitted when the viewer's role cannot open the detail screen. */
+  href?: string
+  linkLabel?: string
   children: ReactNode
 }) {
   return (
@@ -29,12 +30,14 @@ export function ChartCard({
             <CardTitle className="text-base">{title}</CardTitle>
             <CardDescription className="mt-0.5">{description}</CardDescription>
           </div>
-          <Link
-            href={href}
-            className="shrink-0 rounded-md text-xs font-medium text-muted-foreground underline-offset-4 hover:text-foreground hover:underline focus-visible:outline-2 focus-visible:outline-ring"
-          >
-            {linkLabel}
-          </Link>
+          {href ? (
+            <Link
+              href={href}
+              className="shrink-0 rounded-md text-xs font-medium text-muted-foreground underline-offset-4 hover:text-foreground hover:underline focus-visible:outline-2 focus-visible:outline-ring"
+            >
+              {linkLabel}
+            </Link>
+          ) : null}
         </div>
         {children}
       </CardContent>

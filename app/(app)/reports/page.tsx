@@ -1,83 +1,104 @@
 import Link from 'next/link'
+import { Suspense } from 'react'
 
-import { Card, CardContent, CardDescription, CardTitle } from '@/components/ui/card'
+import { OverviewBody } from '@/components/reports/overview/overview-body'
+import { OverviewSkeleton } from '@/components/reports/overview/overview-skeleton'
 import { requirePermission } from '@/lib/auth'
+import { getMyPermissions, type PermissionKey } from '@/lib/permissions'
+import { resolveBranchScope } from '@/lib/scope'
 
-/**
- * Deliberately thin: an index so the existing `/reports` nav item resolves, and
- * one place to find the reports that exist today. Phase 3 fills this page out
- * with the chain-layer reports (revenue by branch, churn, attendance trend,
- * plan mix, CSV export) and this list becomes the report catalogue.
- */
-const REPORTS = [
+const REPORTS: {
+  title: string
+  href: string
+  description: string
+  permission?: PermissionKey
+}[] = [
   {
     title: 'Absent members',
     href: '/reports/absent',
-    description:
-      'Active members who have stopped coming, banded by how long they have been away. The churn early warning.',
+    description: 'Active members who stopped coming.',
   },
   {
     title: 'Daily collection',
     href: '/payments?view=collection',
-    description: 'The drawer sheet: what each person took, by method, net of refunds.',
+    description: 'What each person took, by method.',
+    permission: 'payments.view',
   },
   {
     title: 'Arrears',
     href: '/payments?view=arrears',
-    description: 'Who owes money, and for how long. Oldest debts first.',
+    description: 'Who owes money, oldest first.',
+    permission: 'payments.view',
   },
   {
     title: 'Revenue',
     href: '/reports/revenue',
-    description: 'Gross, refunds, reversals and net, by period, branch and method.',
+    description: 'Net takings by period, branch and method.',
   },
   {
     title: 'Membership movement',
     href: '/reports/movement',
-    description: 'New, renewed, expired and churned members, by period and branch.',
+    description: 'New, renewed, expired and churned.',
   },
   {
-    title: 'Attendance (visits per day)',
+    title: 'Attendance',
     href: '/reports/attendance',
-    description:
-      'How many members came each day, week or month, for any date range. Pick the dates on the report.',
+    description: 'Visits per day, week or month.',
   },
   {
     title: 'Trainer utilization',
     href: '/reports/trainers',
-    description: 'Class fill, attendance and personal-training hours per trainer.',
+    description: 'Class fill and training hours.',
   },
   {
     title: 'Plan mix',
     href: '/reports/plans',
-    description: 'Active memberships and revenue by plan, per branch.',
+    description: 'Memberships and revenue by plan.',
   },
 ]
 
-export default async function ReportsPage() {
-  await requirePermission('reports.view')
+export default async function ReportsPage({
+  searchParams,
+}: {
+  searchParams: Promise<Record<string, string | string[] | undefined>>
+}) {
+  const staff = await requirePermission('reports.view')
+  const [scope, perms] = await Promise.all([
+    searchParams.then((params) => resolveBranchScope(params, staff)),
+    getMyPermissions(),
+  ])
 
   return (
-    <div className="flex flex-col gap-6">
+    <div className="flex flex-col gap-8">
       <div>
         <h1 className="text-2xl font-semibold">Reports</h1>
-        <p className="text-sm text-muted-foreground print:hidden">
-          The sheets a branch actually prints and works through.
+        <p className="text-sm text-muted-foreground">
+          Who to contact and how the gym is doing, for {scope.label}.
         </p>
       </div>
 
-      <div className="grid gap-3 break-inside-avoid sm:grid-cols-2 lg:grid-cols-3">
-        {REPORTS.map((report) => (
-          <Link key={report.href} href={report.href} className="rounded-xl focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-none">
-            <Card className="h-full transition-colors hover:border-primary/50">
-              <CardContent className="flex flex-col gap-2 py-4">
-                <CardTitle>{report.title}</CardTitle>
-                <CardDescription>{report.description}</CardDescription>
-              </CardContent>
-            </Card>
-          </Link>
-        ))}
-      </div>
+      <Suspense key={scope.label} fallback={<OverviewSkeleton />}>
+        <OverviewBody branchIds={scope.branchIds} perms={perms} />
+      </Suspense>
+
+      <section className="flex flex-col gap-3 print:hidden">
+        <h2 className="text-lg font-semibold">All reports</h2>
+        <ul className="grid gap-2 sm:grid-cols-2 xl:grid-cols-4">
+          {REPORTS.filter((report) => !report.permission || perms.includes(report.permission)).map(
+            (report) => (
+              <li key={report.href}>
+                <Link
+                  href={report.href}
+                  className="block h-full rounded-lg border px-3 py-2 transition-colors hover:border-primary/50 hover:bg-muted/40 focus-visible:outline-2 focus-visible:outline-ring"
+                >
+                  <span className="block text-sm font-medium">{report.title}</span>
+                  <span className="block text-xs text-muted-foreground">{report.description}</span>
+                </Link>
+              </li>
+            )
+          )}
+        </ul>
+      </section>
     </div>
   )
 }

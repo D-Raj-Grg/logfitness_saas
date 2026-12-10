@@ -1,5 +1,6 @@
 import Link from 'next/link'
 
+import { CollectionBreakdown } from '@/components/payments/collection-breakdown'
 import { CollectionDiscounts } from '@/components/payments/collection-discounts'
 import { CollectionMembers } from '@/components/payments/collection-members'
 import { ExpandableCollector } from '@/components/payments/collection-rows'
@@ -161,6 +162,8 @@ export function CollectionSheet({
           against={against}
         />
       ) : null}
+
+      <CollectionBreakdown rows={rows} />
 
       <CollectionDiscounts rows={discounts} />
 

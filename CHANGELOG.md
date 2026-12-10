@@ -17,6 +17,12 @@ Two conventions worth knowing while reading:
 
 ---
 
+## 2026-12-11 — Reports with charts and "contact today" lists
+
+- **Reports front page:** who to contact (expiring in 14 days, lapsed in 30, not seen 14+ days, walk-ins not followed up, slow new joiners) with tap-to-call, money against last month, joined vs lost, busy hours, walk-in funnel. Database: `reports_overview`.
+- **Charts** on Revenue, Movement, Plan mix, Attendance, Absent, Trainers, Daily collection and Arrears.
+- **Fixes:** Plan mix value ignored discounts; report date ranges ended on yesterday between midnight and 05:45 Nepal time.
+
 ## 2026-12-11 — Search boxes (branch `feat/search-ux`)
 
 - **All list searches** (Members, Cards, Visitors, Notifications, Phone): search box first, searches as you type (no Enter), skeleton until rows land. Shared in `components/app/url-search.tsx`.
