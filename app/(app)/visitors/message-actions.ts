@@ -3,7 +3,7 @@
 import { revalidatePath } from 'next/cache'
 import { z } from 'zod'
 
-import { requireRole } from '@/lib/auth'
+import { requirePermission } from '@/lib/auth'
 import {
   previewVisitorNotification,
   sendVisitorNotification,
@@ -36,12 +36,9 @@ function dbErrorMessage(error: unknown) {
   return 'Something went wrong. Try again.'
 }
 
-/**
- * Owner, manager and front desk. A trainer may log a walk-in -- every role may
- * -- and is refused here and again by `visitor_message_target`, because the
- * database is the boundary and the screen should not offer what it will refuse.
- */
-const MESSAGE_ROLES = ['owner', 'manager', 'front_desk'] as const
+// Owner, manager and front desk. A trainer may log a walk-in -- every role may
+// -- and is refused here and again by `visitor_message_target`, because the
+// database is the boundary and the screen should not offer what it will refuse.
 
 /**
  * Owner decision (2026-12-07): someone who booked a visit in the app gets no
@@ -78,7 +75,7 @@ export async function previewVisitorMessage(
   visitorId: string,
   event: string
 ): Promise<VisitorMessagePreviewResult> {
-  await requireRole(...MESSAGE_ROLES)
+  await requirePermission('visitors.manage')
 
   const parsed = z
     .object({ visitorId: z.uuid(), event: visitorMessageEventSchema })
@@ -106,7 +103,7 @@ export async function sendVisitorMessage(
   _prevState: VisitorMessageState,
   formData: FormData
 ): Promise<VisitorMessageState> {
-  await requireRole(...MESSAGE_ROLES)
+  await requirePermission('visitors.manage')
 
   const parsed = visitorMessageSchema.safeParse({
     visitorId: formData.get('visitorId'),
@@ -146,7 +143,7 @@ export async function sendVisitorWelcome(
   _prevState: VisitorMessageState,
   formData: FormData
 ): Promise<VisitorMessageState> {
-  await requireRole(...MESSAGE_ROLES)
+  await requirePermission('visitors.manage')
 
   const parsed = z.object({ visitorId: z.uuid() }).safeParse({
     visitorId: formData.get('visitorId'),

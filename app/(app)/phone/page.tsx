@@ -14,7 +14,7 @@ import {
   OptOutsCard,
 } from '@/components/phone/phone-settings'
 import { ThreadView } from '@/components/phone/thread-view'
-import { requireRole } from '@/lib/auth'
+import { requirePermission } from '@/lib/auth'
 import {
   getPhoneThread,
   listPhoneConversations,
@@ -24,6 +24,7 @@ import {
   type PhoneThread,
 } from '@/lib/db/phone'
 import { listSmsModemDevices } from '@/lib/db/sms-modem'
+import { getMyPermissions } from '@/lib/permissions'
 import { rpcErrorMessage } from '@/lib/rpc-error'
 import { cn } from '@/lib/utils'
 import { pageSizeSchema } from '@/lib/validation/pagination'
@@ -45,8 +46,10 @@ export default async function PhonePage({
 }: {
   searchParams: Promise<{ [key: string]: string | string[] | undefined }>
 }) {
-  const staff = await requireRole('owner', 'manager')
-  const isOwner = staff.role === 'owner'
+  await requirePermission('phone.view')
+  const perms = await getMyPermissions()
+  const canManageSim = perms.includes('phone.send')
+  const canReply = perms.includes('phone.reply')
   const raw = await searchParams
 
   const query = phoneQuerySchema.parse({
@@ -67,23 +70,31 @@ export default async function PhonePage({
             SMS and calls to the gym SIM. Replies go out from the same number.
           </p>
         </div>
-        {query.tab === 'messages' ? <NewMessageDialog /> : null}
+        {query.tab === 'messages' && canReply ? <NewMessageDialog /> : null}
       </div>
 
       <PhoneNav active={query.tab} counts={{ messages: counts.sms, calls: counts.calls }} />
 
       {query.tab === 'messages' ? (
-        <MessagesTab q={query.q} n={query.n ?? null} />
+        <MessagesTab q={query.q} n={query.n ?? null} canReply={canReply} />
       ) : query.tab === 'calls' ? (
         <CallsTab page={query.page} pageSize={first(raw.pageSize)} unseen={counts.calls} />
       ) : (
-        <SettingsTab isOwner={isOwner} />
+        <SettingsTab isOwner={canManageSim} />
       )}
     </div>
   )
 }
 
-async function MessagesTab({ q, n }: { q: string; n: string | null }) {
+async function MessagesTab({
+  q,
+  n,
+  canReply,
+}: {
+  q: string
+  n: string | null
+  canReply: boolean
+}) {
   const [conversations, threadResult] = await Promise.all([
     listPhoneConversations(q),
     n
@@ -130,7 +141,7 @@ async function MessagesTab({ q, n }: { q: string; n: string | null }) {
       >
         {thread ? (
           <>
-            <ThreadView thread={thread} />
+            <ThreadView thread={thread} canReply={canReply} />
             {waiting > 0 ? (
               <div className="border-t px-3 py-1.5">
                 <LiveRefresh pending={waiting} />
@@ -148,7 +159,7 @@ async function MessagesTab({ q, n }: { q: string; n: string | null }) {
           <div className="m-auto p-6 text-center">
             <p className="text-sm font-medium">Pick a conversation</p>
             <p className="mt-1 text-xs text-muted-foreground">
-              Or start one with New message.
+              {canReply ? 'Or start one with New message.' : 'Pick one from the list to read it.'}
             </p>
           </div>
         )}

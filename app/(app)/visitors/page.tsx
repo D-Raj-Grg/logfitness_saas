@@ -5,11 +5,12 @@ import {
   type VisitorFormContext,
 } from '@/components/visitors/visitor-dialog'
 import { VisitorsTable } from '@/components/visitors/visitors-table'
-import { requireStaff } from '@/lib/auth'
+import { requirePermission } from '@/lib/auth'
 import { listBranches } from '@/lib/db/branches'
 import { listPlans } from '@/lib/db/plans'
 import { listAppBookingHints, listVisitors, type VisitorStatus } from '@/lib/db/visitors'
 import { todayInTimezone } from '@/lib/format'
+import { getMyPermissions } from '@/lib/permissions'
 import { resolveBranchScope } from '@/lib/scope'
 import {
   visitorListQuerySchema,
@@ -33,7 +34,8 @@ export default async function VisitorsPage({
   searchParams: Promise<{ [key: string]: string | string[] | undefined }>
 }) {
   // Every role: a walk-in asks whoever is standing there, trainers included.
-  const staff = await requireStaff()
+  const staff = await requirePermission('visitors.view')
+  const perms = await getMyPermissions()
   const raw = await searchParams
 
   const scope = await resolveBranchScope(raw, staff)
@@ -81,8 +83,7 @@ export default async function VisitorsPage({
   // Owner, manager and front desk work the callback list; a trainer logs the
   // walk-in and stops there. `visitor_message_target` and
   // `mark_visitor_arrived` draw the same line.
-  const canWorkCallbacks =
-    staff.role === 'owner' || staff.role === 'manager' || staff.role === 'front_desk'
+  const canWorkCallbacks = perms.includes('visitors.manage')
 
   const context: VisitorFormContext = {
     branches: writableBranches.map(({ id, name }) => ({ id, name })),
@@ -118,7 +119,9 @@ export default async function VisitorsPage({
         branchNames={branchNames}
         showBranch={branches.length > 1}
         planNames={planNames}
-        canDelete={staff.role === 'owner' || staff.role === 'manager'}
+        canDelete={
+          canWorkCallbacks && (staff.role === 'owner' || staff.role === 'manager')
+        }
         canMessage={canWorkCallbacks}
         canMarkArrived={canWorkCallbacks}
         hints={hints}

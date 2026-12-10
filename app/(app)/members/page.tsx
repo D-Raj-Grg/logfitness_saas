@@ -8,11 +8,12 @@ import { MemberSearch } from '@/components/members/member-search'
 import { MembersTable } from '@/components/members/members-table'
 import { RenewalRequestsBadge } from '@/components/members/renewal-requests-badge'
 import { Button } from '@/components/ui/button'
-import { requireRole, type CurrentStaff } from '@/lib/auth'
+import { requirePermission, type CurrentStaff } from '@/lib/auth'
 import { listBranches } from '@/lib/db/branches'
 import { appAdoption, appStateForMembers, listMembers } from '@/lib/db/members'
 import { lastPaymentsForMembers } from '@/lib/db/payments'
 import { memberPhotoUrls } from '@/lib/db/photos'
+import { getMyPermissions } from '@/lib/permissions'
 import { resolveBranchScope } from '@/lib/scope'
 import { memberListQuerySchema } from '@/lib/validation/members'
 
@@ -69,7 +70,7 @@ async function MembersList({
   ])
 
   // The quick-edit dialog's branch picker. One query for the page, shared by
-  // every row. requireRole above has already kept trainers off this screen,
+  // every row. requirePermission('members.view') above has already kept trainers off this screen,
   // so everyone who gets here may edit.
   const branches =
     staff.role === 'owner'
@@ -77,6 +78,7 @@ async function MembersList({
       : allBranches.filter((branch) => staff.branchIds.includes(branch.id))
 
   const filtered = Boolean(query.q || query.status)
+  const canDelete = (await getMyPermissions()).includes('members.delete')
 
   return (
     <>
@@ -91,7 +93,7 @@ async function MembersList({
         params={listParams}
         startIndex={(result.page - 1) * result.pageSize}
         branches={branches}
-        isOwner={staff.role === 'owner'}
+        isOwner={canDelete}
       />
 
       <Pagination
@@ -110,7 +112,8 @@ export default async function MembersPage({
 }: {
   searchParams: SearchParams
 }) {
-  const staff = await requireRole('owner', 'manager', 'front_desk')
+  const staff = await requirePermission('members.view')
+  const perms = await getMyPermissions()
 
   const raw = await searchParams
   const scope = await resolveBranchScope(raw, staff)
@@ -161,7 +164,7 @@ export default async function MembersPage({
           <Suspense fallback={null}>
             <RenewalRequestsBadge branchIds={scope.branchIds} />
           </Suspense>
-          {staff.role === 'owner' || staff.role === 'manager' ? <BulkAppInvite /> : null}
+          {perms.includes('members.app_invite_bulk') ? <BulkAppInvite /> : null}
           <Button render={<Link href="/members/new" />}>Register member</Button>
         </div>
       </div>

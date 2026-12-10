@@ -17,7 +17,7 @@ import { MemberActionPanel } from '@/components/memberships/member-action-panel'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { cn } from '@/lib/utils'
-import { requireStaff } from '@/lib/auth'
+import { requirePermission } from '@/lib/auth'
 import { listAttendance, listAttendanceForMember } from '@/lib/db/attendance'
 import { listBranches } from '@/lib/db/branches'
 import { countAttendanceForMember } from '@/lib/db/member-attendance'
@@ -37,6 +37,7 @@ import { getFreezeEnabled, getTrackCheckOut } from '@/lib/db/orgs'
 import { formatDate, formatMoney, isRealIsoDate, todayInTimezone } from '@/lib/format'
 import { lastVisitLabel } from '@/lib/last-visit'
 import { GENDER_LABELS } from '@/lib/members'
+import { getMyPermissions } from '@/lib/permissions'
 
 const ATTENDANCE_PAGE_SIZE = 25
 
@@ -140,7 +141,8 @@ export default async function MemberProfilePage({
     att_page?: string
   }>
 }) {
-  const staff = await requireStaff()
+  const staff = await requirePermission('members.view')
+  const perms = await getMyPermissions()
   const { id } = await params
   const {
     invoice: soldInvoiceId,
@@ -179,7 +181,13 @@ export default async function MemberProfilePage({
       ? action
       : null
 
-  const canManage = staff.role !== 'trainer'
+  // Each control shows with the key its Server Action checks.
+  const canManage = perms.includes('members.edit')
+  const canMessage = perms.includes('members.message')
+  const canCards = perms.includes('cards.view')
+  const canPin = perms.includes('members.pin')
+  const canInvite = perms.includes('members.app_invite')
+  const canSeeAccess = canCards || canPin || canInvite
   const [trackCheckOut, freezeEnabled] = await Promise.all([
     getTrackCheckOut(staff.orgId),
     getFreezeEnabled(staff.orgId),
@@ -225,17 +233,17 @@ export default async function MemberProfilePage({
     // A failed card read must not take the whole profile down: null renders
     // the Access card row in an error state, and a failed inbox read is just
     // an empty picker (typing the UID still works).
-    canManage ? listMemberCards(id).catch(() => null) : Promise.resolve([]),
+    canCards ? listMemberCards(id).catch(() => null) : Promise.resolve([]),
     // The enrollment inbox only matters to someone who can assign a card. An
     // owner sees taps from every branch; anyone else, their own branches'.
-    canManage
+    canCards
       ? listUnassignedCardScans(staff.role === 'owner' ? null : staff.branchIds).catch(() => [])
       : Promise.resolve([]),
     // Asks from the balance page. A failed read is an empty panel, not a 500.
     listRenewalRequestsForMember(id).catch(() => []),
     // A trainer cannot set PINs, so they are not shown the card. A failed read
     // is a card that says so, not a 500.
-    canManage ? getMemberPinStatus(id).catch(() => null) : Promise.resolve(null),
+    canPin ? getMemberPinStatus(id).catch(() => null) : Promise.resolve(null),
     // Freeze history is a read-only tab; a failed read is an empty one.
     listFreezesForMember(id).catch(() => []),
   ])
@@ -321,7 +329,7 @@ export default async function MemberProfilePage({
         </CardContent>
       </Card>
 
-      {canManage ? (
+      {canSeeAccess ? (
         // App sign-in, its PIN and the door card are all "how does this
         // person get in", so they share one card and one rhythm instead of
         // three loose boxes.
@@ -330,14 +338,16 @@ export default async function MemberProfilePage({
             <CardTitle>App &amp; door access</CardTitle>
           </CardHeader>
           <CardContent className="flex flex-col divide-y">
-            <MemberAppAccess
-              memberId={id}
-              appInvitedAt={member.app_invited_at}
-              appInvitedVia={member.app_invited_via}
-              appFirstLoginAt={member.app_first_login_at}
-              acceptedAt={member.accepted_at}
-              hasAuthUser={Boolean(member.auth_user_id)}
-            />
+            {canInvite ? (
+              <MemberAppAccess
+                memberId={id}
+                appInvitedAt={member.app_invited_at}
+                appInvitedVia={member.app_invited_via}
+                appFirstLoginAt={member.app_first_login_at}
+                acceptedAt={member.accepted_at}
+                hasAuthUser={Boolean(member.auth_user_id)}
+              />
+            ) : null}
             <MemberAppLog
               messages={messages}
               appInvitedAt={member.app_invited_at}
@@ -345,18 +355,22 @@ export default async function MemberProfilePage({
               appFirstLoginAt={member.app_first_login_at}
               appLastLoginAt={member.app_last_login_at}
             />
-            <MemberPinControls
-              memberId={id}
-              fullName={overview.full_name}
-              initialStatus={pinStatus}
-              phone={overview.phone}
-            />
-            <MemberCardAccess
-              memberId={id}
-              cards={cards}
-              scans={cardScans}
-              cardNo={overview.card_no ?? null}
-            />
+            {canPin ? (
+              <MemberPinControls
+                memberId={id}
+                fullName={overview.full_name}
+                initialStatus={pinStatus}
+                phone={overview.phone}
+              />
+            ) : null}
+            {canCards ? (
+              <MemberCardAccess
+                memberId={id}
+                cards={cards}
+                scans={cardScans}
+                cardNo={overview.card_no ?? null}
+              />
+            ) : null}
           </CardContent>
         </Card>
       ) : null}
@@ -404,26 +418,34 @@ export default async function MemberProfilePage({
           </div>
         </div>
 
-        {canManage ? (
+        {canManage || canMessage ? (
           // Small buttons are a desk-and-mouse size. On a touch screen the same
           // controls get the taller default height so they can be hit with a
           // thumb without a second try.
           <div className="flex flex-wrap items-center gap-2 [&_button]:h-9 sm:[&_button]:h-8">
-            <Button variant="outline" size="sm" render={<Link href={`/members/${id}/edit`} />}>
-              Edit
-            </Button>
-            <MemberMessageActions
-              memberId={id}
-              fullName={overview.full_name}
-              initialOpen={action === 'sms'}
-            />
-            <MemberStatusActions memberId={id} fullName={overview.full_name} left={left} />
-            <MemberRecordActions
-              memberId={id}
-              fullName={overview.full_name}
-              archived={archived}
-              isOwner={staff.role === 'owner'}
-            />
+            {canManage ? (
+              <Button variant="outline" size="sm" render={<Link href={`/members/${id}/edit`} />}>
+                Edit
+              </Button>
+            ) : null}
+            {canMessage ? (
+              <MemberMessageActions
+                memberId={id}
+                fullName={overview.full_name}
+                initialOpen={action === 'sms'}
+              />
+            ) : null}
+            {canManage ? (
+              <>
+                <MemberStatusActions memberId={id} fullName={overview.full_name} left={left} />
+                <MemberRecordActions
+                  memberId={id}
+                  fullName={overview.full_name}
+                  archived={archived}
+                  isOwner={perms.includes('members.delete')}
+                />
+              </>
+            ) : null}
           </div>
         ) : null}
       </div>
@@ -564,6 +586,7 @@ export default async function MemberProfilePage({
             invoices={invoices}
             payments={payments}
             staff={staff}
+            perms={perms}
             branches={branches}
             initialAction={initialAction}
             today={today}

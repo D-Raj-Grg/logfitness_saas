@@ -6,10 +6,11 @@ import { BranchPicker } from '@/components/attendance/branch-picker'
 import { CheckInConsole } from '@/components/attendance/check-in-console'
 import { InGymNow } from '@/components/attendance/in-gym-now'
 import { Card, CardContent } from '@/components/ui/card'
-import { requireStaff } from '@/lib/auth'
+import { requirePermission } from '@/lib/auth'
 import { attendanceDaySummary, inGymNow, listAttendance } from '@/lib/db/attendance'
 import { getTrackCheckOut } from '@/lib/db/orgs'
 import { memberPhotoUrls } from '@/lib/db/photos'
+import { getMyPermissions } from '@/lib/permissions'
 import { resolveBranchScope } from '@/lib/scope'
 
 type SearchParams = Promise<{ [key: string]: string | string[] | undefined }>
@@ -35,12 +36,12 @@ export default async function CheckInPage({
 }) {
   // Every role may watch the desk -- the nav shows it to trainers too -- but
   // only the desk roles may write, and the RPC refuses the rest anyway.
-  const staff = await requireStaff()
+  const staff = await requirePermission('checkin.view')
+  const perms = await getMyPermissions()
   const params = await searchParams
   const scope = await resolveBranchScope(params, staff)
 
-  const canCheckIn =
-    staff.role === 'owner' || staff.role === 'manager' || staff.role === 'front_desk'
+  const canCheckIn = perms.includes('checkin.use')
 
   const branchIds = scope.branchIds
 
@@ -90,7 +91,7 @@ export default async function CheckInPage({
         <div className="flex flex-wrap items-center gap-3">
           {/* Settings is owner-only in the nav, so this is how a manager finds
               the card readers for their own door. */}
-          {staff.role === 'owner' || staff.role === 'manager' ? (
+          {perms.includes('settings.devices') ? (
             <Link
               href="/settings/devices"
               className="text-sm text-muted-foreground underline-offset-4 hover:text-foreground hover:underline"

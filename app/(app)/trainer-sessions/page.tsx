@@ -1,6 +1,6 @@
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
-import { requireRole } from '@/lib/auth'
+import { requirePermission } from '@/lib/auth'
 import { listSessionsToMark } from '@/lib/db/trainer-sessions'
 import { formatDateTime, formatTime } from '@/lib/format'
 
@@ -11,7 +11,7 @@ export default async function TrainerSessionsPage({
 }: {
   searchParams: Promise<Record<string, string | string[] | undefined>>
 }) {
-  const staff = await requireRole('trainer', 'manager', 'owner')
+  const staff = await requirePermission('trainer_sessions.view')
   const params = await searchParams
   const error = typeof params.error === 'string' ? params.error : null
 

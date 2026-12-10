@@ -3,7 +3,7 @@
 import { revalidatePath } from 'next/cache'
 import { z } from 'zod'
 
-import { requireRole } from '@/lib/auth'
+import { requirePermission } from '@/lib/auth'
 import { searchMembersForCheckIn } from '@/lib/db/members'
 import {
   markPhoneCallsSeen,
@@ -28,12 +28,10 @@ import {
   recipientSearchSchema,
 } from '@/lib/validation/phone'
 
-/**
- * Reading and replying: owner and managers, the same rule the RPCs enforce
- * (phone_staff_org). Forwarding, delivery reports and opt-out edits are the
- * owner's, like every other SIM modem setting.
- */
-const READ_ROLES = ['owner', 'manager'] as const
+// Reading needs phone.view and sending or replying needs phone.reply (owner and
+// managers at most), the same ceiling the RPCs enforce (phone_staff_org).
+// Forwarding, delivery reports and opt-out edits need phone.send (owner only),
+// like every other SIM modem setting.
 
 export type PhoneActionState = {
   error?: string
@@ -56,7 +54,7 @@ function firstFieldError(fieldErrors: Record<string, string[] | undefined>) {
  * the shell too, which is what moves the sidebar badge.
  */
 export async function markThreadRead(msisdn: string): Promise<void> {
-  await requireRole(...READ_ROLES)
+  await requirePermission('phone.view')
   const parsed = msisdnParamSchema.safeParse(msisdn)
   if (!parsed.success) return
   try {
@@ -68,7 +66,7 @@ export async function markThreadRead(msisdn: string): Promise<void> {
 }
 
 export async function markCallsSeen(): Promise<void> {
-  await requireRole(...READ_ROLES)
+  await requirePermission('phone.view')
   try {
     const changed = await markPhoneCallsSeen()
     if (changed > 0) revalidatePath('/phone')
@@ -85,7 +83,7 @@ export async function sendNewMessage(
   _prevState: PhoneActionState,
   formData: FormData
 ): Promise<PhoneActionState> {
-  await requireRole(...READ_ROLES)
+  await requirePermission('phone.reply')
 
   const parsed = phoneSendSchema.safeParse({
     to: formData.get('to'),
@@ -109,7 +107,7 @@ export async function replyToThread(
   _prevState: PhoneActionState,
   formData: FormData
 ): Promise<PhoneActionState> {
-  await requireRole(...READ_ROLES)
+  await requirePermission('phone.reply')
 
   const parsed = phoneReplySchema.safeParse({
     to: formData.get('to'),
@@ -133,7 +131,7 @@ export type PhoneRecipient = { id: string; name: string; phone: string; code: st
 
 /** Members by name, phone or code for the New message dialog. */
 export async function searchPhoneRecipients(term: string): Promise<PhoneRecipient[]> {
-  await requireRole(...READ_ROLES)
+  await requirePermission('phone.view')
   const parsed = recipientSearchSchema.safeParse(term)
   if (!parsed.success) return []
   try {
@@ -153,7 +151,7 @@ export async function searchPhoneRecipients(term: string): Promise<PhoneRecipien
 
 /** The name for a live "New SMS from …" toast; null shows the number instead. */
 export async function phoneAlertCallerName(input: unknown): Promise<string | null> {
-  await requireRole(...READ_ROLES)
+  await requirePermission('phone.view')
   const parsed = callerLookupSchema.safeParse(input)
   if (!parsed.success) return null
   try {
@@ -171,7 +169,7 @@ export async function saveCallForwarding(
   _prevState: PhoneActionState,
   formData: FormData
 ): Promise<PhoneActionState> {
-  await requireRole('owner')
+  await requirePermission('phone.send')
 
   const parsed = callForwardingSchema.safeParse({
     deviceId: formData.get('deviceId'),
@@ -194,7 +192,7 @@ export async function saveCallForwarding(
 }
 
 export async function turnOffCallForwarding(deviceId: string): Promise<PhoneActionState> {
-  await requireRole('owner')
+  await requirePermission('phone.send')
   const parsed = deviceIdOnlySchema.safeParse({ deviceId })
   if (!parsed.success) return { error: 'That device does not exist.' }
 
@@ -209,7 +207,7 @@ export async function turnOffCallForwarding(deviceId: string): Promise<PhoneActi
 }
 
 export async function checkCallForwarding(deviceId: string): Promise<PhoneActionState> {
-  await requireRole('owner')
+  await requirePermission('phone.send')
   const parsed = deviceIdOnlySchema.safeParse({ deviceId })
   if (!parsed.success) return { error: 'That device does not exist.' }
 
@@ -224,7 +222,7 @@ export async function checkCallForwarding(deviceId: string): Promise<PhoneAction
 }
 
 export async function saveDeliveryReports(input: unknown): Promise<PhoneActionState> {
-  await requireRole('owner')
+  await requirePermission('phone.send')
   const parsed = deliveryReportsSchema.safeParse(input)
   if (!parsed.success) return { error: 'That device does not exist.' }
 
@@ -244,7 +242,7 @@ export async function addOptOut(
   _prevState: PhoneActionState,
   formData: FormData
 ): Promise<PhoneActionState> {
-  await requireRole('owner')
+  await requirePermission('phone.send')
 
   const parsed = optOutSchema.safeParse({ msisdn: formData.get('msisdn'), out: true })
   if (!parsed.success) {
@@ -263,7 +261,7 @@ export async function addOptOut(
 }
 
 export async function removeOptOut(msisdn: string): Promise<PhoneActionState> {
-  await requireRole('owner')
+  await requirePermission('phone.send')
   const parsed = optOutSchema.safeParse({ msisdn, out: false })
   if (!parsed.success) return { error: 'That number is not valid.' }
 

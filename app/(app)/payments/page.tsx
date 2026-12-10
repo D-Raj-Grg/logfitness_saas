@@ -5,7 +5,7 @@ import { ArrearsTable } from '@/components/payments/arrears-table'
 import { CollectionSheet } from '@/components/payments/collection-sheet'
 import { PaymentsFilters, type PaymentsView } from '@/components/payments/payments-filters'
 import { CsvLink } from '@/components/reports/csv-link'
-import { requireRole } from '@/lib/auth'
+import { requirePermission } from '@/lib/auth'
 import {
   arrearsReport,
   dailyCollection,
@@ -26,7 +26,7 @@ export default async function PaymentsPage({
 }: {
   searchParams: Promise<{ [key: string]: string | string[] | undefined }>
 }) {
-  const staff = await requireRole('owner', 'manager', 'front_desk')
+  const staff = await requirePermission('payments.view')
   const params = await searchParams
 
   const view: PaymentsView = first(params.view) === 'arrears' ? 'arrears' : 'collection'

@@ -11,7 +11,7 @@ import {
   TableHeader,
   TableRow,
 } from '@/components/ui/table'
-import { requireRole } from '@/lib/auth'
+import { requirePermission } from '@/lib/auth'
 import { cardLabel } from '@/lib/cards/card-no'
 import {
   listPendingPinResetRequests,
@@ -171,7 +171,7 @@ export default async function RenewalRequestsPage({
 }: {
   searchParams: SearchParams
 }) {
-  const staff = await requireRole('owner', 'manager', 'front_desk')
+  const staff = await requirePermission('members.view')
   const raw = await searchParams
   // The header's branch switcher narrows this list the way it narrows the
   // member list; RLS already keeps it to branches the caller covers.

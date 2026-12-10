@@ -15,7 +15,7 @@ import {
   AccordionItem,
   AccordionTrigger,
 } from '@/components/ui/accordion'
-import { requireRole } from '@/lib/auth'
+import { requirePermission } from '@/lib/auth'
 import {
   getSmsSendingStatus,
   listNotificationProviders,
@@ -76,7 +76,7 @@ function intSetting(bag: unknown, key: string, min: number, max: number, fallbac
 export default async function NotificationSettingsPage({
   searchParams,
 }: PageProps<'/settings/notifications'>) {
-  const staff = await requireRole('owner')
+  const staff = await requirePermission('settings.notifications')
   const raw = await searchParams
   const tab = parseNotificationSettingsTab(Array.isArray(raw.tab) ? raw.tab[0] : raw.tab)
 

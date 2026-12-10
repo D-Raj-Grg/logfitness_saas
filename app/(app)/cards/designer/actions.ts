@@ -3,7 +3,7 @@
 import { revalidatePath } from 'next/cache'
 import { z } from 'zod'
 
-import { requireRole } from '@/lib/auth'
+import { requirePermission } from '@/lib/auth'
 import {
   createCardStockRange,
   deleteCardDesign as deleteCardDesignDb,
@@ -22,7 +22,6 @@ import {
   saveCardDesignSchema,
 } from '@/lib/validation/card-designs'
 
-const DESIGNER_ROLES = ['owner', 'manager'] as const
 
 export type DesignActionResult = { error: string } | { ok: true; id: string }
 
@@ -34,7 +33,7 @@ export type DesignActionResult = { error: string } | { ok: true; id: string }
  * is removed so the bucket does not collect orphans.
  */
 export async function saveCardDesign(input: unknown): Promise<DesignActionResult> {
-  await requireRole(...DESIGNER_ROLES)
+  await requirePermission('cards.designer')
 
   const parsed = saveCardDesignSchema.safeParse(input)
   if (!parsed.success) {
@@ -78,7 +77,7 @@ export async function saveCardDesign(input: unknown): Promise<DesignActionResult
 
 /** Delete a design and its picture. Runs that used it stay, pointing at no design. */
 export async function deleteCardDesign(input: unknown): Promise<DesignActionResult> {
-  await requireRole(...DESIGNER_ROLES)
+  await requirePermission('cards.designer')
 
   const parsed = deleteCardDesignSchema.safeParse(input)
   if (!parsed.success) return { error: 'That design does not exist.' }
@@ -104,7 +103,7 @@ export type RangeActionResult = { error: string } | ({ ok: true } & CreatedRange
  * the browser then renders and downloads the PDF with it in the QR.
  */
 export async function createCardStockRangeForPrint(input: unknown): Promise<RangeActionResult> {
-  await requireRole(...DESIGNER_ROLES)
+  await requirePermission('cards.designer')
 
   const parsed = cardRangeSchema.safeParse(input)
   if (!parsed.success) {
@@ -136,7 +135,7 @@ export type BatchCardsResult = { error: string } | { ok: true; cards: PrintCard[
  * immutable, so the PDF this rebuilds carries the same QR codes as the first.
  */
 export async function getBatchPrintCards(input: unknown): Promise<BatchCardsResult> {
-  await requireRole(...DESIGNER_ROLES)
+  await requirePermission('cards.designer')
 
   const parsed = batchPrintSchema.safeParse(input)
   if (!parsed.success) return { error: 'That print run does not exist.' }

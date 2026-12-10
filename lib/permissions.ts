@@ -47,6 +47,7 @@ export const PERMISSION_KEYS = [
   'announcements.send',
   'notifications.view',
   'phone.view',
+  'phone.reply',
   'phone.send',
   'staff.view',
   'staff.edit',

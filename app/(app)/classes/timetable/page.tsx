@@ -2,9 +2,10 @@ import Link from 'next/link'
 
 import { Timetable } from '@/components/classes/timetable'
 import { buttonVariants } from '@/components/ui/button'
-import { requireStaff } from '@/lib/auth'
+import { requirePermission } from '@/lib/auth'
 import { listSessionsBetween } from '@/lib/db/class-sessions'
 import { addDays, todayInTimezone } from '@/lib/format'
+import { getMyPermissions } from '@/lib/permissions'
 import { resolveBranchScope } from '@/lib/scope'
 import { weekSchema } from '@/lib/validation/classes'
 
@@ -20,7 +21,9 @@ export default async function TimetablePage({
 }: {
   searchParams: Promise<{ [key: string]: string | string[] | undefined }>
 }) {
-  const staff = await requireStaff()
+  const staff = await requirePermission('classes.view')
+  const perms = await getMyPermissions()
+  const canReschedule = perms.includes('classes.manage')
   const raw = await searchParams
   const scope = await resolveBranchScope(raw, staff)
 
@@ -37,7 +40,7 @@ export default async function TimetablePage({
 
   const branchQs = scope.selectedId ? `&branch=${scope.selectedId}` : ''
   const href = (w: string) => `/classes/timetable?week=${w}${branchQs}`
-  const desk = staff.role !== 'trainer'
+  const desk = perms.includes('classes.book')
 
   return (
     <div className="flex flex-col gap-6">
@@ -46,7 +49,7 @@ export default async function TimetablePage({
           <h1 className="text-2xl font-semibold">Timetable</h1>
           <p className="text-sm text-muted-foreground">
             Week of {weekStart} · {scope.label}
-            {staff.role === 'owner' || staff.role === 'manager'
+            {canReschedule
               ? '. Drag a session to another slot to reschedule it.'
               : ''}
           </p>
@@ -71,7 +74,7 @@ export default async function TimetablePage({
         key={weekStart + (scope.selectedId ?? '')}
         sessions={sessions}
         weekStart={weekStart}
-        canReschedule={staff.role === 'owner' || staff.role === 'manager'}
+        canReschedule={canReschedule}
         canBook={desk}
       />
     </div>

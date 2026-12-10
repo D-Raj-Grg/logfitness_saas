@@ -3,7 +3,7 @@
 import { revalidatePath } from 'next/cache'
 import { z } from 'zod'
 
-import { requireRole } from '@/lib/auth'
+import { requirePermission } from '@/lib/auth'
 import {
   previewMemberNotification,
   sendMemberNotification,
@@ -33,12 +33,9 @@ function dbErrorMessage(error: unknown) {
   return 'Something went wrong. Try again.'
 }
 
-/**
- * Owner, manager and front desk: the desk is who chases dues. A trainer is
- * refused here and again by `member_message_target`, because the database is
- * the boundary and the screen should not offer what the database will refuse.
- */
-const MESSAGE_ROLES = ['owner', 'manager', 'front_desk'] as const
+// Owner, manager and front desk: the desk is who chases dues. A trainer is
+// refused here and again by `member_message_target`, because the database is
+// the boundary and the screen should not offer what the database will refuse.
 
 export type MemberMessagePreviewResult =
   | { preview: MemberMessagePreview; error?: never }
@@ -53,7 +50,7 @@ export async function previewMemberMessage(
   memberId: string,
   event: string
 ): Promise<MemberMessagePreviewResult> {
-  await requireRole(...MESSAGE_ROLES)
+  await requirePermission('members.message')
 
   const parsed = z
     .object({ memberId: z.uuid(), event: manualNotificationEventSchema })
@@ -73,7 +70,7 @@ export async function sendMemberMessage(
   _prevState: MemberMessageState,
   formData: FormData
 ): Promise<MemberMessageState> {
-  await requireRole(...MESSAGE_ROLES)
+  await requirePermission('members.message')
 
   const parsed = memberMessageSchema.safeParse({
     memberId: formData.get('memberId'),

@@ -1,6 +1,6 @@
 import { DevicesTable } from '@/components/settings/devices-table'
 import { RegisterDeviceForm } from '@/components/settings/register-device-form'
-import { requireRole } from '@/lib/auth'
+import { requirePermission } from '@/lib/auth'
 import { listBranches } from '@/lib/db/branches'
 import { listDevices } from '@/lib/db/devices'
 
@@ -8,7 +8,7 @@ export default async function DeviceSettingsPage() {
   // Managers set up the reader at their own door, so this page is open to them
   // even though the rest of /settings is owner-only; they reach it from the
   // check-in screen. The RPCs repeat both checks -- role and branch reach.
-  const staff = await requireRole('owner', 'manager')
+  const staff = await requirePermission('settings.devices')
   const scopeBranchIds = staff.role === 'owner' ? null : staff.branchIds
 
   const [devices, branches] = await Promise.all([

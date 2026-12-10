@@ -4,7 +4,7 @@ import { revalidatePath } from 'next/cache'
 import { z } from 'zod'
 
 import { canScopePlan } from '@/components/plans/plan-scope'
-import { requireRole } from '@/lib/auth'
+import { requirePermission } from '@/lib/auth'
 import { getPlan, insertPlan, updatePlan as updatePlanRow } from '@/lib/db/plans'
 import type { CurrentStaff } from '@/lib/roles'
 import { planIdSchema, planSchema, updatePlanSchema } from '@/lib/validation/plans'
@@ -75,7 +75,7 @@ export async function createPlan(
 ): Promise<PlanFormState> {
   // The front desk may add a plan it needs in order to sell one; editing and
   // deactivating stay with owners and managers. See PLANNING.md section 4.
-  const staff = await requireRole('owner', 'manager', 'front_desk')
+  const staff = await requirePermission('plans.create')
 
   const parsed = planSchema.safeParse(planFormValues(formData))
 
@@ -119,7 +119,7 @@ export async function updatePlan(
   _prevState: PlanFormState,
   formData: FormData
 ): Promise<PlanFormState> {
-  const staff = await requireRole('owner', 'manager')
+  const staff = await requirePermission('plans.manage')
 
   const parsed = updatePlanSchema.safeParse({
     planId: formData.get('planId'),
@@ -162,7 +162,7 @@ export async function setPlanActive(
   _prevState: PlanFormState,
   formData: FormData
 ): Promise<PlanFormState> {
-  const staff = await requireRole('owner', 'manager')
+  const staff = await requirePermission('plans.manage')
 
   const parsed = planIdSchema
     .extend({ isActive: z.enum(['true', 'false']) })

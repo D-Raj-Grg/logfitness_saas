@@ -3,7 +3,7 @@
 import { revalidatePath } from 'next/cache'
 import { z } from 'zod'
 
-import { requireRole } from '@/lib/auth'
+import { requirePermission } from '@/lib/auth'
 import {
   enqueueNotification,
   previewNotificationTemplate,
@@ -13,7 +13,7 @@ import {
   revokeStaffCard as revokeStaffCardRpc,
 } from '@/lib/db/staff-cards'
 import { rpcErrorMessage } from '@/lib/rpc-error'
-import { assignableRoles } from '@/lib/roles'
+import { assignableRoles, type StaffRole } from '@/lib/roles'
 import { createAdminClient } from '@/lib/supabase/admin'
 import { siteOrigin } from '@/lib/site-origin'
 import { createClient } from '@/lib/supabase/server'
@@ -22,10 +22,13 @@ import {
   revokeStaffCardSchema,
 } from '@/lib/validation/staff-cards'
 import {
+  deleteRoleSchema,
   inviteStaffSchema,
   resetStaffPasswordSchema,
+  saveRoleSchema,
   setStaffStatusSchema,
   updateStaffAssignmentSchema,
+  type SaveRoleInput,
 } from '@/lib/validation/staff'
 
 export type StaffFormState = {
@@ -34,16 +37,51 @@ export type StaffFormState = {
   fieldErrors?: Record<string, string[]>
 }
 
+type SupabaseServer = Awaited<ReturnType<typeof createClient>>
+
+/**
+ * The role a form picked, read back from the database. The form also sends the
+ * role's base role (the branch rules key on it); a mismatch means the page was
+ * stale or the request forged, and either way it is refused rather than
+ * trusted. Also applies the assignableRoles ceiling, so a manager cannot hand
+ * out a custom role built on manager or owner.
+ */
+async function resolvePickedRole(
+  supabase: SupabaseServer,
+  actor: { orgId: string; role: StaffRole },
+  roleId: string,
+  claimedBase: StaffRole
+): Promise<{ id: string; base_role: StaffRole } | { fieldError: string }> {
+  const { data: picked } = await supabase
+    .from('staff_roles')
+    .select('id, base_role')
+    .eq('id', roleId)
+    .eq('org_id', actor.orgId)
+    .maybeSingle()
+
+  if (!picked) {
+    return { fieldError: 'That role no longer exists. Reload the page and pick again.' }
+  }
+  if (picked.base_role !== claimedBase) {
+    return { fieldError: 'That role has changed. Reload the page and pick again.' }
+  }
+  if (!assignableRoles(actor.role).includes(picked.base_role)) {
+    return { fieldError: 'You cannot give someone that role.' }
+  }
+  return picked
+}
+
 export async function inviteStaff(
   _prevState: StaffFormState,
   formData: FormData
 ): Promise<StaffFormState> {
-  const staff = await requireRole('owner', 'manager')
+  const staff = await requirePermission('staff.edit')
 
   const parsed = inviteStaffSchema.safeParse({
     fullName: formData.get('fullName'),
     email: formData.get('email'),
     phone: formData.get('phone') ?? undefined,
+    roleId: formData.get('roleId'),
     role: formData.get('role'),
     branchIds: formData.getAll('branchIds').map(String),
   })
@@ -59,12 +97,17 @@ export async function inviteStaff(
   if (!assignableRoles(staff.role).includes(parsed.data.role)) {
     return {
       fieldErrors: {
-        role: ['You cannot give someone that role.'],
+        roleId: ['You cannot give someone that role.'],
       },
     }
   }
 
   const supabase = await createClient()
+
+  const picked = await resolvePickedRole(supabase, staff, parsed.data.roleId, parsed.data.role)
+  if ('fieldError' in picked) {
+    return { fieldErrors: { roleId: [picked.fieldError] } }
+  }
 
   // org_id is set from the caller's own staff record rather than the form, and
   // the RLS insert policy independently rejects any org but their own.
@@ -75,8 +118,10 @@ export async function inviteStaff(
       full_name: parsed.data.fullName,
       email: parsed.data.email,
       phone: parsed.data.phone,
-      role: parsed.data.role,
-      branch_ids: parsed.data.branchIds,
+      // Both, so every trigger sees the derived base role on the same write.
+      role_id: picked.id,
+      role: picked.base_role,
+      branch_ids: picked.base_role === 'owner' ? [] : parsed.data.branchIds,
       status: 'invited',
       invited_by: staff.staffId,
     })
@@ -156,7 +201,7 @@ export async function setStaffStatus(
   _prevState: StaffFormState,
   formData: FormData
 ): Promise<StaffFormState> {
-  const actor = await requireRole('owner', 'manager')
+  const actor = await requirePermission('staff.edit')
 
   const parsed = setStaffStatusSchema.safeParse({
     staffId: formData.get('staffId'),
@@ -216,10 +261,11 @@ export async function updateStaffAssignment(
   _prevState: StaffFormState,
   formData: FormData
 ): Promise<StaffFormState> {
-  const actor = await requireRole('owner', 'manager')
+  const actor = await requirePermission('staff.edit')
 
   const parsed = updateStaffAssignmentSchema.safeParse({
     staffId: formData.get('staffId'),
+    roleId: formData.get('roleId'),
     role: formData.get('role'),
     branchIds: formData.getAll('branchIds').map(String),
   })
@@ -231,7 +277,7 @@ export async function updateStaffAssignment(
   // The same ceiling inviteStaff applies: a manager staffs their own floor and
   // cannot create peers or superiors. RLS is the backstop; this states the rule.
   if (!assignableRoles(actor.role).includes(parsed.data.role)) {
-    return { fieldErrors: { role: ['You cannot give someone that role.'] } }
+    return { fieldErrors: { roleId: ['You cannot give someone that role.'] } }
   }
 
   if (parsed.data.staffId === actor.staffId) {
@@ -272,11 +318,19 @@ export async function updateStaffAssignment(
     return { error: 'You cannot reassign another manager.' }
   }
 
+  const picked = await resolvePickedRole(supabase, actor, parsed.data.roleId, parsed.data.role)
+  if ('fieldError' in picked) {
+    return { fieldErrors: { roleId: [picked.fieldError] } }
+  }
+
   const { data: updated, error } = await supabase
     .from('staff')
     .update({
-      role: parsed.data.role,
-      branch_ids: parsed.data.role === 'owner' ? [] : parsed.data.branchIds,
+      // role_id and its base role together: a_staff_sync_role derives role
+      // from role_id anyway, and the guard triggers judge the result.
+      role_id: picked.id,
+      role: picked.base_role,
+      branch_ids: picked.base_role === 'owner' ? [] : parsed.data.branchIds,
     })
     .eq('id', parsed.data.staffId)
     // Without this, a zero-row RLS-filtered update returns no error and no
@@ -285,8 +339,9 @@ export async function updateStaffAssignment(
     .select('id')
 
   if (error) {
-    // The guard trigger raises check_violation with a sentence worth showing.
-    return { error: error.message }
+    // The guard triggers raise with a sentence worth showing (last owner,
+    // your own role, a manager's reach).
+    return { error: rpcErrorMessage(error, 'That staff member could not be updated.') }
   }
 
   if (!updated || updated.length === 0) {
@@ -302,7 +357,7 @@ export async function resetStaffPassword(
   _prevState: StaffFormState,
   formData: FormData
 ): Promise<StaffFormState> {
-  const actor = await requireRole('owner', 'manager')
+  const actor = await requirePermission('staff.edit')
 
   const parsed = resetStaffPasswordSchema.safeParse({
     staffId: formData.get('staffId'),
@@ -446,7 +501,7 @@ export async function assignStaffCard(
   _prevState: StaffFormState,
   formData: FormData
 ): Promise<StaffFormState> {
-  await requireRole('owner', 'manager')
+  await requirePermission('staff.edit')
 
   const parsed = assignStaffCardSchema.safeParse({
     staffId: formData.get('staffId'),
@@ -472,7 +527,7 @@ export async function revokeStaffCard(
   _prevState: StaffFormState,
   formData: FormData
 ): Promise<StaffFormState> {
-  await requireRole('owner', 'manager')
+  await requirePermission('staff.edit')
 
   const parsed = revokeStaffCardSchema.safeParse({
     staffId: formData.get('staffId'),
@@ -490,4 +545,90 @@ export async function revokeStaffCard(
 
   revalidatePath(`/staff/${parsed.data.staffId}`)
   return { success: 'Card revoked. The reader refuses it from now on.' }
+}
+
+// --- Roles -------------------------------------------------------------------
+
+export type RoleActionResult = { error: string } | { ok: true; id?: string }
+
+/**
+ * Create (input.id null) or update a role and replace its permission set, in
+ * one RPC. save_staff_role checks roles.manage itself, keeps a built-in role's
+ * name and every role's base role, refuses keys outside the base role's
+ * ceiling and pins the owner keys back on; its sentences go to the screen.
+ */
+async function saveRole(input: SaveRoleInput): Promise<RoleActionResult> {
+  await requirePermission('roles.manage')
+
+  const parsed = saveRoleSchema.safeParse(input)
+  if (!parsed.success) {
+    const first = parsed.error.issues[0]
+    return { error: first?.message ?? 'That role could not be saved.' }
+  }
+
+  const supabase = await createClient()
+  const { data, error } = await supabase.rpc('save_staff_role', {
+    // The generated types read _id as non-null, but null is how the RPC is
+    // told to create.
+    _id: parsed.data.id as string,
+    _name: parsed.data.name,
+    _description: parsed.data.description,
+    _color: parsed.data.color,
+    _base_role: parsed.data.baseRole,
+    _permission_keys: [...new Set(parsed.data.permissionKeys)],
+  })
+
+  if (error) {
+    if (error.code === '23505') {
+      return { error: 'A role with that name already exists.' }
+    }
+    return { error: rpcErrorMessage(error, 'That role could not be saved.') }
+  }
+
+  revalidatePath('/staff')
+  return { ok: true, id: data }
+}
+
+export async function createRole(input: Omit<SaveRoleInput, 'id'>): Promise<RoleActionResult> {
+  return saveRole({ ...input, id: null })
+}
+
+export async function updateRole(id: string, input: Omit<SaveRoleInput, 'id'>): Promise<RoleActionResult> {
+  return saveRole({ ...input, id })
+}
+
+/**
+ * Delete a custom role. RLS and guard_staff_role_row refuse a built-in one.
+ * Anyone on it keeps their account: staff.role_id goes null and
+ * get_my_permissions() falls back to the built-in role for their base role.
+ */
+export async function deleteRole(id: string): Promise<RoleActionResult> {
+  const actor = await requirePermission('roles.manage')
+
+  const parsed = deleteRoleSchema.safeParse({ id })
+  if (!parsed.success) return { error: 'That role could not be found.' }
+
+  const supabase = await createClient()
+  const { data: role } = await supabase
+    .from('staff_roles')
+    .select('id, is_system')
+    .eq('id', parsed.data.id)
+    .eq('org_id', actor.orgId)
+    .maybeSingle()
+
+  if (!role) return { error: 'That role could not be found.' }
+  if (role.is_system) return { error: 'Built-in roles cannot be deleted.' }
+
+  const { data: deleted, error } = await supabase
+    .from('staff_roles')
+    .delete()
+    .eq('id', parsed.data.id)
+    .eq('org_id', actor.orgId)
+    .select('id')
+
+  if (error) return { error: rpcErrorMessage(error, 'That role could not be deleted.') }
+  if (!deleted || deleted.length === 0) return { error: 'That role could not be deleted.' }
+
+  revalidatePath('/staff')
+  return { ok: true }
 }

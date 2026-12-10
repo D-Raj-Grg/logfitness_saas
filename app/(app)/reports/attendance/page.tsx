@@ -13,7 +13,7 @@ import {
   TableHeader,
   TableRow,
 } from '@/components/ui/table'
-import { requireRole } from '@/lib/auth'
+import { requirePermission } from '@/lib/auth'
 import { attendanceTrend } from '@/lib/db/reports'
 import { addDays, formatDate } from '@/lib/format'
 import { resolvePeriod, type ResolvedPeriod } from '@/lib/reports/period'
@@ -46,7 +46,7 @@ export default async function AttendanceTrendPage({
 }: {
   searchParams: Promise<Record<string, string | string[] | undefined>>
 }) {
-  const staff = await requireRole('owner', 'manager')
+  const staff = await requirePermission('reports.view')
   const params = await searchParams
   const scope = await resolveBranchScope(params, staff)
   const period = resolvePeriod(params)

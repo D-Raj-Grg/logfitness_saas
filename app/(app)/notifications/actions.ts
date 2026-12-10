@@ -2,7 +2,7 @@
 
 import { revalidatePath } from 'next/cache'
 
-import { requireRole } from '@/lib/auth'
+import { requirePermission } from '@/lib/auth'
 import { inviteMemberToApp } from '@/lib/db/app-invite'
 import { cancelNotification, retryNotification } from '@/lib/db/notifications'
 import { sendMemberPinSms } from '@/lib/db/pin-reset-requests'
@@ -42,7 +42,7 @@ export async function resendNotification(
   _prevState: NotificationActionState,
   formData: FormData
 ): Promise<NotificationActionState> {
-  await requireRole('owner', 'manager')
+  await requirePermission('notifications.view')
 
   const parsed = notificationIdSchema.safeParse({
     notificationId: formData.get('notificationId'),
@@ -66,7 +66,7 @@ export async function stopNotification(
   _prevState: NotificationActionState,
   formData: FormData
 ): Promise<NotificationActionState> {
-  await requireRole('owner', 'manager')
+  await requirePermission('notifications.view')
 
   const parsed = notificationIdSchema.safeParse({
     notificationId: formData.get('notificationId'),
@@ -99,7 +99,7 @@ export async function sendNewPinMessage(
   _prevState: NotificationActionState,
   formData: FormData
 ): Promise<NotificationActionState> {
-  await requireRole('owner', 'manager')
+  await requirePermission('notifications.view')
 
   const parsed = notificationIdSchema.safeParse({
     notificationId: formData.get('notificationId'),

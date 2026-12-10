@@ -15,32 +15,21 @@ import {
   DialogTrigger,
 } from '@/components/ui/dialog'
 import { Label } from '@/components/ui/label'
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from '@/components/ui/select'
-import { ROLE_LABELS, assignableRoles, type StaffRole } from '@/lib/roles'
+import type { RoleChoice } from '@/components/staff/role-types'
+import { RoleSelect, branchHint } from '@/components/staff/role-select'
+import type { StaffRole } from '@/lib/roles'
 import type { StaffListRow } from '@/components/staff/staff-table'
 
 type Branch = { id: string; name: string }
 
-function branchHint(role: StaffRole) {
-  if (role === 'owner') return 'Owners see every branch, so there is nothing to assign.'
-  if (role === 'manager') return 'Pick every branch this manager runs.'
-  return 'Pick the one branch they work at.'
-}
-
 function EditStaffForm({
   row,
-  actorRole,
+  roles,
   branches,
   onSaved,
 }: {
   row: StaffListRow
-  actorRole: StaffRole
+  roles: RoleChoice[]
   branches: Branch[]
   onSaved: () => void
 }) {
@@ -48,10 +37,17 @@ function EditStaffForm({
     updateStaffAssignment,
     {}
   )
-  const [role, setRole] = useState<StaffRole>(row.role)
+  // Their current role; a row with no role_id sits on the built-in one.
+  const [picked, setPicked] = useState<RoleChoice | null>(
+    () =>
+      roles.find((r) => r.id === row.role_id) ??
+      roles.find((r) => r.is_system && r.base_role === row.role) ??
+      null
+  )
   const [selected, setSelected] = useState<string[]>(row.branch_ids)
 
-  const roles = assignableRoles(actorRole)
+  // Branch rules follow the base role, whichever role sits on it.
+  const role: StaffRole = picked?.base_role ?? row.role
   const singleBranch = role === 'front_desk' || role === 'trainer'
 
   useEffect(() => {
@@ -67,8 +63,9 @@ function EditStaffForm({
     })
   }
 
-  function changeRole(value: StaffRole) {
-    setRole(value)
+  function changeRole(next: RoleChoice) {
+    setPicked(next)
+    const value = next.base_role
     // Owners are org-wide, and a role switch can invalidate the current picks.
     setSelected((current) =>
       value === 'owner' ? [] : current.slice(0, value === 'manager' ? current.length : 1)
@@ -83,24 +80,8 @@ function EditStaffForm({
 
       <div className="flex flex-col gap-2">
         <Label htmlFor={`role-${row.id}`}>Role</Label>
-        <Select
-          name="role"
-          value={role}
-          onValueChange={(value) => changeRole(value as StaffRole)}
-        >
-          <SelectTrigger id={`role-${row.id}`} className="w-full">
-            {/* Without children the trigger shows the raw enum value. */}
-            <SelectValue>{ROLE_LABELS[role]}</SelectValue>
-          </SelectTrigger>
-          <SelectContent>
-            {roles.map((value) => (
-              <SelectItem key={value} value={value}>
-                {ROLE_LABELS[value]}
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
-        <FieldError messages={state.fieldErrors?.role} />
+        <RoleSelect id={`role-${row.id}`} roles={roles} value={picked} onChange={changeRole} />
+        <FieldError messages={state.fieldErrors?.roleId ?? state.fieldErrors?.role} />
       </div>
 
       {role !== 'owner' ? (
@@ -126,7 +107,8 @@ function EditStaffForm({
       ) : null}
 
       <p className="text-sm text-muted-foreground">
-        A role change takes effect the next time they sign in.
+        Permissions follow the role on their next page load. A change of base
+        role takes full effect the next time they sign in.
       </p>
 
       <div>
@@ -140,11 +122,14 @@ function EditStaffForm({
 
 export function EditStaffDialog({
   row,
+  roles,
   actorRole,
   actorBranchIds,
   branches,
 }: {
   row: StaffListRow
+  /** Roles this actor may hand out, already filtered by assignableRoles. */
+  roles: RoleChoice[]
   actorRole: StaffRole
   actorBranchIds: string[]
   branches: Branch[]
@@ -170,7 +155,7 @@ export function EditStaffDialog({
           <EditStaffForm
             key={row.id}
             row={row}
-            actorRole={actorRole}
+            roles={roles}
             branches={assignableBranches}
             onSaved={() => setOpen(false)}
           />

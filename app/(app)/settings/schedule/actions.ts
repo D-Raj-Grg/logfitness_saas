@@ -3,7 +3,7 @@
 import { revalidatePath } from 'next/cache'
 import { z } from 'zod'
 
-import { requireRole } from '@/lib/auth'
+import { requirePermission } from '@/lib/auth'
 import { addOrgHoliday, removeOrgHoliday, setWeeklyOff } from '@/lib/db/org-schedule'
 
 export type ScheduleFormState = {
@@ -36,7 +36,7 @@ export async function saveWeeklyOff(
   _prev: ScheduleFormState,
   formData: FormData
 ): Promise<ScheduleFormState> {
-  await requireRole('owner', 'manager')
+  await requirePermission('settings.schedule')
 
   const parsed = weeklyOffSchema.safeParse({ days: formData.getAll('weeklyOff') })
   if (!parsed.success) return { error: 'Choose weekdays between Monday and Sunday.' }
@@ -55,7 +55,7 @@ export async function addHoliday(
   _prev: ScheduleFormState,
   formData: FormData
 ): Promise<ScheduleFormState> {
-  await requireRole('owner', 'manager')
+  await requirePermission('settings.schedule')
 
   const parsed = holidaySchema.safeParse({
     onDate: formData.get('onDate'),
@@ -77,7 +77,7 @@ export async function removeHoliday(
   _prev: ScheduleFormState,
   formData: FormData
 ): Promise<ScheduleFormState> {
-  await requireRole('owner', 'manager')
+  await requirePermission('settings.schedule')
 
   const parsed = holidayIdSchema.safeParse({ id: formData.get('id') })
   if (!parsed.success) return { error: 'That holiday could not be found.' }

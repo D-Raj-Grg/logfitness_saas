@@ -1,3 +1,4 @@
+import type { Permissions } from '@/lib/permissions'
 import type { Database } from '@/lib/types/database'
 
 export type StaffRole = Database['public']['Enums']['staff_role']
@@ -23,24 +24,24 @@ export const ROLE_LABELS: Record<StaffRole, string> = {
 
 export const isOwner = (staff: CurrentStaff) => staff.role === 'owner'
 
-export const canManageStaff = (staff: CurrentStaff) =>
-  staff.role === 'owner' || staff.role === 'manager'
+// The can* helpers read the signed-in staff member's resolved permissions
+// (getMyPermissions), not the base role: a custom role can narrow any of them.
 
-export const canManageBranches = (staff: CurrentStaff) => staff.role === 'owner'
+export const canManageStaff = (perms: Permissions) => perms.includes('staff.view')
 
-export const canViewReports = (staff: CurrentStaff) =>
-  staff.role === 'owner' || staff.role === 'manager'
+export const canManageBranches = (perms: Permissions) => perms.includes('branches.manage')
+
+export const canViewReports = (perms: Permissions) => perms.includes('reports.view')
 
 /**
  * Who may open /members and a member's record. Trainers work from the floor
- * and the check-in screen, and the nav has never offered them the roll -- so
- * nothing else may hand them a link into it either.
+ * and the check-in screen, and members.view is outside their ceiling -- so
+ * nothing else may hand them a link into the roll either.
  */
-export const canViewMembers = (staff: CurrentStaff) => staff.role !== 'trainer'
+export const canViewMembers = (perms: Permissions) => perms.includes('members.view')
 
-/** The gym SIM's inbox and call log (/phone): owner and managers, never the desk. */
-export const canUsePhone = (staff: CurrentStaff) =>
-  staff.role === 'owner' || staff.role === 'manager'
+/** The gym SIM's inbox and call log (/phone): phone.view, owner and managers at most. */
+export const canUsePhone = (perms: Permissions) => perms.includes('phone.view')
 
 /**
  * Roles a staff member may hand out. Owners appoint anyone; managers staff

@@ -17,6 +17,7 @@ import { phoneUnreadCounts } from '@/lib/db/phone'
 import { countPendingPinResetRequests } from '@/lib/db/pin-reset-requests'
 import { countPendingRenewalRequests } from '@/lib/db/renewal-requests'
 import { countNewAppBookings } from '@/lib/db/visitors'
+import { getMyPermissions, type Permissions } from '@/lib/permissions'
 import { canUsePhone, canViewMembers } from '@/lib/roles'
 import { resolveBranchScope } from '@/lib/scope'
 
@@ -41,14 +42,14 @@ async function BranchSwitcherSlot({ staff }: { staff: CurrentStaff }) {
  * other list. A failed count shows no badge rather than taking the navigation
  * down.
  */
-async function AppSidebarSlot({ staff }: { staff: CurrentStaff }) {
+async function AppSidebarSlot({ staff, perms }: { staff: CurrentStaff; perms: Permissions }) {
   const scope = await resolveBranchScope({}, staff)
-  // Phone is the owner's and managers' only; the RPC refuses everyone else.
+  // Phone needs phone.view (owner and managers at most); the RPC refuses everyone else.
   const [renewals, pinResets, visitRequests, phone] = await Promise.all([
     countPendingRenewalRequests(scope.branchIds).catch(() => 0),
     countPendingPinResetRequests(scope.branchIds).catch(() => 0),
     countNewAppBookings(scope.branchIds).catch(() => 0),
-    canUsePhone(staff)
+    canUsePhone(perms)
       ? phoneUnreadCounts()
           .then((counts) => counts.sms + counts.calls)
           .catch(() => 0)
@@ -56,7 +57,7 @@ async function AppSidebarSlot({ staff }: { staff: CurrentStaff }) {
   ])
   // Both kinds of member request live on /members/requests; one badge sums them.
   const renewalRequests = renewals + pinResets
-  return <AppSidebar staff={staff} badges={{ renewalRequests, visitRequests, phone }} />
+  return <AppSidebar staff={staff} perms={perms} badges={{ renewalRequests, visitRequests, phone }} />
 }
 
 export default async function AppLayout({
@@ -68,7 +69,7 @@ export default async function AppLayout({
   // has begun the response is already 200 and a clean redirect is no longer
   // available, so the decision has to happen before the first flush.
   // getCurrentStaff is React.cache'd, so the pages below reuse this result.
-  const staff = await requireStaff()
+  const [staff, perms] = await Promise.all([requireStaff(), getMyPermissions()])
 
   return (
     <SidebarProvider>
@@ -78,17 +79,17 @@ export default async function AppLayout({
           every shift, and until now it came out with the sidebar down the
           left. */}
       <div className="print:hidden">
-        {canViewMembers(staff) ? (
-          <Suspense fallback={<AppSidebar staff={staff} />}>
-            <AppSidebarSlot staff={staff} />
+        {canViewMembers(perms) ? (
+          <Suspense fallback={<AppSidebar staff={staff} perms={perms} />}>
+            <AppSidebarSlot staff={staff} perms={perms} />
           </Suspense>
         ) : (
-          <AppSidebar staff={staff} />
+          <AppSidebar staff={staff} perms={perms} />
         )}
       </div>
-      {canViewMembers(staff) ? <RenewalLiveAlerts /> : null}
-      {canViewMembers(staff) ? <PinResetLiveAlerts /> : null}
-      {canUsePhone(staff) ? <PhoneLiveAlerts /> : null}
+      {canViewMembers(perms) ? <RenewalLiveAlerts /> : null}
+      {canViewMembers(perms) ? <PinResetLiveAlerts /> : null}
+      {canUsePhone(perms) ? <PhoneLiveAlerts /> : null}
       <SidebarInset>
         <header className="flex h-14 min-w-0 shrink-0 items-center gap-2 border-b px-4 print:hidden">
           <SidebarTrigger className="-ml-1" />

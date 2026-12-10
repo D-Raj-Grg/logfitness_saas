@@ -4,7 +4,7 @@ import { revalidatePath } from 'next/cache'
 import { redirect } from 'next/navigation'
 import { z } from 'zod'
 
-import { requireRole } from '@/lib/auth'
+import { requirePermission } from '@/lib/auth'
 import { markSessionAttendance } from '@/lib/db/trainer-sessions'
 import { rpcErrorMessage } from '@/lib/rpc-error'
 
@@ -14,7 +14,7 @@ const schema = z.object({
 })
 
 export async function markAttendanceAction(formData: FormData) {
-  await requireRole('trainer', 'manager', 'owner')
+  await requirePermission('trainer_sessions.view')
 
   const parsed = schema.safeParse({
     bookingId: formData.get('bookingId'),

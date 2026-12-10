@@ -5,7 +5,7 @@ import { AttendanceLogTable } from '@/components/attendance/attendance-log-table
 import { BranchPicker } from '@/components/attendance/branch-picker'
 import { DayRangePicker } from '@/components/attendance/day-range-picker'
 import { Card, CardContent } from '@/components/ui/card'
-import { requireStaff } from '@/lib/auth'
+import { requirePermission } from '@/lib/auth'
 import { listAttendance } from '@/lib/db/attendance'
 import { getTrackCheckOut } from '@/lib/db/orgs'
 import { formatDate, todayInTimezone } from '@/lib/format'
@@ -27,7 +27,7 @@ export default async function AttendanceHistoryPage({
 }: {
   searchParams: Promise<Record<string, string | string[] | undefined>>
 }) {
-  const staff = await requireStaff()
+  const staff = await requirePermission('checkin.view')
   const params = await searchParams
   const scope = await resolveBranchScope(params, staff)
 

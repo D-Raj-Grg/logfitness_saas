@@ -10,7 +10,7 @@ import { CardStockSearch } from '@/components/cards/card-stock-search'
 import { CardStockTable } from '@/components/cards/card-stock-table'
 import { CreateRangeDialog } from '@/components/cards/create-range-dialog'
 import { Button } from '@/components/ui/button'
-import { requireRole, type CurrentStaff } from '@/lib/auth'
+import { requirePermission, type CurrentStaff } from '@/lib/auth'
 import {
   cardStockSummary,
   cardsInUseSummary,
@@ -20,6 +20,7 @@ import {
 } from '@/lib/db/card-stock'
 import { listUnassignedCardScans } from '@/lib/db/member-cards'
 import { DEFAULT_PAGE_SIZE } from '@/lib/pagination'
+import { getMyPermissions } from '@/lib/permissions'
 import {
   cardHolderListQuerySchema,
   cardStockListQuerySchema,
@@ -141,10 +142,12 @@ async function CardCounts() {
 async function CardList({
   query,
   staff,
+  canNumber,
   listParams,
 }: {
   query: CardStockListQuery
   staff: CurrentStaff
+  canNumber: boolean
   listParams: Record<string, string | undefined>
 }) {
   const [result, scans] = await Promise.all([
@@ -160,7 +163,7 @@ async function CardList({
         rows={result.rows}
         filtered={Boolean(query.q || query.status !== 'all')}
         scans={scans}
-        canNumber={staff.role === 'owner' || staff.role === 'manager'}
+        canNumber={canNumber}
       />
       <Pagination
         basePath="/cards"
@@ -178,8 +181,8 @@ async function CardList({
  * The desk finds a card by the number on it; a manager numbers the next run.
  */
 export default async function CardsPage({ searchParams }: { searchParams: SearchParams }) {
-  const staff = await requireRole('owner', 'manager', 'front_desk')
-  const canNumber = staff.role === 'owner' || staff.role === 'manager'
+  const staff = await requirePermission('cards.view')
+  const canNumber = (await getMyPermissions()).includes('cards.numbering')
 
   const raw = await searchParams
   const view = first(raw.view) === 'in-use' ? 'in-use' : 'stock'
@@ -271,7 +274,7 @@ export default async function CardsPage({ searchParams }: { searchParams: Search
             key={JSON.stringify({ ...listParams, page: query.page })}
             fallback={<TableSkeleton rows={10} columns={6} />}
           >
-            <CardList query={query} staff={staff} listParams={listParams} />
+            <CardList query={query} staff={staff} canNumber={canNumber} listParams={listParams} />
           </Suspense>
         </>
       )}

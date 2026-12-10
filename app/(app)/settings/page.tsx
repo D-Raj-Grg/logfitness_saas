@@ -3,7 +3,7 @@ import { notFound } from 'next/navigation'
 import { MemberAppForm } from '@/components/settings/member-app-form'
 import { OrgPreferencesForm } from '@/components/settings/org-preferences-form'
 import { OrgLetterheadForm } from '@/components/settings/org-letterhead-form'
-import { requireRole } from '@/lib/auth'
+import { requirePermission } from '@/lib/auth'
 import { uploadedApkName } from '@/lib/app-builds'
 import { defaultBalanceBase } from '@/lib/cards/balance-link'
 import { listAppBuilds } from '@/lib/db/app-builds'
@@ -13,7 +13,7 @@ import { siteOrigin } from '@/lib/site-origin'
 
 export default async function SettingsPage() {
   // Owner-only for clarity; "owners update their own org" is the enforcement.
-  const staff = await requireRole('owner')
+  const staff = await requirePermission('settings.general')
 
   const org = await getOrgProfile(staff.orgId)
   if (!org) notFound()

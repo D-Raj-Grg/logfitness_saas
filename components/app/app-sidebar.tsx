@@ -4,7 +4,7 @@ import { Dumbbell } from 'lucide-react'
 import Link from 'next/link'
 import { usePathname } from 'next/navigation'
 
-import { navItemsForRole, type NavItem } from '@/components/app/nav-items'
+import { navItemsForPermissions, type NavItem } from '@/components/app/nav-items'
 import { UserMenu } from '@/components/app/user-menu'
 import {
   Sidebar,
@@ -19,6 +19,7 @@ import {
   SidebarMenuItem,
   useSidebar,
 } from '@/components/ui/sidebar'
+import type { Permissions } from '@/lib/permissions'
 import type { CurrentStaff } from '@/lib/roles'
 
 /** Live counts the layout fetches; a missing or zero key shows no badge. */
@@ -32,13 +33,16 @@ const BADGE_NOUNS = {
 
 export function AppSidebar({
   staff,
+  perms,
   badges,
 }: {
   staff: CurrentStaff
+  /** The viewer's resolved permission keys (getMyPermissions); they pick the links. */
+  perms: Permissions
   badges?: SidebarBadges
 }) {
   const pathname = usePathname()
-  const items = navItemsForRole(staff.role)
+  const items = navItemsForPermissions(perms)
   const { isMobile, setOpenMobile } = useSidebar()
 
   /**

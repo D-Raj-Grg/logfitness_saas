@@ -1,14 +1,14 @@
 import { notFound } from 'next/navigation'
 
 import { HolidaysSection, WeeklyOffForm } from '@/components/settings/gym-schedule-forms'
-import { requireRole } from '@/lib/auth'
+import { requirePermission } from '@/lib/auth'
 import { listOrgHolidays } from '@/lib/db/org-schedule'
 import { getOrgProfile } from '@/lib/db/orgs'
 import { readWeeklyOff } from '@/lib/schedule'
 
 export default async function GymSchedulePage() {
   // Owner and manager: the database enforces the same pair on every write.
-  const staff = await requireRole('owner', 'manager')
+  const staff = await requirePermission('settings.schedule')
 
   const [org, holidays] = await Promise.all([getOrgProfile(staff.orgId), listOrgHolidays()])
   if (!org) notFound()

@@ -3,7 +3,7 @@
 import { revalidatePath } from 'next/cache'
 import { z } from 'zod'
 
-import { requireRole } from '@/lib/auth'
+import { requirePermission } from '@/lib/auth'
 import {
   cancelAnnouncement,
   countAnnouncementAudience,
@@ -39,18 +39,15 @@ function dbErrorMessage(error: unknown) {
   return 'Something went wrong. Try again.'
 }
 
-/**
- * A broadcast spends the gym's SMS credit on hundreds of messages at once, and
- * until 2026-09-18 that put it one role above the desk. It does not any more:
- * the person standing at the door on the morning the gym is shut is the one
- * who knows, and `announcement_branch_scope` bounds a desk to its own branches
- * anyway, so the role widened and the reach did not.
- *
- * `jwt_can_announce()` is the authority — it also refuses a desk with no branch
- * of its own, because an empty claim would mean the whole chain. A trainer is
- * still refused everywhere.
- */
-const ANNOUNCE_ROLES = ['owner', 'manager', 'front_desk'] as const
+// A broadcast spends the gym's SMS credit on hundreds of messages at once, and
+// until 2026-09-18 that put it one role above the desk. It does not any more:
+// the person standing at the door on the morning the gym is shut is the one
+// who knows, and `announcement_branch_scope` bounds a desk to its own branches
+// anyway, so the role widened and the reach did not.
+//
+// `jwt_can_announce()` is the authority — it also refuses a desk with no branch
+// of its own, because an empty claim would mean the whole chain. A trainer is
+// still refused everywhere.
 
 export type AnnouncementAudienceResult =
   | { count: AnnouncementAudienceCount; error?: never }
@@ -67,7 +64,7 @@ export async function previewAnnouncementAudience(input: {
   memberStatuses?: string[]
   visitorDays?: number | null
 }): Promise<AnnouncementAudienceResult> {
-  await requireRole(...ANNOUNCE_ROLES)
+  await requirePermission('announcements.send')
 
   const parsed = announcementAudienceQuerySchema.safeParse({
     audience: input.audience,
@@ -101,7 +98,7 @@ export async function createAnnouncement(
   _prevState: AnnouncementState,
   formData: FormData
 ): Promise<AnnouncementState> {
-  await requireRole(...ANNOUNCE_ROLES)
+  await requirePermission('announcements.send')
 
   const rawStatuses = formData.getAll('memberStatuses').map(String).filter(Boolean)
   const rawBranch = String(formData.get('branchId') ?? '')
@@ -158,7 +155,7 @@ export async function testAnnouncement(input: {
   to: string
   title?: string
 }): Promise<AnnouncementState> {
-  await requireRole(...ANNOUNCE_ROLES)
+  await requirePermission('announcements.send')
 
   const parsed = announcementTestSchema.safeParse(input)
   if (!parsed.success) {
@@ -189,7 +186,7 @@ export async function stopAnnouncement(
   _prevState: AnnouncementState,
   formData: FormData
 ): Promise<AnnouncementState> {
-  await requireRole(...ANNOUNCE_ROLES)
+  await requirePermission('announcements.send')
 
   const parsed = z.object({ id: z.uuid() }).safeParse({ id: formData.get('id') })
   if (!parsed.success) return { error: 'That announcement could not be found.' }

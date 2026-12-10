@@ -3,7 +3,7 @@
 import { revalidatePath } from 'next/cache'
 import { z } from 'zod'
 
-import { requireRole } from '@/lib/auth'
+import { requirePermission } from '@/lib/auth'
 import {
   checkInMember as checkInMemberRow,
   checkOutMember as checkOutMemberRow,
@@ -25,7 +25,6 @@ export type CheckOutActionState = {
   success?: string
 }
 
-const DESK_ROLES = ['owner', 'manager', 'front_desk'] as const
 
 function revalidateDesk(memberId?: string) {
   revalidatePath('/check-in')
@@ -47,7 +46,7 @@ function optional(formData: FormData, key: string) {
  * RLS rather than in the browser.
  */
 export async function searchMembers(term: string) {
-  await requireRole(...DESK_ROLES)
+  await requirePermission('checkin.use')
 
   const parsed = z.string().trim().max(120).safeParse(term)
   if (!parsed.success || parsed.data.length < 2) return { members: [] }
@@ -75,7 +74,7 @@ export async function checkIn(
   _prevState: CheckInActionState,
   formData: FormData
 ): Promise<CheckInActionState> {
-  const staff = await requireRole(...DESK_ROLES)
+  const staff = await requirePermission('checkin.use')
 
   const parsed = checkInSchema.safeParse({
     memberId: formData.get('memberId'),
@@ -119,7 +118,7 @@ export async function checkOut(
   _prevState: CheckOutActionState,
   formData: FormData
 ): Promise<CheckOutActionState> {
-  const staff = await requireRole(...DESK_ROLES)
+  const staff = await requirePermission('checkin.use')
 
   // A gym that does not record check-out has no Check out button; refuse a
   // stale tab or a hand-made request rather than writing a half-tracked visit.

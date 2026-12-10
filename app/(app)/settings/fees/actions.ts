@@ -3,7 +3,7 @@
 import { revalidatePath } from 'next/cache'
 import { z } from 'zod'
 
-import { requireRole } from '@/lib/auth'
+import { requirePermission } from '@/lib/auth'
 import { getFee, insertFee, listFees, updateFee as updateFeeRow } from '@/lib/db/fees'
 import { feeIdSchema, feeSchema, updateFeeSchema } from '@/lib/validation/fees'
 
@@ -53,7 +53,7 @@ export async function createFee(
   _prevState: FeeFormState,
   formData: FormData
 ): Promise<FeeFormState> {
-  const staff = await requireRole('owner')
+  const staff = await requirePermission('settings.fees')
 
   const parsed = feeSchema.safeParse(feeFormValues(formData))
   if (!parsed.success) {
@@ -90,7 +90,7 @@ export async function updateFee(
   _prevState: FeeFormState,
   formData: FormData
 ): Promise<FeeFormState> {
-  await requireRole('owner')
+  await requirePermission('settings.fees')
 
   const parsed = updateFeeSchema.safeParse({
     feeId: formData.get('feeId'),
@@ -124,7 +124,7 @@ export async function setFeeActive(
   _prevState: FeeFormState,
   formData: FormData
 ): Promise<FeeFormState> {
-  await requireRole('owner')
+  await requirePermission('settings.fees')
 
   const parsed = feeIdSchema
     .extend({ isActive: z.enum(['true', 'false']) })

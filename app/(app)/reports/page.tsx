@@ -1,7 +1,7 @@
 import Link from 'next/link'
 
 import { Card, CardContent, CardDescription, CardTitle } from '@/components/ui/card'
-import { requireRole } from '@/lib/auth'
+import { requirePermission } from '@/lib/auth'
 
 /**
  * Deliberately thin: an index so the existing `/reports` nav item resolves, and
@@ -55,7 +55,7 @@ const REPORTS = [
 ]
 
 export default async function ReportsPage() {
-  await requireRole('owner', 'manager')
+  await requirePermission('reports.view')
 
   return (
     <div className="flex flex-col gap-6">

@@ -1,6 +1,6 @@
 import { MemberForm, type MemberPrefill } from '@/components/members/member-form'
 import type { PlanFormContext } from '@/components/plans/plan-dialog'
-import { requireRole } from '@/lib/auth'
+import { requirePermission } from '@/lib/auth'
 import { listBranches } from '@/lib/db/branches'
 import { getFeeContext } from '@/lib/db/fees'
 import { getVisitor } from '@/lib/db/visitors'
@@ -15,7 +15,7 @@ export default async function NewMemberPage({
 }: {
   searchParams: Promise<{ [key: string]: string | string[] | undefined }>
 }) {
-  const staff = await requireRole('owner', 'manager', 'front_desk')
+  const staff = await requirePermission('members.edit')
   const params = await searchParams
 
   const allBranches = await listBranches()

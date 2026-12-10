@@ -3,7 +3,7 @@
 import { revalidatePath } from 'next/cache'
 import { z } from 'zod'
 
-import { requireRole } from '@/lib/auth'
+import { requirePermission } from '@/lib/auth'
 import {
   registerDevice as registerDeviceRpc,
   rotateDeviceKey as rotateDeviceKeyRpc,
@@ -33,13 +33,12 @@ export type DeviceFormState = {
   deviceName?: string
 }
 
-const DEVICE_ROLES = ['owner', 'manager'] as const
 
 export async function registerDevice(
   _prevState: DeviceFormState,
   formData: FormData
 ): Promise<DeviceFormState> {
-  await requireRole(...DEVICE_ROLES)
+  await requirePermission('settings.devices')
 
   const parsed = registerDeviceSchema.safeParse({
     branchId: formData.get('branchId'),
@@ -68,7 +67,7 @@ export async function rotateDeviceKey(
   _prevState: DeviceFormState,
   formData: FormData
 ): Promise<DeviceFormState> {
-  await requireRole(...DEVICE_ROLES)
+  await requirePermission('settings.devices')
 
   const parsed = deviceIdSchema.safeParse({ deviceId: formData.get('deviceId') })
   if (!parsed.success) return { error: 'That reader does not exist.' }
@@ -88,7 +87,7 @@ export async function renameDevice(
   _prevState: DeviceFormState,
   formData: FormData
 ): Promise<DeviceFormState> {
-  await requireRole(...DEVICE_ROLES)
+  await requirePermission('settings.devices')
 
   const parsed = renameDeviceSchema.safeParse({
     deviceId: formData.get('deviceId'),
@@ -114,7 +113,7 @@ export async function setDeviceStatus(
   _prevState: DeviceFormState,
   formData: FormData
 ): Promise<DeviceFormState> {
-  await requireRole(...DEVICE_ROLES)
+  await requirePermission('settings.devices')
 
   const parsed = setDeviceStatusSchema.safeParse({
     deviceId: formData.get('deviceId'),
@@ -144,7 +143,7 @@ export async function setDeviceSmsModem(
   on: boolean
 ): Promise<DeviceFormState> {
   // Owner only: a modem reads every SMS of the org (migration 20261206120500).
-  await requireRole('owner')
+  await requirePermission('settings.devices', 'owner')
 
   const parsed = setDeviceSmsModemSchema.safeParse({ deviceId, on })
   if (!parsed.success) return { error: 'That reader does not exist.' }
