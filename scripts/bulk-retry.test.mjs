@@ -2,7 +2,12 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 
-import { planBulkRetry } from '../lib/notifications/bulk-retry.ts'
+import {
+  applyRetryOptions,
+  DEFAULT_RETRY_OPTIONS,
+  isSettled,
+  planBulkRetry,
+} from '../lib/notifications/bulk-retry.ts'
 
 const now = new Date('2026-12-11T00:00:00Z')
 const row = (id, event, created_at, extra = {}) => ({
@@ -93,4 +98,41 @@ test('an older text is left out once a newer one exists, in any status', () => {
   const plan = planBulkRetry([older, receipt], [], [], now, [older, newer, receipt, otherReceipt])
   assert.deepEqual(plan.resend.map((r) => r.id), ['pay1'])
   assert.equal(plan.repeats, 1)
+})
+
+const item = (id, createdAt, extra = {}) => ({
+  id,
+  event: 'dues_reminder',
+  createdAt,
+  old: false,
+  pin: false,
+  settled: false,
+  left: false,
+  ...extra,
+})
+
+test('old, paid and left messages stay unsent unless ticked', () => {
+  const items = [
+    item('new', '2026-12-10'),
+    item('old', '2026-11-01', { old: true }),
+    item('oldPin', '2026-11-02', { old: true, pin: true, event: 'app_invite' }),
+    item('paid', '2026-12-09', { settled: true }),
+    item('gone', '2026-12-08', { left: true }),
+  ]
+  const ids = (options) => applyRetryOptions(items, options).map((i) => i.id)
+  assert.deepEqual(ids(DEFAULT_RETRY_OPTIONS), ['new', 'oldPin'])
+  assert.deepEqual(
+    ids({ ...DEFAULT_RETRY_OPTIONS, includeOld: true, includeSettled: true, includeLeft: true }),
+    ['new', 'paid', 'gone', 'oldPin', 'old']
+  )
+  assert.deepEqual(ids({ ...DEFAULT_RETRY_OPTIONS, skipEvents: ['app_invite'] }), ['new'])
+  assert.deepEqual(ids({ ...DEFAULT_RETRY_OPTIONS, limit: 1 }), ['new'])
+})
+
+test('a reminder is settled once paid or renewed', () => {
+  assert.equal(isSettled('dues_reminder', '2026-12-01', 0, []), true)
+  assert.equal(isSettled('dues_reminder', '2026-12-01', 500, []), false)
+  assert.equal(isSettled('renewal_reminder', '2026-12-01', 0, ['2026-12-05']), true)
+  assert.equal(isSettled('renewal_reminder', '2026-12-01', 0, ['2026-11-01']), false)
+  assert.equal(isSettled('payment_received', '2026-12-01', 0, []), false)
 })

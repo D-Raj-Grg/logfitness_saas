@@ -8,6 +8,7 @@ import {
   inviteMemberToApp as inviteMemberToAppRpc,
   inviteMembersToAppBulk as inviteMembersToAppBulkRpc,
   previewAppInvite as previewAppInviteRpc,
+  previewAppReminder as previewAppReminderRpc,
   type AppInviteBulkCount,
   type AppInviteBulkSummary,
   type AppInvitePreview,
@@ -17,6 +18,7 @@ import {
   appInviteBulkCountSchema,
   appInviteBulkSchema,
   appInviteSchema,
+  appReminderPreviewSchema,
 } from '@/lib/validation/members'
 
 
@@ -96,6 +98,22 @@ export async function appInviteBulkCount(input: unknown): Promise<AppInviteBulkC
     return { ok: true, count: await appInviteBulkCountRpc(parsed.data) }
   } catch (error) {
     return { error: inviteErrorMessage(error, 'The members could not be counted.') }
+  }
+}
+
+/** The reminder text for one member. Read-only. */
+export async function previewAppReminder(
+  input: unknown
+): Promise<{ ok: true; body: string; subject: string; problem: string | null } | { ok?: never; error: string }> {
+  await requirePermission('members.app_invite_bulk')
+  const parsed = appReminderPreviewSchema.safeParse(input)
+  if (!parsed.success) {
+    return { error: parsed.error.issues[0]?.message ?? 'That text could not be read.' }
+  }
+  try {
+    return { ok: true, ...(await previewAppReminderRpc(parsed.data)) }
+  } catch (error) {
+    return { error: inviteErrorMessage(error, 'The preview could not be loaded.') }
   }
 }
 

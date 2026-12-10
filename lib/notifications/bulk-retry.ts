@@ -107,3 +107,68 @@ export function planBulkRetry<T extends BulkRetryRow>(
 
   return { resend, newPin, superseded, repeats, old }
 }
+
+// ---------------------------------------------------------------------------
+// The choices in the confirm box. The box counts with the same function the
+// server sends with, so the number on the button is the number queued.
+// ---------------------------------------------------------------------------
+
+/** What the box needs to know about one message the plan would send. */
+export type RetryItem = {
+  id: string
+  event: string
+  createdAt: string
+  old: boolean
+  /** Sends a new PIN, and ends the old one. */
+  pin: boolean
+  /** A reminder the member has since paid or renewed. */
+  settled: boolean
+  /** The member has left or was archived. */
+  left: boolean
+}
+
+export type RetryOptions = {
+  skipEvents: string[]
+  includeOld: boolean
+  includeSettled: boolean
+  includeLeft: boolean
+  /** Send at most this many now, newest first; null sends all. */
+  limit: number | null
+}
+
+export const DEFAULT_RETRY_OPTIONS: RetryOptions = {
+  skipEvents: [],
+  includeOld: false,
+  includeSettled: false,
+  includeLeft: false,
+  limit: null,
+}
+
+export function applyRetryOptions<T extends RetryItem>(items: T[], options: RetryOptions) {
+  const chosen = items
+    .filter(
+      (item) =>
+        !options.skipEvents.includes(item.event) &&
+        // A PIN text carries no stale amounts: age does not matter to it.
+        (options.includeOld || item.pin || !item.old) &&
+        (options.includeSettled || !item.settled) &&
+        (options.includeLeft || !item.left)
+    )
+    .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
+  return options.limit === null ? chosen : chosen.slice(0, options.limit)
+}
+
+/** Whether a reminder has been overtaken by what the member did since. */
+export function isSettled(
+  event: string,
+  createdAt: string,
+  duePaisa: number,
+  /** created_at of the member's memberships that were not cancelled. */
+  boughtAt: string[]
+) {
+  if (event === 'dues_reminder') return duePaisa <= 0
+  if (event === 'renewal_reminder') {
+    return boughtAt.some((bought) => new Date(bought) > new Date(createdAt))
+  }
+  return false
+}

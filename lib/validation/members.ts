@@ -237,17 +237,33 @@ export const appInviteSchema = z.object({
 
 export type AppInviteInput = z.infer<typeof appInviteSchema>
 
-export const APP_INVITE_AUDIENCES = ['not_on_app', 'all_active'] as const
+export const APP_INVITE_AUDIENCES = [
+  'not_on_app',
+  'never_invited',
+  'invited_waiting',
+  'quiet',
+  'all_active',
+] as const
 export type AppInviteAudience = (typeof APP_INVITE_AUDIENCES)[number]
 
 export const appInviteBulkCountSchema = z.object({
   audience: z.enum(APP_INVITE_AUDIENCES),
   channel: z.enum(['sms', 'email']),
+  /** Leave out anyone messaged about the app within this many days. */
+  gapDays: z.number().int().min(0).max(365),
+  /** A reminder keeps the member's PIN. */
+  reminder: z.boolean(),
 })
 
-export const appInviteBulkSchema = appInviteBulkCountSchema.extend({
-  format: z.enum(APP_INVITE_FORMATS),
+export const appInviteBulkSchema = appInviteBulkCountSchema.omit({ reminder: true }).extend({
+  format: z.enum([...APP_INVITE_FORMATS, 'reminder']),
+  limit: z.number().int().min(1).max(1000).nullable(),
   customBody: z.string().max(APP_INVITE_CUSTOM_MAX, 'The invite text is too long (480 characters at most).').optional(),
 })
 
 export type AppInviteBulkInput = z.infer<typeof appInviteBulkSchema>
+
+export const appReminderPreviewSchema = z.object({
+  memberId: z.uuid(),
+  customBody: z.string().max(APP_INVITE_CUSTOM_MAX, 'The text is too long (480 characters at most).').optional(),
+})

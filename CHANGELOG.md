@@ -17,6 +17,11 @@ Two conventions worth knowing while reading:
 
 ---
 
+## 2026-12-11 — Retry options and invite again
+
+- Bulk retry: tick reasons to send; old, already paid or renewed, and left members are held back unless ticked; send 25 / 50 / 100 / all.
+- Invite to app can be sent again: five audiences, a reminder that keeps the PIN, choice of gap (none to 30 days) and batch size; bulk sends skip opted-out members.
+
 ## 2026-12-11 — Member profile, visitors, toasts
 
 - Security: writing a member note now needs access to the member's branch.

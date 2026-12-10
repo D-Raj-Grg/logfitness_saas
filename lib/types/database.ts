@@ -4593,7 +4593,13 @@ export type Database = {
         Args: {
           p_audience: string
           p_channel?: Database["public"]["Enums"]["notification_channel"]
+          p_gap_days?: number
+          p_reminder?: boolean
         }
+        Returns: Json
+      }
+      app_reminder_preview: {
+        Args: { p_custom_body?: string; p_member_id: string }
         Returns: Json
       }
       invite_members_to_app_bulk: {
@@ -4602,6 +4608,8 @@ export type Database = {
           p_channel?: Database["public"]["Enums"]["notification_channel"]
           p_custom_body?: string
           p_format?: string
+          p_gap_days?: number
+          p_limit?: number
         }
         Returns: Json
       }

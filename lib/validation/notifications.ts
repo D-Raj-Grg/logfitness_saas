@@ -357,6 +357,16 @@ export const bulkRetrySchema = z.union([
 ])
 
 export type BulkRetryInput = z.infer<typeof bulkRetrySchema>
+
+export const retryShownSchema = z.array(z.uuid()).min(1).max(1000)
+
+export const retryOptionsSchema = z.object({
+  skipEvents: z.array(z.string().max(40)).max(40),
+  includeOld: z.boolean(),
+  includeSettled: z.boolean(),
+  includeLeft: z.boolean(),
+  limit: z.number().int().min(1).max(1000).nullable(),
+})
 export type MemberMessageInput = z.infer<typeof memberMessageSchema>
 export type VisitorMessageInput = z.infer<typeof visitorMessageSchema>
 export type NotificationListQuery = z.infer<typeof notificationListQuerySchema>

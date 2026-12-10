@@ -9,6 +9,7 @@ import {
   inviteMemberToApp,
   inviteMembersToAppBulk,
   previewAppInvite,
+  previewAppReminder,
 } from '@/app/(app)/members/app-invite-actions'
 import { AuthFormMessage } from '@/components/auth/auth-form-message'
 import { AccessRow, type AccessTone } from '@/components/members/access-row'
@@ -153,14 +154,85 @@ export function MemberAppAccess({
 
 const AUDIENCES: { value: AppInviteAudience; label: string }[] = [
   { value: 'not_on_app', label: 'Not on the app yet' },
-  { value: 'all_active', label: 'All active members' },
+  { value: 'never_invited', label: 'Never invited' },
+  { value: 'invited_waiting', label: 'Invited, not signed in' },
+  { value: 'quiet', label: 'Not opened in 30 days' },
+  { value: 'all_active', label: 'All active' },
 ]
+
+type Kind = 'reminder' | 'invite'
+
+const KINDS: { value: Kind; label: string }[] = [
+  { value: 'reminder', label: 'Reminder, keeps PIN' },
+  { value: 'invite', label: 'Invite with new PIN' },
+]
+
+const GAPS = [
+  { value: '0', label: 'No gap' },
+  { value: '1', label: '1 day' },
+  { value: '3', label: '3 days' },
+  { value: '7', label: '7 days' },
+  { value: '30', label: '30 days' },
+]
+
+const BATCHES = [
+  { value: 'all', label: 'All' },
+  { value: '25', label: '25' },
+  { value: '50', label: '50' },
+  { value: '100', label: '100' },
+]
+
+/** Same words the database uses when no text is given. */
+const REMINDER_TEXT =
+  'Hi {{first_name}}, have you tried the {{gym_name}} app? {{app_link}} Sign in with {{login_id}} and your PIN. Forgot it? Tap Forgot PIN.'
+
+/** One row of single-choice buttons. */
+function Pick<T extends string>({
+  label,
+  options,
+  value,
+  onChange,
+}: {
+  label: string
+  options: { value: T; label: string }[]
+  value: T
+  onChange: (next: T) => void
+}) {
+  return (
+    <div className="flex flex-col gap-2">
+      <Label>{label}</Label>
+      <ToggleGroup
+        variant="outline"
+        spacing={1}
+        value={[value]}
+        aria-label={label}
+        className="flex-wrap"
+        onValueChange={(values) => {
+          const next = values[0] as T | undefined
+          if (next && next !== value) onChange(next)
+        }}
+      >
+        {options.map((item) => (
+          <ToggleGroupItem key={item.value} value={item.value} className={PRESSED}>
+            {item.label}
+          </ToggleGroupItem>
+        ))}
+      </ToggleGroup>
+    </div>
+  )
+}
 
 type BulkProps = {
   audience: AppInviteAudience
   onAudienceChange: (next: AppInviteAudience) => void
   count: AppInviteBulkCount | null
   countError: string | null
+  kind: Kind
+  onKindChange: (next: Kind) => void
+  gap: string
+  onGapChange: (next: string) => void
+  batch: string
+  onBatchChange: (next: string) => void
   onChannelChange: (next: Channel) => void
 }
 
@@ -181,33 +253,54 @@ export function BulkAppInvite() {
 function BulkInviteDialog({ onClose }: { onClose: () => void }) {
   const [audience, setAudience] = useState<AppInviteAudience>('not_on_app')
   const [channel, setChannel] = useState<Channel>('sms')
-  const [count, setCount] = useState<AppInviteBulkCount | null>(null)
-  const [countError, setCountError] = useState<string | null>(null)
+  const [kind, setKind] = useState<Kind>('invite')
+  const [gap, setGap] = useState('7')
+  const [batch, setBatch] = useState('all')
+  const [counted, setCounted] = useState<{
+    key: string
+    count: AppInviteBulkCount | null
+    error: string | null
+  } | null>(null)
+  const key = JSON.stringify([audience, channel, gap, kind])
+  const current = counted?.key === key ? counted : null
   const seq = useRef(0)
 
   useEffect(() => {
     const id = ++seq.current
-    void appInviteBulkCount({ audience, channel }).then((result) => {
+    void appInviteBulkCount({
+      audience,
+      channel,
+      gapDays: Number(gap),
+      reminder: kind === 'reminder',
+    }).then((result) => {
       if (id !== seq.current) return
-      if (result.ok) {
-        setCount(result.count)
-        setCountError(null)
-      } else {
-        setCount(null)
-        setCountError(result.error)
-      }
+      setCounted({
+        key: JSON.stringify([audience, channel, gap, kind]),
+        count: result.ok ? result.count : null,
+        error: result.ok ? null : result.error,
+      })
     })
-  }, [audience, channel])
+  }, [audience, channel, gap, kind])
 
   return (
     <InviteDialog
-      memberId={count?.sample_member_id ?? null}
+      memberId={current?.count?.sample_member_id ?? null}
       onClose={onClose}
       bulk={{
         audience,
-        onAudienceChange: setAudience,
-        count,
-        countError,
+        onAudienceChange: (next) => {
+          setAudience(next)
+          // People already invited or using the app keep their PIN unless asked.
+          setKind(next === 'not_on_app' || next === 'never_invited' ? 'invite' : 'reminder')
+        },
+        kind,
+        onKindChange: setKind,
+        gap,
+        onGapChange: setGap,
+        batch,
+        onBatchChange: setBatch,
+        count: current?.count ?? null,
+        countError: current?.error ?? null,
         onChannelChange: setChannel,
       }}
     />
@@ -239,6 +332,7 @@ function InviteDialog({
   const pageTemplate = useRef<string | null>(null)
   const textareaRef = useRef<HTMLTextAreaElement>(null)
   const isBulk = Boolean(bulk)
+  const reminder = bulk?.kind === 'reminder'
 
   // The preview is the database's own rendering, so what the desk reads is what
   // goes out. Typed custom text waits a moment; a stale answer is dropped.
@@ -252,19 +346,42 @@ function InviteDialog({
           setLoading(!isBulk)
           return
         }
-        if (format === 'custom' && !customBody.trim()) {
+        if (format === 'custom' && !customBody.trim() && !reminder) {
           setPreview(null)
           setPreviewError('Write the invite text.')
           setLoading(false)
           return
         }
         setLoading(true)
-        const result = await previewAppInvite({
-          memberId,
-          channel,
-          format,
-          customBody: format === 'custom' ? customBody : undefined,
-        })
+        const result = reminder
+          ? await previewAppReminder({
+              memberId,
+              customBody: format === 'custom' ? customBody : undefined,
+            }).then((answer) =>
+              answer.ok
+                ? {
+                    ok: true as const,
+                    preview: {
+                      body: answer.body,
+                      subject: answer.subject,
+                      problem: answer.problem,
+                      link: null,
+                      to: null,
+                      can_sms: true,
+                      can_email: true,
+                      sms_problem: null,
+                      email_problem: null,
+                      template: null,
+                    },
+                  }
+                : answer
+            )
+          : await previewAppInvite({
+              memberId,
+              channel,
+              format,
+              customBody: format === 'custom' ? customBody : undefined,
+            })
         if (id !== seq.current) return
         setLoading(false)
         if (!result.ok) {
@@ -274,7 +391,7 @@ function InviteDialog({
         }
         setPreviewError(null)
         setPreview(result.preview)
-        setPreviewKey(JSON.stringify([memberId, format, channel, format === 'custom' ? customBody : '']))
+        setPreviewKey(JSON.stringify([memberId, reminder, format, channel, format === 'custom' ? customBody : '']))
         if (result.preview.template) pageTemplate.current = result.preview.template
         if (firstLoad.current) {
           firstLoad.current = false
@@ -285,14 +402,17 @@ function InviteDialog({
       format === 'custom' ? 400 : 0
     )
     return () => clearTimeout(timer)
-  }, [memberId, format, channel, customBody, isBulk])
+  }, [memberId, format, channel, customBody, isBulk, reminder])
 
   function pickFormat(next: AppInviteFormat) {
     setSendError(null)
-    if (next === 'custom' && !customBody) {
+    // A reminder's text and an invite's differ: one has no PIN, the other must.
+    if (next === 'custom' && (!customBody || (isBulk && appInvitePinOk(customBody) === reminder))) {
       setCustomBody(
-        pageTemplate.current ??
-          'Hi {{first_name}}, get the {{gym_name}} app: {{app_link}} Sign in with {{login_id}} and PIN {{pin}}. Keep the PIN private.'
+        reminder
+          ? REMINDER_TEXT
+          : (pageTemplate.current ??
+              'Hi {{first_name}}, get the {{gym_name}} app: {{app_link}} Sign in with {{login_id}} and PIN {{pin}}. Keep the PIN private.')
       )
     }
     setFormat(next)
@@ -318,12 +438,14 @@ function InviteDialog({
       ? preview?.sms_problem ?? null
       : preview?.email_problem ?? null
   const bulkEligible = bulk?.count?.eligible ?? 0
-  const customMissingPin = format === 'custom' && !appInvitePinOk(customBody)
+  const sendingNow =
+    bulk && bulk.batch !== 'all' ? Math.min(Number(bulk.batch), bulkEligible) : bulkEligible
+  const customMissingPin = !reminder && format === 'custom' && !appInvitePinOk(customBody)
 
   // The masked PIN is not GSM text; count the six digits that will really go.
   const seg = preview ? smsSegments(preview.body.replaceAll(MASKED_PIN, '000000')) : null
 
-  const currentKey = JSON.stringify([memberId, format, channel, format === 'custom' ? customBody : ''])
+  const currentKey = JSON.stringify([memberId, reminder, format, channel, format === 'custom' ? customBody : ''])
   const canSend =
     !sending &&
     previewKey === currentKey &&
@@ -333,7 +455,7 @@ function InviteDialog({
     !preview.problem &&
     !channelProblem &&
     !customMissingPin &&
-    (!bulk || bulkEligible > 0)
+    (!bulk || (bulk.count !== null && bulkEligible > 0))
 
   function send() {
     setSendError(null)
@@ -342,8 +464,10 @@ function InviteDialog({
         const result = await inviteMembersToAppBulk({
           audience: bulk.audience,
           channel,
-          format,
+          format: reminder ? 'reminder' : format,
           customBody: format === 'custom' ? customBody : undefined,
+          gapDays: Number(bulk.gap),
+          limit: bulk.batch === 'all' ? null : Number(bulk.batch),
         })
         if (!result.ok) {
           setSendError(result.error)
@@ -351,8 +475,8 @@ function InviteDialog({
         }
         const { sent, skipped, failed } = result.summary
         toast.success(
-          `Invites queued for ${sent} member${sent === 1 ? '' : 's'}` +
-            (skipped ? `, ${skipped} skipped (no ${channel === 'sms' ? 'mobile' : 'email'})` : '') +
+          `${reminder ? 'Reminders' : 'Invites'} queued for ${sent} member${sent === 1 ? '' : 's'}` +
+            (skipped ? `, ${skipped} left out` : '') +
             (failed ? `, ${failed} failed` : '')
         )
         onClose()
@@ -381,57 +505,79 @@ function InviteDialog({
         if (!next && !sending) onClose()
       }}
     >
-      <DialogContent className="max-h-[calc(100vh-2rem)] overflow-y-auto sm:max-w-3xl">
+      <DialogContent className="max-h-[calc(100dvh-2rem)] overflow-y-auto sm:max-w-3xl">
         <DialogHeader>
           <DialogTitle>{bulk ? 'Invite members to the app' : 'Invite to the app'}</DialogTitle>
           <DialogDescription>
             {bulk
-              ? 'Each member gets the download link, their own card number or phone, and their own new PIN.'
+              ? 'Send the app again as often as you like. A reminder leaves PINs alone.'
               : 'Sends the download link, their card number or phone, and a new PIN.'}
           </DialogDescription>
         </DialogHeader>
 
         {bulk ? (
-          <div className="flex flex-col gap-2">
-            <Label>Who</Label>
-            <ToggleGroup
-              variant="outline"
-              spacing={0}
-              value={[bulk.audience]}
-              aria-label="Who"
-              className="flex-wrap"
-              onValueChange={(values) => {
-                const next = values[0] as AppInviteAudience | undefined
-                if (next && next !== bulk.audience) {
-                  setSendError(null)
-                  bulk.onAudienceChange(next)
-                }
+          <div className="flex flex-col gap-4">
+            <Pick
+              label="Who"
+              options={AUDIENCES}
+              value={bulk.audience}
+              onChange={(next) => {
+                setSendError(null)
+                // The other kind's wording would be refused.
+                setFormat('page')
+                bulk.onAudienceChange(next)
               }}
-            >
-              {AUDIENCES.map((item) => (
-                <ToggleGroupItem key={item.value} value={item.value} className={PRESSED}>
-                  {item.label}
-                </ToggleGroupItem>
-              ))}
-            </ToggleGroup>
+            />
+            <Pick
+              label="Message"
+              options={KINDS}
+              value={bulk.kind}
+              onChange={(next) => {
+                setSendError(null)
+                setFormat('page')
+                bulk.onKindChange(next)
+              }}
+            />
+            <details className="text-sm">
+              <summary className="cursor-pointer text-muted-foreground select-none">
+                More options: skip{' '}
+                {bulk.gap === '0' ? 'nobody' : `last ${bulk.gap} day${bulk.gap === '1' ? '' : 's'}`},
+                send {bulk.batch === 'all' ? 'all' : bulk.batch}
+              </summary>
+              <div className="mt-3 flex flex-col gap-4">
+                <Pick
+                  label="Skip anyone sent the app in the last"
+                  options={GAPS}
+                  value={bulk.gap}
+                  onChange={bulk.onGapChange}
+                />
+                <Pick
+                  label="How many now"
+                  options={BATCHES}
+                  value={bulk.batch}
+                  onChange={bulk.onBatchChange}
+                />
+              </div>
+            </details>
             {bulk.countError ? (
               <p className="text-sm text-destructive">{bulk.countError}</p>
             ) : bulk.count ? (
-              <div className="text-sm">
-                <span className="font-medium tabular-nums">{bulk.count.eligible}</span>{' '}
-                member{bulk.count.eligible === 1 ? '' : 's'} will get it.
+              <div className="rounded-md bg-muted/50 px-3 py-2 text-sm" aria-live="polite">
+                <span className="font-medium tabular-nums">{sendingNow}</span> will get it now
+                {sendingNow < bulkEligible
+                  ? ` of ${bulkEligible}, those waiting longest first.`
+                  : '.'}
                 <span className="text-muted-foreground">
-                  {bulk.count.no_contact
-                    ? ` ${bulk.count.no_contact} skipped (no ${channel === 'sms' ? 'mobile' : 'email'}).`
-                    : ''}
                   {bulk.count.recently_invited
-                    ? ` ${bulk.count.recently_invited} invited in the last 7 days, skipped.`
+                    ? ` ${bulk.count.recently_invited} sent it too recently.`
                     : ''}
-                  {bulk.audience === 'not_on_app' && bulk.count.on_app
-                    ? ` ${bulk.count.on_app} already on the app, not included.`
+                  {bulk.count.no_contact
+                    ? ` ${bulk.count.no_contact} have no ${channel === 'sms' ? 'mobile' : 'email'}.`
                     : ''}
-                  {bulk.audience === 'all_active' && bulk.count.on_app
-                    ? ` Includes ${bulk.count.on_app} already on the app: their PIN changes.`
+                  {bulk.count.opted_out ? ` ${bulk.count.opted_out} opted out.` : ''}
+                  {bulk.count.no_pin ? ` ${bulk.count.no_pin} have no PIN yet: invite them.` : ''}
+                  {!reminder && bulk.count.on_app
+                    ? ` ${bulk.count.on_app} of the ${bulkEligible} already use the app: their PIN changes.`
                     : ''}
                 </span>
               </div>
@@ -442,7 +588,7 @@ function InviteDialog({
         ) : null}
 
         <div className="flex flex-col gap-2">
-          <Label>Link to send</Label>
+          <Label>{reminder ? 'Text' : 'Link to send'}</Label>
           <ToggleGroup
             variant="outline"
             spacing={0}
@@ -454,7 +600,13 @@ function InviteDialog({
               if (next && next !== format) pickFormat(next)
             }}
           >
-            {FORMATS.map((item) => (
+            {(reminder
+              ? [
+                  { value: 'page' as const, label: 'Standard' },
+                  { value: 'custom' as const, label: 'Write my own' },
+                ]
+              : FORMATS
+            ).map((item) => (
               <ToggleGroupItem key={item.value} value={item.value} className={PRESSED}>
                 {item.label}
               </ToggleGroupItem>
@@ -511,13 +663,13 @@ function InviteDialog({
             {format === 'custom' ? (
               <div className="flex flex-col gap-2">
                 <div className="flex items-baseline justify-between gap-2">
-                  <Label htmlFor="invite-custom">Invite text</Label>
+                  <Label htmlFor="invite-custom">{reminder ? 'Reminder text' : 'Invite text'}</Label>
                   <span className="text-xs text-muted-foreground tabular-nums">
                     {customBody.length}/{APP_INVITE_CUSTOM_MAX}
                   </span>
                 </div>
                 <div className="flex flex-wrap gap-1">
-                  {PLACEHOLDERS.map((name) => (
+                  {PLACEHOLDERS.filter((name) => !reminder || name !== 'pin').map((name) => (
                     <button
                       key={name}
                       type="button"
@@ -541,7 +693,9 @@ function InviteDialog({
                     customMissingPin ? 'text-xs text-destructive' : 'text-xs text-muted-foreground'
                   }
                 >
-                  {customMissingPin
+                  {reminder
+                    ? 'No PIN in a reminder. Links go in with the link buttons.'
+                    : customMissingPin
                     ? `${APP_INVITE_PIN_MESSAGE} ${APP_INVITE_PIN_HINT}`
                     : `Keep {{pin}} in the text. ${APP_INVITE_PIN_HINT} Only this invite uses this text; the saved wording stays as it is.`}
                 </p>
@@ -549,7 +703,9 @@ function InviteDialog({
             ) : null}
 
             <p className="text-sm text-muted-foreground">
-              {bulk
+              {reminder
+                ? 'PINs stay as they are.'
+                : bulk
                 ? 'Each member gets a new PIN. Their old PIN stops working.'
                 : 'Sending makes a new PIN. Their old PIN stops working.'}
             </p>
@@ -568,7 +724,7 @@ function InviteDialog({
                 className={`mt-1 break-words whitespace-pre-wrap ${loading ? 'opacity-60' : ''}`}
                 aria-live="polite"
               >
-                {preview ? preview.body : loading ? 'Loading...' : bulk && bulk.count?.eligible === 0 ? 'Nobody to invite.' : '—'}
+                {preview ? preview.body : loading ? 'Loading...' : bulk && bulk.count?.eligible === 0 ? 'Nobody to send to. Try a shorter gap.' : '—'}
               </div>
               {preview && channel === 'sms' && seg ? (
                 <div className="mt-2 text-xs text-muted-foreground">
@@ -617,7 +773,7 @@ function InviteDialog({
             {sending
               ? 'Sending...'
               : bulk
-                ? `Send to ${bulkEligible} by ${channel === 'sms' ? 'SMS' : 'email'}`
+                ? `Send to ${sendingNow} by ${channel === 'sms' ? 'SMS' : 'email'}`
                 : channel === 'sms'
                   ? 'Send invite by SMS'
                   : 'Send invite by email'}

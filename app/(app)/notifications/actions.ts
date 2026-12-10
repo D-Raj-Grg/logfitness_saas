@@ -4,13 +4,13 @@ import { revalidatePath } from 'next/cache'
 
 import { requirePermission } from '@/lib/auth'
 import { inviteMemberToApp } from '@/lib/db/app-invite'
-import { planNotificationRetry, runNotificationRetry } from '@/lib/db/bulk-retry'
+import { planNotificationRetry, retryItems, runNotificationRetry } from '@/lib/db/bulk-retry'
 import { cancelNotification, retryNotification } from '@/lib/db/notifications'
 import { sendMemberPinSms } from '@/lib/db/pin-reset-requests'
 import { getMyPermissions } from '@/lib/permissions'
 import { resolveBranchScope } from '@/lib/scope'
 import { createClient } from '@/lib/supabase/server'
-import { bulkRetrySchema, notificationIdSchema } from '@/lib/validation/notifications'
+import { bulkRetrySchema, notificationIdSchema, retryOptionsSchema, retryShownSchema } from '@/lib/validation/notifications'
 
 export type NotificationActionState = {
   error?: string
@@ -155,28 +155,44 @@ export async function previewBulkRetry(input: unknown) {
 
   try {
     const plan = await planNotificationRetry(request.input, request.branchIds)
+    const items = await retryItems(plan, request.allowPins)
     return {
-      resend: plan.resend.length,
-      newPin: request.allowPins ? plan.newPin.length : 0,
+      // The rows themselves (text, number) stay on the server.
+      items: items.map(({ id, event, createdAt, old, pin, settled, left }) => ({
+        id,
+        event,
+        createdAt,
+        old,
+        pin,
+        settled,
+        left,
+      })),
       blockedPin: request.allowPins ? 0 : plan.newPin.length,
       superseded: plan.superseded,
       repeats: plan.repeats,
-      old: plan.old,
     }
   } catch (error) {
     return { error: dbErrorMessage(error) } as const
   }
 }
 
-export async function bulkRetryNotifications(input: unknown): Promise<NotificationActionState> {
+export async function bulkRetryNotifications(
+  input: unknown,
+  options: unknown,
+  shown: unknown
+): Promise<NotificationActionState> {
   const request = await bulkRetryRequest(input)
-  if (!request) return { error: 'Pick the messages again.' }
+  const chosen = retryOptionsSchema.safeParse(options)
+  const counted = retryShownSchema.safeParse(shown)
+  if (!request || !chosen.success || !counted.success) return { error: 'Pick the messages again.' }
 
   try {
     const { queued, failed, firstError } = await runNotificationRetry(
       request.input,
       request.branchIds,
-      request.allowPins
+      request.allowPins,
+      chosen.data,
+      counted.data
     )
     revalidatePath('/notifications')
     if (failed > 0) {

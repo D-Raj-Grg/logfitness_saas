@@ -59,7 +59,11 @@ export async function inviteMemberToApp(input: AppInviteInput): Promise<{ to: st
 export type AppInviteBulkCount = {
   eligible: number
   no_contact: number
+  opted_out: number
   recently_invited: number
+  /** Reminders only: nobody to sign in as, they have no PIN. */
+  no_pin: number
+  /** Of the eligible, how many already use the app. */
   on_app: number
   /** One eligible member to render the preview with, or null. */
   sample_member_id: string | null
@@ -76,12 +80,27 @@ export type AppInviteBulkSummary = {
 export async function appInviteBulkCount(input: {
   audience: AppInviteBulkInput['audience']
   channel: AppInviteBulkInput['channel']
+  gapDays: number
+  reminder: boolean
 }): Promise<AppInviteBulkCount> {
   const supabase = await createClient()
   return unwrap<AppInviteBulkCount>(
     await supabase.rpc('app_invite_bulk_count', {
       p_audience: input.audience,
       p_channel: input.channel,
+      p_gap_days: input.gapDays,
+      p_reminder: input.reminder,
+    })
+  )
+}
+
+/** The "have you tried the app" text as one member would read it. No PIN. */
+export async function previewAppReminder(input: { memberId: string; customBody?: string }) {
+  const supabase = await createClient()
+  return unwrap<{ subject: string; body: string; problem: string | null }>(
+    await supabase.rpc('app_reminder_preview', {
+      p_member_id: input.memberId,
+      p_custom_body: input.customBody,
     })
   )
 }
@@ -94,7 +113,11 @@ export async function inviteMembersToAppBulk(input: AppInviteBulkInput): Promise
       p_audience: input.audience,
       p_channel: input.channel,
       p_format: input.format,
-      p_custom_body: input.format === 'custom' ? input.customBody : undefined,
+      // A reminder takes its own wording; without one the database has a standard text.
+      p_custom_body:
+        input.format === 'custom' || input.format === 'reminder' ? input.customBody : undefined,
+      p_gap_days: input.gapDays,
+      p_limit: input.limit ?? undefined,
     })
   )
 }
