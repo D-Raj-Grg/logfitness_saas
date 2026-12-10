@@ -15,6 +15,7 @@
 //   staff id is a UUID       lib/validation/staff.ts      resetStaffPasswordSchema
 //   who may be reset         lib/roles.ts                 assignableRoles, coversBranches
 //   the account is theirs    lib/staff-account.ts         staffAccountIsExclusive
+//   how it got linked        supabase/migrations/20261210070000_staff_account_provenance.sql
 //   the whole sequence       app/(app)/staff/actions.ts   resetStaffPassword
 //   reset-email redirect     lib/site-origin.ts           siteOrigin  (+ /forgot-password)
 //
@@ -47,6 +48,15 @@ export interface Target {
   email: string
   fullName: string
   branchIds: string[]
+  /**
+   * `staff.account_link`: how the row came to be linked to its auth user.
+   * 'self' (the account holder linked themselves) and 'created' (this flow made
+   * the account for this row) are the only provenances a password may be written
+   * to. 'adopted' (a pre-existing account attached by email), null (not linked,
+   * or unknown) and anything else are never written to: they get a reset email.
+   * Only the database sets it; no signed-in user can write the column.
+   */
+  accountLink: string | null
 }
 
 /** What the service role can see about an auth account and who else claims it. */
@@ -74,6 +84,13 @@ export interface AdminPorts {
   /** The auth user plus the staff / member rows that reference it, across all orgs. */
   inspectAccount(userId: string, staffId: string): Promise<Result<AccountBinding>>
   createUser(input: { email: string; password: string; fullName: string }): Promise<Result<string>>
+  /**
+   * Labels the account this flow just created as `created`. Guarded in the
+   * database by the row id, that auth user AND the current label 'adopted', so a
+   * row that was re-pointed in the meantime stays 'adopted' (= email only).
+   * A failure (or no row updated) is an error result, never a silent success.
+   */
+  markAccountCreated(staffId: string, authUserId: string): Promise<Result<null>>
   setPassword(userId: string, password: string): Promise<Result<null>>
 }
 
@@ -384,20 +401,39 @@ async function run(req: Request, deps: Deps): Promise<Response> {
 
   let authUserId = target.authUserId
 
-  // Defence in depth, BEFORE any side effect: auth_user_id is not writable by
-  // signed-in users any more (migration 20261210060000), but a password is only
-  // ever written to an account that is demonstrably this person's alone: the
-  // same email as the staff row, and no other staff row or member pointing at
-  // it. This is what stops "reset the front-desk row" from changing someone
-  // else's login. (An account linked or created further down was matched by
-  // this row's own email a moment ago, so it needs no second look.)
+  // A password is only ever written to an account that is demonstrably this
+  // person's own, and that has two halves.
+  //
+  // PROVENANCE (staff.account_link, set only by the database): the row's login
+  // was linked by the account holder themselves ('self') or created by this very
+  // flow ('created'). An 'adopted' link (a pre-existing auth user attached by
+  // email on a manager's say-so), a missing label or an unknown one is NEVER a
+  // password write, however clean the account looks afterwards: the email on a
+  // row is editable by managers, so "adopt, then reset again" would otherwise
+  // turn any unreferenced login into one the manager can set the password of.
+  // Those rows get the reset email instead and the mailbox owner stays in control.
+  //
+  // EXCLUSIVITY (below): same email as the staff row, and no other staff row or
+  // member pointing at it. auth_user_id is not writable by signed-in users
+  // (migration 20261210060000), so this is the second wall, not the first.
+  //
+  // Both are checked BEFORE any side effect.
+  const passwordWritable = target.accountLink === 'self' || target.accountLink === 'created'
+  let resetEmailOnly = false
+
   if (authUserId) {
-    const account = await admin.inspectAccount(authUserId, target.id)
-    if (!account.ok) return refusePort('account inspect', account.error)
-    const refusal = accountRefusal(account.value, target.email)
-    if (refusal) {
-      console.error('staff-password-reset account refused', refusal)
-      return refuse(403, MSG.cannotReset)
+    if (passwordWritable) {
+      const account = await admin.inspectAccount(authUserId, target.id)
+      if (!account.ok) return refusePort('account inspect', account.error)
+      const refusal = accountRefusal(account.value, target.email)
+      if (refusal) {
+        console.error('staff-password-reset account refused', refusal)
+        return refuse(403, MSG.cannotReset)
+      }
+    } else {
+      // The label is one of a fixed set (or null), so it is safe to log.
+      console.error('staff-password-reset reset email only', target.accountLink ?? 'unlabelled')
+      resetEmailOnly = true
     }
   }
 
@@ -407,18 +443,17 @@ async function run(req: Request, deps: Deps): Promise<Response> {
   // account is created here, with this password, so "reset" doubles as "set
   // up". Either way the row ends up linked.
   //
-  // The password is only ever written to an account this org already holds:
-  // one linked before this call, or one created inside it. An account merely
+  // The password is only ever written to an account this flow created inside
+  // this call (or one already labelled self/created, above). An account merely
   // adopted here by email was created by someone else for their own purposes,
   // and overwriting its password would take it from them. They get a reset
   // email instead, so the mailbox owner stays in control.
   let wasCreated = false
-  let adopted = false
   if (!authUserId) {
     const link = await ports.linkStaffAccountByEmail(target.id)
     if (!link.ok) return refusePort('link_staff_account_by_email', link.error, 'link')
     authUserId = link.value
-    adopted = Boolean(link.value)
+    resetEmailOnly = Boolean(link.value)
 
     if (!authUserId) {
       const account = await admin.createUser({
@@ -433,6 +468,26 @@ async function run(req: Request, deps: Deps): Promise<Response> {
       const relink = await ports.linkStaffAccountByEmail(target.id)
       if (!relink.ok) {
         return refusePort('link_staff_account_by_email (relink)', relink.error, 'link')
+      }
+      // The row's email can be edited between the create and the relink (it is
+      // unlinked, so managers may). If the relink found a DIFFERENT account, the
+      // row is now linked to that one as 'adopted' and the account made here is
+      // not its login: say so rather than "Account created".
+      if (relink.value !== authUserId) {
+        console.error('staff-password-reset relink mismatch')
+        return failed()
+      }
+
+      // The database labelled that link 'adopted' (it found an existing user by
+      // email); this flow made the account, so promote it. A failure leaves the
+      // label 'adopted' -- the safe side: the next reset sends an email instead
+      // of writing a password -- and is logged by code.
+      const marked = await admin.markAccountCreated(target.id, authUserId)
+      if (!marked.ok) {
+        console.error(
+          'staff-password-reset mark created failed',
+          marked.error.code || marked.error.status || 'unknown',
+        )
       }
     }
   }
@@ -449,7 +504,7 @@ async function run(req: Request, deps: Deps): Promise<Response> {
     }
   }
 
-  if (adopted) {
+  if (resetEmailOnly) {
     const sent = await ports.sendRecoveryEmail(
       target.email,
       `${deps.consoleUrl}/forgot-password`,

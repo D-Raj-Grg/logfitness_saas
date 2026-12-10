@@ -16,8 +16,11 @@
 //   200 { ok: true, outcome, message }
 //         outcome 'password_changed'         the linked account's password was set
 //                 'account_created'          no account existed; one was created with this password
-//                 'linked_reset_email_sent'  an existing account was linked to the row and a
-//                                            reset email sent INSTEAD (its password is not written)
+//                 'linked_reset_email_sent'  the row's login is not one a password may be written
+//                                            to (a pre-existing account that was linked to the row
+//                                            by email, now or earlier: staff.account_link =
+//                                            'adopted'): a reset email was sent to the row's
+//                                            email INSTEAD and no password was written
 //   400 { error, field_errors? }   bad JSON / body, bad fields, or resetting yourself.
 //                                  field_errors: { staff_id?: string[], password?: string[] }
 //   401 { error }                  no / unusable bearer token. A token the gateway itself rejects
@@ -45,20 +48,33 @@
 //      role and org itself).
 //   The service-role client is created only after every check passes, and does
 //   exactly: `auth.admin.getUserById` + two row counts (the account check),
-//   `auth.admin.createUser` and `auth.admin.updateUserById`.
+//   `auth.admin.createUser`, `auth.admin.updateUserById`, and the one guarded
+//   `staff.account_link` update after a createUser.
 //
 // Who may be reset, like the console: a role ceiling (a manager may reset a front
 // desk or trainer; an owner anyone) AND branch scope (a manager only staff whose
 // branches are all branches the manager covers; owners are unrestricted).
 //
-// Before a password is written to an existing, already-linked account the function
-// also checks, with the service role, that the account is demonstrably that
-// person's alone: its Auth email equals the staff row's email, and no other staff
-// row and no member references the same auth user. Any failure answers 403 with the
-// generic "You cannot reset that person's password." and logs only a reason code.
-// (staff.auth_user_id is no longer writable by signed-in users either; the check
-// is the second wall.) That makes the service role's reads: auth.admin.getUserById
-// plus two head-only counts on staff and members.
+// A password is only ever written to an account the database vouches for:
+//
+//   1. PROVENANCE. staff.account_link (migration 20261210070000) records how the
+//      row was linked: 'self' (the account holder claimed it) or 'created' (this
+//      function made the account) allow a password write. 'adopted' (a pre-existing
+//      auth user attached by email on a manager's say-so), null or anything else
+//      never do: the function sends the standard reset email to the row's email and
+//      answers 200 'linked_reset_email_sent'. Without this, a manager could point an
+//      unlinked row's email at any unreferenced login, reset once to adopt it and
+//      once more to set its password. Only SECURITY DEFINER code and this function's
+//      service role write the column; no signed-in user can.
+//   2. EXCLUSIVITY. With the service role: the account's Auth email equals the
+//      staff row's email, and no other staff row and no member references the same
+//      auth user. Any failure answers 403 with the generic "You cannot reset that
+//      person's password." and logs only a reason code. (staff.auth_user_id is not
+//      writable by signed-in users either; this is the second wall.) The reads are
+//      auth.admin.getUserById plus two head-only counts on staff and members.
+//
+// The service role's writes: auth.admin.createUser, auth.admin.updateUserById, and
+// one guarded update that labels an account this function created ('created').
 //
 // Env: SUPABASE_URL, SUPABASE_ANON_KEY, SUPABASE_SERVICE_ROLE_KEY (all injected by
 // the platform). Optional CONSOLE_URL (default https://app.lordofgyms.com): the
@@ -125,7 +141,7 @@ function buildPorts(authHeader: string): Ports {
     async findStaff(staffId, orgId): Promise<Result<Target | null>> {
       const { data, error, status } = await caller
         .from('staff')
-        .select('id, role, status, auth_user_id, email, full_name, branch_ids')
+        .select('id, role, status, auth_user_id, account_link, email, full_name, branch_ids')
         .eq('id', staffId)
         .eq('org_id', orgId)
         .maybeSingle()
@@ -136,6 +152,7 @@ function buildPorts(authHeader: string): Ports {
         role: data.role,
         status: data.status,
         authUserId: data.auth_user_id,
+        accountLink: data.account_link ?? null,
         email: data.email,
         fullName: data.full_name,
         branchIds: data.branch_ids ?? [],
@@ -220,6 +237,23 @@ function buildPorts(authHeader: string): Ports {
           })
           if (error) return fail(error)
           return ok(data.user.id)
+        },
+        async markAccountCreated(staffId, authUserId): Promise<Result<null>> {
+          // The service role (RLS bypass, table-level UPDATE): staff.account_link
+          // is not writable by any signed-in user. The conditions make the
+          // update a compare-and-set: this row, still linked to the account made
+          // a moment ago, still labelled 'adopted' by the link RPC. If the row
+          // was re-pointed in the meantime nothing matches and it stays 'adopted'.
+          const { data, error, status } = await admin
+            .from('staff')
+            .update({ account_link: 'created' })
+            .eq('id', staffId)
+            .eq('auth_user_id', authUserId)
+            .eq('account_link', 'adopted')
+            .select('id')
+          if (error) return failHttp(error, status)
+          if (!data || data.length !== 1) return fail({ message: 'No row marked', code: 'no_row' })
+          return ok(null)
         },
         async setPassword(userId, password): Promise<Result<null>> {
           const { error } = await admin.auth.admin.updateUserById(userId, { password })

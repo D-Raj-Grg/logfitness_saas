@@ -39,6 +39,7 @@ interface World {
   target?: Result<Target | null>
   link?: Result<string | null>[] // answers to successive link calls
   createUser?: Result<string>
+  markCreated?: Result<null>
   setPassword?: Result<null>
   inspect?: Result<AccountBinding>
   activate?: Result<null>
@@ -51,6 +52,7 @@ const target = (over: Partial<Target> = {}): Target => ({
   role: 'front_desk',
   status: 'active',
   authUserId: AUTH_USER,
+  accountLink: 'self',
   email: 'desk@gym.test',
   fullName: 'Dipa Desk',
   branchIds: [BR1],
@@ -108,6 +110,10 @@ function setup(world: World = {}) {
             `createUser ${input.email} ${input.fullName} pw=${input.password === PASSWORD}`,
           )
           return Promise.resolve(world.createUser ?? ok(AUTH_USER))
+        },
+        markAccountCreated: (staffId, authUserId) => {
+          calls.push(`markCreated ${staffId} ${authUserId}`)
+          return Promise.resolve(world.markCreated ?? ok(null))
         },
         setPassword: (userId, password) => {
           calls.push(`setPassword ${userId} pw=${password === PASSWORD}`)
@@ -432,6 +438,7 @@ Deno.test('an unlinked row with no account at all gets one created with this pas
     `link ${TARGET_ID}`,
     'createUser desk@gym.test Dipa Desk pw=true',
     `link ${TARGET_ID}`,
+    `markCreated ${TARGET_ID} ${AUTH_USER}`,
     `activate ${TARGET_ID} ${ORG}`,
   ])
   // A created account already has this password: no second write.
@@ -730,6 +737,181 @@ Deno.test('a freshly created account is not inspected: it was made for this row 
   const { res } = await post(valid)
   assertEquals(res.status, 200)
   assertFalse(calls.some((c) => c.startsWith('inspectAccount')))
+})
+
+// --- Provenance: which links a password may ever be written to -------------------------
+//
+// The attack: a manager points an UNLINKED row's email at an unreferenced login,
+// resets (adopts it), then resets again -- by then the account looks exclusive
+// (email matches, nobody else claims it), so only the database's account_link
+// label can tell it from a login the person made themselves.
+
+Deno.test('a row linked by the account holder or created by this flow gets the password', async () => {
+  for (const accountLink of ['self', 'created']) {
+    const { post, calls } = setup({ target: ok(target({ accountLink })) })
+    const { res, json } = await post(valid)
+    assertEquals(res.status, 200, accountLink)
+    assertEquals(json.outcome, 'password_changed', accountLink)
+    assertEquals(calls.slice(-2), [
+      `inspectAccount ${AUTH_USER} ${TARGET_ID}`,
+      `setPassword ${AUTH_USER} pw=true`,
+    ])
+  }
+})
+
+Deno.test('an adopted, unlabelled or unknown link NEVER gets the password: a reset email goes instead', async () => {
+  for (const accountLink of ['adopted', null, '', 'Self', 'bogus'] as (string | null)[]) {
+    const { post, calls, log } = setup({ target: ok(target({ accountLink })) })
+    const { res, json, text } = await post(valid)
+    assertEquals(res.status, 200, String(accountLink))
+    assertEquals(json, {
+      ok: true,
+      outcome: 'linked_reset_email_sent',
+      message:
+        'Dipa Desk already had an account with desk@gym.test, so it was linked and a password reset email was sent to them instead. They can also use "Forgot your password?" on the sign-in page.',
+    })
+    assertEquals(calls, [
+      'currentStaff',
+      `findStaff ${TARGET_ID} ${ORG}`,
+      'admin',
+      `recovery desk@gym.test ${CONSOLE}/forgot-password`,
+    ])
+    // ...whatever the account looks like: the label decides, before any inspection
+    assertFalse(
+      calls.some((c) =>
+        c.startsWith('setPassword') || c.startsWith('createUser') ||
+        c.startsWith('inspectAccount') || c.startsWith('markCreated')
+      ),
+    )
+    assertFalse(text.includes(PASSWORD))
+    assertEquals(log, [['staff-password-reset reset email only', accountLink ?? 'unlabelled']])
+  }
+})
+
+Deno.test('adopt then reset again: no reset, however clean the account looks, ever writes the password', async () => {
+  // Reset 1: the unlinked row's email was aimed at an existing login, which the
+  // link RPC adopts (and the database labels 'adopted').
+  const first = setup({ target: ok(target({ authUserId: null })), link: [ok(AUTH_USER)] })
+  const one = await first.post(valid)
+  assertEquals(one.json.outcome, 'linked_reset_email_sent')
+
+  // Reset 2: the row now reads linked + 'adopted', and the account passes the
+  // exclusivity check (same email, no other staff, no member).
+  const second = setup({
+    target: ok(target({ accountLink: 'adopted' })),
+    inspect: ok(cleanBinding),
+  })
+  const two = await second.post(valid)
+  assertEquals(two.res.status, 200)
+  assertEquals(two.json.outcome, 'linked_reset_email_sent')
+  for (const { calls } of [first, second]) {
+    assertFalse(
+      calls.some((c) => c.startsWith('setPassword')),
+      'password written to an adopted login',
+    )
+  }
+})
+
+Deno.test('an adopted, still-invited row is activated before the reset email goes', async () => {
+  const { post, calls } = setup({
+    target: ok(target({ accountLink: 'adopted', status: 'invited' })),
+  })
+  const { res } = await post(valid)
+  assertEquals(res.status, 200)
+  assertEquals(calls.slice(3).map((c) => c.split(' ')[0]), ['activate', 'recovery'])
+})
+
+Deno.test('a mail failure on an adopted row is logged by code and still answers 200', async () => {
+  const { post, log } = setup({
+    target: ok(target({ accountLink: 'adopted' })),
+    recovery: err({ message: 'desk@gym.test rate limit', code: 'over_email_send_rate_limit' }),
+  })
+  const { res, json, text } = await post(valid)
+  assertEquals(res.status, 200)
+  assertEquals(json.outcome, 'linked_reset_email_sent')
+  assertFalse(text.includes('rate limit'))
+  assertEquals(log, [
+    ['staff-password-reset reset email only', 'adopted'],
+    ['staff-password-reset recovery email failed', 'over_email_send_rate_limit'],
+  ])
+})
+
+Deno.test('the role and branch rules still come first when the link is adopted', async () => {
+  // a manager still cannot reach an owner or another branch just because the link is adopted
+  const { post, calls } = setup({
+    actor: actor('manager'),
+    target: ok(target({ accountLink: 'adopted', branchIds: [BR2] })),
+  })
+  const { res, json } = await post(valid)
+  assertEquals(res.status, 403)
+  assertEquals(json, { error: MSG.cannotReset })
+  assertFalse(calls.some((c) => c.startsWith('recovery') || c.startsWith('admin')))
+})
+
+Deno.test('an account created here is labelled created, after the relink and before activation', async () => {
+  const { post, calls } = setup({
+    target: ok(target({ authUserId: null, status: 'invited' })),
+    link: [ok(null), ok(AUTH_USER)],
+  })
+  const { res, json } = await post(valid)
+  assertEquals(res.status, 200)
+  assertEquals(json.outcome, 'account_created')
+  assertEquals(calls.slice(3).map((c) => c.split(' ')[0]), [
+    'link',
+    'createUser',
+    'link',
+    'markCreated',
+    'activate',
+  ])
+  assertEquals(calls.filter((c) => c.startsWith('markCreated')), [
+    `markCreated ${TARGET_ID} ${AUTH_USER}`,
+  ])
+})
+
+Deno.test('an account adopted by email is never labelled created', async () => {
+  const { post, calls } = setup({ target: ok(target({ authUserId: null })), link: [ok(AUTH_USER)] })
+  await post(valid)
+  assertFalse(calls.some((c) => c.startsWith('markCreated')))
+})
+
+Deno.test('if labelling the created account fails the account still exists: logged by code, answer unchanged', async () => {
+  for (
+    const error of [
+      { message: 'No row marked', code: 'no_row' },
+      { message: 'permission denied for table staff', code: '42501', status: 403 },
+    ] as PortError[]
+  ) {
+    const { post, log } = setup({
+      target: ok(target({ authUserId: null })),
+      link: [ok(null), ok(AUTH_USER)],
+      markCreated: err(error),
+    })
+    const { res, json, text } = await post(valid)
+    assertEquals(res.status, 200)
+    assertEquals(json.outcome, 'account_created')
+    assertFalse(text.includes('permission denied'))
+    assertEquals(log, [['staff-password-reset mark created failed', error.code]])
+  }
+})
+
+Deno.test('a relink that finds a different account than the one just created is not "Account created"', async () => {
+  const other = '66666666-6666-4666-8666-666666666666'
+  for (const relink of [ok(other), ok(null)] as Result<string | null>[]) {
+    const { post, calls, log } = setup({
+      target: ok(target({ authUserId: null, status: 'invited' })),
+      link: [ok(null), relink],
+    })
+    const { res, json, text } = await post(valid)
+    assertEquals(res.status, 500)
+    assertEquals(json, { error: MSG.failed })
+    assertFalse(text.includes(other))
+    assertFalse(
+      calls.some((c) =>
+        c.startsWith('markCreated') || c.startsWith('activate') || c.startsWith('setPassword')
+      ),
+    )
+    assertEquals(log, [['staff-password-reset relink mismatch']])
+  }
 })
 
 // --- Which Auth statuses reach the app ---------------------------------------------------
