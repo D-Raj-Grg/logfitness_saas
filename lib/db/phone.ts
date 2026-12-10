@@ -1,4 +1,5 @@
 import { createClient } from '@/lib/supabase/server'
+import { escapeLike } from '@/lib/db/like'
 import { isRangeNotSatisfiable, lastPageFor } from '@/lib/db/paging'
 import type { Database, Json } from '@/lib/types/database'
 
@@ -71,7 +72,8 @@ export async function listPhoneConversations(search?: string, limit = 50) {
   return (
     unwrap<PhoneConversation[] | null>(
       await supabase.rpc('phone_conversations', {
-        p_search: search?.trim() || undefined,
+        // The RPC puts this straight into ILIKE.
+        p_search: escapeLike(search?.trim() ?? '') || undefined,
         p_limit: limit,
       })
     ) ?? []

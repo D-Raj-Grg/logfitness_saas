@@ -17,6 +17,12 @@ Two conventions worth knowing while reading:
 
 ---
 
+## 2026-12-11 — Search boxes (branch `feat/search-ux`)
+
+- **All list searches** (Members, Cards, Visitors, Notifications, Phone): search box first, searches as you type (no Enter), skeleton until rows land. Shared in `components/app/url-search.tsx`.
+- **Type-ahead boxes** (check-in, assign card, class booking, new message): one request at a time, only the newest answer shown, "could not search" is not "no matches" (`hooks/use-debounced-search.ts`, test `scripts/latest-only.test.mjs`).
+- **Fixes:** special characters in a search (`lib/db/like.ts`); Visitors "Everyone" showed only "To call back"; Members page past the end errored; Cards "Rows" selector did nothing; a double Enter at check-in could check a member in twice.
+
 ## 2026-12-11 — Bulk retry, reader IP link, SMS centre number
 
 Migrations applied and `rfid-sync` v5 deployed 2026-12-11. Firmware not flashed yet; see TASKS.md.

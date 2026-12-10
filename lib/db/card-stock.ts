@@ -1,4 +1,5 @@
 import { createClient } from '@/lib/supabase/server'
+import { orIlike } from '@/lib/db/like'
 import { isRangeNotSatisfiable, lastPageFor } from '@/lib/db/paging'
 import type { Database } from '@/lib/types/database'
 import type { CardHolderFilter, CardStockFilter, CardStockStatus } from '@/lib/validation/cards'
@@ -58,6 +59,17 @@ function unwrap<T>(result: {
 }
 
 /**
+ * A term that reads as the start of a chip UID ("04A3", "04:a3:1b"), as stored.
+ * Null for anything else, so a name is not also searched as hex ("Ram Bahadur"
+ * is not the chip "ABAD...").
+ */
+function uidPrefix(term: string) {
+  if (!/^[0-9a-f\s:-]+$/i.test(term)) return null
+  const hex = term.replace(/[^0-9a-f]/gi, '').toUpperCase()
+  return hex.length >= 2 ? hex : null
+}
+
+/**
  * The card list. A term made of digits is a printed number: an exact match,
  * plus every number that starts with those digits ("00" finds 0001 to 0099),
  * because the desk reads the card from across the counter one digit at a time.
@@ -93,14 +105,11 @@ export async function listCardStock(args: {
           `card_no.eq.${Number.parseInt(digits, 10)},card_no_text.like.${digits}%`
         )
       } else {
-        const escaped = term.replace(/[%_,()]/g, ' ').trim()
-        if (escaped) {
-          const hex = escaped.replace(/[^0-9A-Fa-f]/g, '').toUpperCase()
-          const uidClause = hex.length >= 2 ? `,card_uid.ilike.${hex}%` : ''
-          request = request.or(
-            `holder_name.ilike.%${escaped}%,member_code.ilike.${escaped}%${uidClause}`
-          )
-        }
+        const hex = uidPrefix(term)
+        const uidClause = hex ? `,card_uid.ilike.${hex}%` : ''
+        request = request.or(
+          `holder_name.ilike.${orIlike(term, 'contains')},member_code.ilike.${orIlike(term, 'starts')}${uidClause}`
+        )
       }
     }
 
@@ -310,14 +319,15 @@ export async function listCardHolders(args: {
 
     if (args.status !== 'all') request = request.eq('card_kind', args.status)
 
-    const term = args.q.trim().replace(/[%_,()]/g, ' ').trim()
+    const term = args.q.trim()
     if (term) {
-      const hex = term.replace(/[^0-9A-Fa-f]/g, '').toUpperCase()
-      const uidClause = hex.length >= 2 && hex.length === term.length ? `,card_uid.ilike.${hex}%` : ''
+      const hex = uidPrefix(term)
+      const uidClause = hex ? `,card_uid.ilike.${hex}%` : ''
       const digits = term.replace(/^no\.?\s*/i, '')
       const noClause = /^\d{1,4}$/.test(digits) ? `,card_no_text.like.${digits.padStart(4, '0')}%` : ''
+      const anywhere = orIlike(term, 'contains')
       request = request.or(
-        `full_name.ilike.%${term}%,member_code.ilike.${term}%,phone.ilike.%${term}%${uidClause}${noClause}`
+        `full_name.ilike.${anywhere},member_code.ilike.${orIlike(term, 'starts')},phone.ilike.${anywhere}${uidClause}${noClause}`
       )
     }
 

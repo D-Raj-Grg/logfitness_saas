@@ -1,4 +1,6 @@
 import { parseCardNo } from '@/lib/cards/card-no'
+import { orIlike } from '@/lib/db/like'
+import { isRangeNotSatisfiable, lastPageFor } from '@/lib/db/paging'
 import { createClient } from '@/lib/supabase/server'
 import type { Database } from '@/lib/types/database'
 
@@ -48,6 +50,11 @@ function cardNoClause(term: string) {
   return n === null ? '' : `,card_no.eq.${n}`
 }
 
+function memberOr(term: string) {
+  const prefix = orIlike(term, 'starts')
+  return `phone.ilike.${prefix},member_code.ilike.${prefix},full_name.ilike.${orIlike(term, 'contains')}${cardNoClause(term)}`
+}
+
 /**
  * Server-side search, filter, and pagination over the overview view. The
  * search term matches the phone prefix, the member code prefix, or any part of
@@ -59,90 +66,92 @@ export async function listMembers(
 ): Promise<MemberListResult> {
   const supabase = await createClient()
 
-  let request = supabase
-    .from('member_overview')
-    .select('*', { count: 'exact' })
+  const build = () => {
+    let request = supabase
+      .from('member_overview')
+      .select('*', { count: 'exact' })
 
-  // Archived members are hidden everywhere except the filter that asks for
-  // them. They are still rows, still auditable, still restorable -- just not in
-  // the list the desk works from all day.
-  request =
-    query.status === 'archived'
-      ? request.not('archived_at', 'is', null)
-      : request.is('archived_at', null)
+    // Archived members are hidden everywhere except the filter that asks for
+    // them. They are still rows, still auditable, still restorable -- just not in
+    // the list the desk works from all day.
+    request =
+      query.status === 'archived'
+        ? request.not('archived_at', 'is', null)
+        : request.is('archived_at', null)
 
-  const term = query.q.trim()
-  if (term) {
-    const escaped = term.replace(/[%_,()]/g, ' ').trim()
-    if (escaped) {
-      request = request.or(
-        `phone.ilike.${escaped}%,member_code.ilike.${escaped}%,full_name.ilike.%${escaped}%${cardNoClause(term)}`
-      )
+    const term = query.q.trim()
+    if (term) request = request.or(memberOr(term))
+
+    // null means every branch RLS allows (an owner's aggregate); an array is a
+    // real filter, whether the whole org (a multi-branch manager's aggregate)
+    // or a single selected branch.
+    if (branchIds) {
+      request = request.in('home_branch_id', branchIds)
     }
+
+    switch (query.status) {
+      case 'archived':
+        break
+      case 'active':
+      case 'expired':
+      case 'frozen':
+      case 'left':
+        request = request.eq('status', query.status)
+        break
+      case 'expiring':
+        request = request.eq('status', 'active').lte('days_to_expiry', 7)
+        break
+      case 'dues':
+        request = request.gt('due_paisa', 0)
+        break
+    }
+
+    const ascending = query.dir === 'asc'
+
+    switch (query.sort) {
+      case 'name':
+        request = request.order('full_name', { ascending })
+        break
+      case 'dues':
+        request = request.order('due_paisa', { ascending })
+        break
+      case 'expiry':
+        // A member with no end date has no expiry to be sorted by, so they sit
+        // after everyone who does, whichever way the column points.
+        request = request.order('days_to_expiry', { ascending, nullsFirst: false })
+        break
+      case 'code':
+        break
+    }
+
+    // Names and amounts repeat -- duplicates, common names, a table of members
+    // who all owe nothing. Without a unique final sort key the page boundary is
+    // undefined, so a member can show up on two pages while another shows up on
+    // none. member_code is unique per org and is the entry feed in its own
+    // right, which is why the default sort needs nothing but this line. It is
+    // text, so the ordering is lexicographic -- correct while the counter is
+    // padded to five digits, which is 99,999 members in one org.
+    return request.order('member_code', { ascending: query.sort === 'code' ? ascending : true })
   }
 
-  // null means every branch RLS allows (an owner's aggregate); an array is a
-  // real filter, whether the whole org (a multi-branch manager's aggregate)
-  // or a single selected branch.
-  if (branchIds) {
-    request = request.in('home_branch_id', branchIds)
+  let page = query.page
+  let from = (page - 1) * query.pageSize
+  let { data, error, count } = await build().range(from, from + query.pageSize - 1)
+
+  // A page past the end (a stale link, rows since filtered away): the last
+  // real page instead of an error.
+  if (error && isRangeNotSatisfiable(error)) {
+    const { count: total } = await build().range(0, 0)
+    page = lastPageFor(total ?? 0, query.pageSize)
+    from = (page - 1) * query.pageSize
+    ;({ data, error, count } = await build().range(from, from + query.pageSize - 1))
   }
-
-  switch (query.status) {
-    case 'archived':
-      break
-    case 'active':
-    case 'expired':
-    case 'frozen':
-    case 'left':
-      request = request.eq('status', query.status)
-      break
-    case 'expiring':
-      request = request.eq('status', 'active').lte('days_to_expiry', 7)
-      break
-    case 'dues':
-      request = request.gt('due_paisa', 0)
-      break
-  }
-
-  const from = (query.page - 1) * query.pageSize
-  const to = from + query.pageSize - 1
-
-  const ascending = query.dir === 'asc'
-
-  switch (query.sort) {
-    case 'name':
-      request = request.order('full_name', { ascending })
-      break
-    case 'dues':
-      request = request.order('due_paisa', { ascending })
-      break
-    case 'expiry':
-      // A member with no end date has no expiry to be sorted by, so they sit
-      // after everyone who does, whichever way the column points.
-      request = request.order('days_to_expiry', { ascending, nullsFirst: false })
-      break
-    case 'code':
-      break
-  }
-
-  // Names and amounts repeat -- duplicates, common names, a table of members
-  // who all owe nothing. Without a unique final sort key the page boundary is
-  // undefined, so a member can show up on two pages while another shows up on
-  // none. member_code is unique per org and is the entry feed in its own
-  // right, which is why the default sort needs nothing but this line. It is
-  // text, so the ordering is lexicographic -- correct while the counter is
-  // padded to five digits, which is 99,999 members in one org.
-  const { data, error, count } = await request
-    .order('member_code', { ascending: query.sort === 'code' ? ascending : true })
-    .range(from, to)
-
   if (error) throw error
 
   return {
     rows: (data ?? []) as MemberOverviewRow[],
     total: count ?? 0,
-    page: query.page,
+    page,
     pageSize: query.pageSize,
   }
 }
@@ -153,7 +162,7 @@ export async function listMembers(
  * page with a count query attached to it.
  */
 export async function searchMembersForCheckIn(term: string, limit = 8) {
-  const cleaned = term.trim().replace(/[%_,()]/g, ' ').trim()
+  const cleaned = term.trim()
   if (!cleaned) return [] as MemberOverviewRow[]
 
   const supabase = await createClient()
@@ -162,9 +171,7 @@ export async function searchMembersForCheckIn(term: string, limit = 8) {
     .from('member_overview')
     .select('*')
     .is('archived_at', null)
-    .or(
-      `phone.ilike.${cleaned}%,member_code.ilike.${cleaned}%,full_name.ilike.%${cleaned}%${cardNoClause(term)}`
-    )
+    .or(memberOr(cleaned))
     .order('full_name')
     .limit(limit)
 

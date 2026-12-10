@@ -1,6 +1,6 @@
 import { z } from 'zod'
 
-import { pageSizeSchema } from '@/lib/validation/pagination'
+import { pageSchema, pageSizeSchema } from '@/lib/validation/pagination'
 import { paymentMethodSchema } from '@/lib/validation/payments'
 import {
   discountNoteSchema,
@@ -99,7 +99,7 @@ export const memberListQuerySchema = z
       .optional(),
     sort: memberSortSchema,
     dir: memberSortDirSchema,
-    page: z.coerce.number().int().min(1).default(1),
+    page: pageSchema,
     pageSize: pageSizeSchema,
   })
   // Each column has the direction someone actually wants first: the newest

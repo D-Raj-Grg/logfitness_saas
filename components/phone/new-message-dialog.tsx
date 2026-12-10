@@ -11,6 +11,7 @@ import {
   type PhoneActionState,
   type PhoneRecipient,
 } from '@/app/(app)/phone/actions'
+import { SearchFailed } from '@/components/app/search-failed'
 import { FieldError } from '@/components/auth/auth-form-message'
 import { PHONE_MAX_CHARS, SmsCounter } from '@/components/phone/sms-counter'
 import { Button } from '@/components/ui/button'
@@ -25,11 +26,14 @@ import {
 } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
+import { Skeleton } from '@/components/ui/skeleton'
 import { Textarea } from '@/components/ui/textarea'
+import { useDebouncedSearch } from '@/hooks/use-debounced-search'
 import { phoneThreadHref } from '@/lib/phone/format'
 import { smsLength } from '@/lib/phone/sms-length'
 
-const SEARCH_DELAY_MS = 250
+// Names are looked up only when the box holds letters; a number is used as typed.
+const isName = (term: string) => term.length <= 40 && !/^[+\d\s-]+$/.test(term)
 
 /**
  * Write to a number, or to a member found by typing their name. Sends through
@@ -38,16 +42,14 @@ const SEARCH_DELAY_MS = 250
 export function NewMessageDialog() {
   const router = useRouter()
   const [open, setOpen] = useState(false)
-  const [to, setTo] = useState('')
+  const search = useDebouncedSearch(searchPhoneRecipients, { accepts: isName })
   const [body, setBody] = useState('')
-  const [matches, setMatches] = useState<PhoneRecipient[]>([])
   const [picked, setPicked] = useState<PhoneRecipient | null>(null)
   const [state, formAction, pending] = useActionState<PhoneActionState, FormData>(
     sendNewMessage,
     {}
   )
   const seen = useRef<PhoneActionState | null>(null)
-  const searchSeq = useRef(0)
 
   useEffect(() => {
     if (seen.current === state) return
@@ -64,30 +66,26 @@ export function NewMessageDialog() {
     setHandled(state)
     if (state.success) {
       setOpen(false)
-      setTo('')
+      search.reset()
       setBody('')
-      setMatches([])
       setPicked(null)
     }
   }
 
-  // Names are looked up only when the box holds letters; a number is used as typed.
-  useEffect(() => {
-    const term = to.trim()
-    const seq = ++searchSeq.current
-    if (picked || term.length < 2 || /^[+\d\s-]+$/.test(term)) return
-    const timer = setTimeout(async () => {
-      const rows = await searchPhoneRecipients(term).catch(() => [])
-      if (seq === searchSeq.current) setMatches(rows)
-    }, SEARCH_DELAY_MS)
-    return () => clearTimeout(timer)
-  }, [to, picked])
+  const matches = search.results ?? []
+  const searching = !picked && search.searchable
+  const showMatches = searching && matches.length > 0
 
-  const showMatches = !picked && matches.length > 0 && !/^[+\d\s-]+$/.test(to.trim())
+  function onOpenChange(next: boolean) {
+    setOpen(next)
+    // The draft survives a close, but its matches are looked up afresh.
+    if (next && !picked) search.refresh()
+  }
+
   const tooLong = smsLength(body).chars > PHONE_MAX_CHARS
 
   return (
-    <Dialog open={open} onOpenChange={setOpen}>
+    <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogTrigger render={<Button size="sm" />}>
         <PenSquare aria-hidden />
         New message
@@ -103,14 +101,14 @@ export function NewMessageDialog() {
 
           <div className="flex flex-col gap-2">
             <Label htmlFor="phone-new-to">To</Label>
-            <input type="hidden" name="to" value={picked ? picked.phone : to} />
+            <input type="hidden" name="to" value={picked ? picked.phone : search.term} />
             <Input
               id="phone-new-to"
-              value={picked ? `${picked.name} (${picked.phone})` : to}
+              value={picked ? `${picked.name} (${picked.phone})` : search.term}
+              maxLength={40}
               onChange={(event) => {
                 setPicked(null)
-                setMatches([])
-                setTo(event.target.value)
+                search.setTerm(event.target.value)
               }}
               placeholder="98XXXXXXXX or a member's name"
               autoComplete="off"
@@ -121,7 +119,31 @@ export function NewMessageDialog() {
               aria-autocomplete="list"
               required
             />
-            {showMatches ? (
+            <p role="status" className="sr-only">
+              {!searching || search.failed
+                ? ''
+                : search.loading
+                  ? 'Searching members'
+                  : matches.length === 0
+                    ? 'No members match'
+                    : `${matches.length} ${matches.length === 1 ? 'match' : 'matches'}`}
+            </p>
+            {!searching ? null : search.loading ? (
+              <div aria-hidden className="flex flex-col overflow-hidden rounded-md border">
+                {[0, 1, 2].map((row) => (
+                  <div key={row} className="flex h-9 items-center justify-between gap-3 px-3">
+                    <Skeleton className="h-3.5 w-36" />
+                    <Skeleton className="h-3 w-20" />
+                  </div>
+                ))}
+              </div>
+            ) : search.failed ? (
+              <SearchFailed onRetry={() => search.refresh()} />
+            ) : matches.length === 0 ? (
+              <p className="rounded-md border border-dashed px-3 py-2 text-sm text-muted-foreground">
+                No members match. You can type a number instead.
+              </p>
+            ) : (
               <ul
                 id="phone-new-matches"
                 role="listbox"
@@ -129,14 +151,13 @@ export function NewMessageDialog() {
                 className="flex flex-col overflow-hidden rounded-md border"
               >
                 {matches.map((match) => (
-                  <li key={match.id} role="option" aria-selected={false}>
+                  <li key={match.id} role="none">
                     <button
                       type="button"
+                      role="option"
+                      aria-selected={false}
                       className="flex w-full items-center justify-between gap-3 px-3 py-2 text-left text-sm outline-none hover:bg-muted focus-visible:bg-muted"
-                      onClick={() => {
-                        setPicked(match)
-                        setMatches([])
-                      }}
+                      onClick={() => setPicked(match)}
                     >
                       <span className="truncate font-medium">{match.name}</span>
                       <span className="shrink-0 text-xs text-muted-foreground tabular-nums">
@@ -146,7 +167,7 @@ export function NewMessageDialog() {
                   </li>
                 ))}
               </ul>
-            ) : null}
+            )}
             <FieldError messages={state.fieldErrors?.to} />
           </div>
 
@@ -175,7 +196,7 @@ export function NewMessageDialog() {
           <DialogFooter>
             <Button
               type="submit"
-              disabled={pending || tooLong || !body.trim() || !(picked || to.trim())}
+              disabled={pending || tooLong || !body.trim() || !(picked || search.term.trim())}
             >
               {pending ? 'Sending…' : 'Send'}
             </Button>

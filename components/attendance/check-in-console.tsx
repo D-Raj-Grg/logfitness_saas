@@ -1,17 +1,20 @@
 'use client'
 
-import { useActionState, useEffect, useRef, useState } from 'react'
+import { startTransition, useActionState, useEffect, useRef, useState } from 'react'
 
 import {
   checkIn,
   searchMembers,
   type CheckInActionState,
 } from '@/app/(app)/check-in/actions'
+import { SearchFailed } from '@/components/app/search-failed'
 import { AuthFormMessage, FieldError } from '@/components/auth/auth-form-message'
 import { CheckInResultBanner } from '@/components/attendance/check-in-result'
 import { Badge } from '@/components/ui/badge'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
+import { Skeleton } from '@/components/ui/skeleton'
+import { useDebouncedSearch } from '@/hooks/use-debounced-search'
 import { formatMoney } from '@/lib/format'
 import { cn } from '@/lib/utils'
 
@@ -19,6 +22,8 @@ type Candidate = Awaited<ReturnType<typeof searchMembers>>['members'][number]
 
 const MIN_TERM = 2
 const DEBOUNCE_MS = 200
+
+const findMembers = async (term: string) => (await searchMembers(term)).members
 
 // Hoisted deliberately. React's streaming server renderer hands `useActionState`
 // back the initial value it was passed on *every* render pass, so an inline
@@ -54,55 +59,42 @@ export function CheckInConsole({
     INITIAL_STATE
   )
 
-  const [term, setTerm] = useState(initialTerm ?? '')
-  const [results, setResults] = useState<Candidate[]>([])
+  const search = useDebouncedSearch(findMembers, { delay: DEBOUNCE_MS, minLength: MIN_TERM })
+  const [seed, setSeed] = useState(initialTerm)
   const [activeIndex, setActiveIndex] = useState(0)
-  const [searching, setSearching] = useState(false)
+  const [closed, setClosed] = useState(false)
   const [dismissed, setDismissed] = useState(false)
   const [handledState, setHandledState] = useState<CheckInActionState | null>(null)
 
   const inputRef = useRef<HTMLInputElement>(null)
-
-  // The type-ahead is a server action, so responses can land out of order.
-  // Only the newest query is allowed to paint.
-  const requestId = useRef(0)
   const focusedFor = useRef<CheckInActionState | null>(null)
+
+  if (seed) {
+    setSeed(undefined)
+    search.setTerm(seed)
+  }
 
   // A fresh action state means a fresh verdict: show it and empty the box. This
   // is the "adjust state when the input changes" pattern -- an effect here would
   // paint the stale search list for a frame first, which at this speed is a
-  // misread waiting to happen.
+  // misread waiting to happen. reset() also drops the cached answer, so the
+  // next search for the same text reads the balance again.
   if (handledState !== state) {
     setHandledState(state)
     if (state.result) {
-      setTerm('')
-      setResults([])
+      search.reset()
       setActiveIndex(0)
-      setSearching(false)
+      setClosed(false)
       setDismissed(false)
     }
   }
 
-  useEffect(() => {
-    const cleaned = term.trim()
-    if (cleaned.length < MIN_TERM) return
-
-    const id = ++requestId.current
-    const timer = setTimeout(async () => {
-      try {
-        const { members } = await searchMembers(cleaned)
-        if (id !== requestId.current) return
-        setResults(members)
-        setActiveIndex(0)
-      } catch {
-        if (id === requestId.current) setResults([])
-      } finally {
-        if (id === requestId.current) setSearching(false)
-      }
-    }, DEBOUNCE_MS)
-
-    return () => clearTimeout(timer)
-  }, [term])
+  // Empty while the answer for the text on screen is still out, so there is
+  // never a row from an earlier term to press Enter on.
+  const options = search.results ?? []
+  const active = Math.min(activeIndex, options.length - 1)
+  const open = search.searchable && !closed
+  const listed = open && options.length > 0
 
   // Put the cursor back so the next member can be served without a mouse.
   useEffect(() => {
@@ -112,22 +104,15 @@ export function CheckInConsole({
   }, [state])
 
   function changeTerm(next: string) {
-    setTerm(next)
+    // An emptied box starts over: nothing cached from before may come back.
+    if (next.trim().length < MIN_TERM) search.reset()
+    search.setTerm(next)
+    setActiveIndex(0)
+    setClosed(false)
     setDismissed(true)
-    if (next.trim().length < MIN_TERM) {
-      requestId.current += 1
-      setResults([])
-      setSearching(false)
-    } else {
-      setSearching(true)
-    }
   }
 
   function submit(memberId: string, memberBranchId: string, override?: string) {
-    // Retire any in-flight search so a late response cannot repaint the list
-    // over the verdict the desk is about to read.
-    requestId.current += 1
-
     const formData = new FormData()
     formData.set('memberId', memberId)
     formData.set('branchId', memberBranchId)
@@ -136,7 +121,9 @@ export function CheckInConsole({
       formData.set('override', 'on')
       formData.set('overrideReason', override)
     }
-    formAction(formData)
+    // Inside a transition, or `pending` never turns on and a second Enter
+    // checks the member in again.
+    startTransition(() => formAction(formData))
   }
 
   function pick(candidate: Candidate | undefined) {
@@ -145,19 +132,26 @@ export function CheckInConsole({
   }
 
   function onKeyDown(event: React.KeyboardEvent<HTMLInputElement>) {
-    if (results.length === 0) return
+    if (!search.searchable || event.nativeEvent.isComposing) return
 
-    if (event.key === 'ArrowDown') {
+    if (event.key === 'Escape') {
+      // First Escape closes the list; the next one is the browser's own clear.
+      if (!open) return
       event.preventDefault()
-      setActiveIndex((index) => (index + 1) % results.length)
-    } else if (event.key === 'ArrowUp') {
+      setClosed(true)
+    } else if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
       event.preventDefault()
-      setActiveIndex((index) => (index - 1 + results.length) % results.length)
+      if (closed) {
+        setClosed(false)
+      } else if (options.length > 0) {
+        const step = event.key === 'ArrowDown' ? 1 : -1
+        setActiveIndex((active + step + options.length) % options.length)
+      }
     } else if (event.key === 'Enter') {
       event.preventDefault()
-      pick(results[activeIndex])
-    } else if (event.key === 'Escape') {
-      setResults([])
+      if (!open) return
+      if (search.failed) search.refresh()
+      else pick(options[active])
     }
   }
 
@@ -172,14 +166,16 @@ export function CheckInConsole({
           ref={inputRef}
           type="search"
           role="combobox"
-          aria-expanded={results.length > 0}
-          aria-controls="check-in-results"
+          aria-expanded={listed}
+          aria-controls={listed ? 'check-in-results' : undefined}
+          aria-activedescendant={listed ? `check-in-option-${options[active].id}` : undefined}
           aria-autocomplete="list"
           autoFocus
           autoComplete="off"
           placeholder="Phone, name or member ID"
           className="h-14 text-lg md:text-lg"
-          value={term}
+          value={search.term}
+          maxLength={120}
           onChange={(event) => changeTerm(event.target.value)}
           onKeyDown={onKeyDown}
           disabled={pending}
@@ -195,67 +191,94 @@ export function CheckInConsole({
 
       <AuthFormMessage error={state.error} />
 
-      {term.trim().length >= MIN_TERM ? (
+      <p role="status" className="sr-only">
+        {!open || search.failed
+          ? ''
+          : search.loading
+            ? 'Searching members'
+            : options.length === 0
+              ? 'Nobody matches that'
+              : `${options.length} ${options.length === 1 ? 'match' : 'matches'}`}
+      </p>
+
+      {!open ? null : search.loading ? (
+        <div aria-hidden className="divide-y overflow-hidden rounded-lg border">
+          {[0, 1, 2].map((row) => (
+            <div key={row} className="flex items-center justify-between gap-4 px-4 py-3">
+              <div className="min-w-0 flex-1">
+                <div className="flex h-6 items-center">
+                  <Skeleton className="h-4 w-40 max-w-full" />
+                </div>
+                <div className="flex h-4 items-center">
+                  <Skeleton className="h-3 w-64 max-w-full" />
+                </div>
+              </div>
+              <Skeleton className="h-5 w-20 shrink-0" />
+            </div>
+          ))}
+        </div>
+      ) : search.failed ? (
+        <SearchFailed onRetry={() => search.refresh()} className="rounded-lg px-4 py-4" />
+      ) : options.length === 0 ? (
+        <p className="rounded-lg border px-4 py-6 text-center text-sm text-muted-foreground">
+          Nobody matches that. Try a shorter phone prefix.
+        </p>
+      ) : (
         <ul
           id="check-in-results"
           role="listbox"
           aria-label="Matching members"
           className="divide-y overflow-hidden rounded-lg border"
         >
-          {results.length === 0 ? (
-            <li className="px-4 py-6 text-center text-sm text-muted-foreground">
-              {searching ? 'Searching...' : 'Nobody matches that. Try a shorter phone prefix.'}
-            </li>
-          ) : (
-            results.map((candidate, index) => (
-              <li key={candidate.id} role="none">
-                <button
-                  type="button"
-                  role="option"
-                  aria-selected={index === activeIndex}
-                  disabled={pending}
-                  onMouseEnter={() => setActiveIndex(index)}
-                  onClick={() => pick(candidate)}
-                  className={cn(
-                    'flex w-full items-center justify-between gap-4 px-4 py-3 text-left transition-colors',
-                    'hover:bg-muted/60 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring',
-                    index === activeIndex && 'bg-muted'
-                  )}
-                >
-                  <span className="min-w-0">
-                    <span className="block truncate font-medium">{candidate.full_name}</span>
-                    <span className="block truncate text-xs text-muted-foreground">
-                      <span className="font-mono">{candidate.member_code}</span>
-                      {' · '}
-                      <span className="tabular-nums">{candidate.phone}</span>
-                      {' · '}
-                      {candidate.home_branch_name}
+          {options.map((candidate, index) => (
+            <li key={candidate.id} role="none">
+              <button
+                type="button"
+                role="option"
+                id={`check-in-option-${candidate.id}`}
+                aria-selected={index === active}
+                disabled={pending}
+                onMouseEnter={() => setActiveIndex(index)}
+                onClick={() => pick(candidate)}
+                className={cn(
+                  'flex w-full items-center justify-between gap-4 px-4 py-3 text-left transition-colors',
+                  'hover:bg-muted/60 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring',
+                  index === active && 'bg-muted'
+                )}
+              >
+                <span className="min-w-0">
+                  <span className="block truncate font-medium">{candidate.full_name}</span>
+                  <span className="block truncate text-xs text-muted-foreground">
+                    <span className="font-mono">{candidate.member_code}</span>
+                    {' · '}
+                    <span className="tabular-nums">{candidate.phone}</span>
+                    {' · '}
+                    {candidate.home_branch_name}
+                  </span>
+                </span>
+                <span className="flex shrink-0 items-center gap-2">
+                  {candidate.due_paisa > 0 ? (
+                    <span className="text-sm font-medium tabular-nums text-destructive">
+                      {formatMoney(candidate.due_paisa)} due
                     </span>
-                  </span>
-                  <span className="flex shrink-0 items-center gap-2">
-                    {candidate.due_paisa > 0 ? (
-                      <span className="text-sm font-medium tabular-nums text-destructive">
-                        {formatMoney(candidate.due_paisa)} due
-                      </span>
-                    ) : null}
-                    <Badge
-                      variant={
-                        candidate.status === 'active'
-                          ? 'default'
-                          : candidate.status === 'frozen'
-                            ? 'outline'
-                            : 'destructive'
-                      }
-                    >
-                      {candidate.current_plan_name ?? 'No plan'}
-                    </Badge>
-                  </span>
-                </button>
-              </li>
-            ))
-          )}
+                  ) : null}
+                  <Badge
+                    variant={
+                      candidate.status === 'active'
+                        ? 'default'
+                        : candidate.status === 'frozen'
+                          ? 'outline'
+                          : 'destructive'
+                    }
+                  >
+                    {candidate.current_plan_name ?? 'No plan'}
+                  </Badge>
+                </span>
+              </button>
+            </li>
+          ))}
         </ul>
-      ) : null}
+      )}
 
       {state.result && !dismissed ? (
         <CheckInResultBanner

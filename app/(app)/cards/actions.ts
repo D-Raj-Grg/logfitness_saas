@@ -225,7 +225,7 @@ export async function lookupCardStock(text: string): Promise<CardStockLookup | n
   const cardNo = parseCardNo(z.string().max(20).catch('').parse(text))
   if (cardNo === null) return null
 
-  const row = await getCardStockByNo(cardNo).catch(() => null)
+  const row = await getCardStockByNo(cardNo)
   if (!row) return { found: false, label: `No card numbered ${formatCardNo(cardNo)}` }
 
   const hasChip = Boolean(row.card_uid)

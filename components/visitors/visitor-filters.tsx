@@ -1,8 +1,6 @@
 'use client'
 
-import { usePathname, useRouter, useSearchParams } from 'next/navigation'
-
-import { Input } from '@/components/ui/input'
+import { SearchBox, useSearchScope } from '@/components/app/url-search'
 import { Label } from '@/components/ui/label'
 import {
   Select,
@@ -11,8 +9,6 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select'
-
-const ALL = 'all'
 
 export const VISITOR_VIEWS = {
   open: 'To call back',
@@ -53,28 +49,15 @@ export function VisitorFilters({
   source: keyof typeof SOURCE_FILTERS
   q: string
 }) {
-  const router = useRouter()
-  const pathname = usePathname()
-  const searchParams = useSearchParams()
-
-  function navigate(changes: Record<string, string | null>) {
-    const params = new URLSearchParams(searchParams.toString())
-    // Any change to what is being listed starts again at page one: page five of
-    // "to call back" is not page five of "everyone".
-    params.delete('page')
-    for (const [key, value] of Object.entries(changes)) {
-      if (value === null || value === '' || value === ALL) params.delete(key)
-      else params.set(key, value)
-    }
-    const query = params.toString()
-    router.replace(query ? `${pathname}?${query}` : pathname)
-  }
+  const { navigate } = useSearchScope()
 
   return (
     <div className="flex flex-wrap items-end gap-4">
+      <SearchBox id="visitor-q" q={q} placeholder="Name or mobile" />
+
       <div className="flex flex-col gap-2">
         <Label htmlFor="visitor-view">Show</Label>
-        <Select value={view} onValueChange={(value) => navigate({ view: String(value) })}>
+        <Select value={view} onValueChange={(value) => navigate({ view: value === 'open' ? null : String(value) })}>
           <SelectTrigger id="visitor-view" className="w-48">
             <SelectValue>{VISITOR_VIEWS[view]}</SelectValue>
           </SelectTrigger>
@@ -90,7 +73,7 @@ export function VisitorFilters({
 
       <div className="flex flex-col gap-2">
         <Label htmlFor="visitor-kind">Kind</Label>
-        <Select value={kind} onValueChange={(value) => navigate({ kind: String(value) })}>
+        <Select value={kind} onValueChange={(value) => navigate({ kind: value === 'all' ? null : String(value) })}>
           <SelectTrigger id="visitor-kind" className="w-52">
             <SelectValue>{KIND_FILTERS[kind]}</SelectValue>
           </SelectTrigger>
@@ -108,7 +91,7 @@ export function VisitorFilters({
         <Label htmlFor="visitor-source">Source</Label>
         <Select
           value={source}
-          onValueChange={(value) => navigate({ source: String(value) })}
+          onValueChange={(value) => navigate({ source: value === 'all' ? null : String(value) })}
         >
           <SelectTrigger id="visitor-source" className="w-44">
             <SelectValue>{SOURCE_FILTERS[source]}</SelectValue>
@@ -124,27 +107,6 @@ export function VisitorFilters({
           </SelectContent>
         </Select>
       </div>
-
-      <form
-        className="flex flex-col gap-2"
-        onSubmit={(event) => {
-          event.preventDefault()
-          const value = new FormData(event.currentTarget).get('q')
-          navigate({ q: typeof value === 'string' ? value.trim() : null })
-        }}
-      >
-        <Label htmlFor="visitor-q">Search</Label>
-        {/* Uncontrolled and keyed on the URL: the box follows the back button
-            without a state-syncing effect. */}
-        <Input
-          key={q}
-          id="visitor-q"
-          name="q"
-          defaultValue={q}
-          placeholder="Name or mobile"
-          className="w-56"
-        />
-      </form>
     </div>
   )
 }

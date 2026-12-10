@@ -1,3 +1,5 @@
+import { orIlike } from '@/lib/db/like'
+import { isRangeNotSatisfiable, lastPageFor } from '@/lib/db/paging'
 import { createClient } from '@/lib/supabase/server'
 import type { Database } from '@/lib/types/database'
 
@@ -50,50 +52,60 @@ export async function listNotifications(
 ): Promise<NotificationListResult> {
   const supabase = await createClient()
 
-  let request = supabase
-    .from('notification_messages')
-    .select('*', { count: 'exact' })
-    .order('created_at', { ascending: false })
-    // A sweep writes every row of a batch in one transaction, so created_at
-    // repeats. Without a unique final sort key a row can land on two pages
-    // while another lands on none.
-    .order('id', { ascending: false })
+  const query = (page: number) => {
+    let request = supabase
+      .from('notification_messages')
+      .select('*', { count: 'exact' })
+      .order('created_at', { ascending: false })
+      // A sweep writes every row of a batch in one transaction, so created_at
+      // repeats. Without a unique final sort key a row can land on two pages
+      // while another lands on none.
+      .order('id', { ascending: false })
 
-  if (filter.branchIds) {
-    // A message raised for the whole org carries no branch; it belongs to
-    // everyone who can see the org rather than to nobody.
-    request = request.or(
-      `branch_id.is.null,branch_id.in.(${filter.branchIds.join(',')})`
-    )
-  }
-
-  if (filter.status) request = request.eq('status', filter.status)
-  if (filter.event) request = request.eq('event', filter.event)
-  if (filter.channel) request = request.eq('channel', filter.channel)
-  if (filter.via === 'sim') request = request.eq('route', 'sim')
-  if (filter.via === 'gateway') {
-    request = request.or(
-      'route.eq.gateway,and(route.is.null,provider.not.is.null,provider.neq.device_sim)'
-    )
-  }
-
-  const term = filter.q?.trim()
-  if (term) {
-    const escaped = term.replace(/[%_,()]/g, ' ').trim()
-    if (escaped) {
-      request = request.or(`to_address.ilike.%${escaped}%,body.ilike.%${escaped}%`)
+    if (filter.branchIds) {
+      // A message raised for the whole org carries no branch; it belongs to
+      // everyone who can see the org rather than to nobody.
+      request = request.or(
+        `branch_id.is.null,branch_id.in.(${filter.branchIds.join(',')})`
+      )
     }
+
+    if (filter.status) request = request.eq('status', filter.status)
+    if (filter.event) request = request.eq('event', filter.event)
+    if (filter.channel) request = request.eq('channel', filter.channel)
+    if (filter.via === 'sim') request = request.eq('route', 'sim')
+    if (filter.via === 'gateway') {
+      request = request.or(
+        'route.eq.gateway,and(route.is.null,provider.not.is.null,provider.neq.device_sim)'
+      )
+    }
+
+    const term = filter.q?.trim()
+    if (term) {
+      const pattern = orIlike(term, 'contains')
+      request = request.or(`to_address.ilike.${pattern},body.ilike.${pattern}`)
+    }
+
+    const from = (page - 1) * filter.pageSize
+    return request.range(from, from + filter.pageSize - 1)
   }
 
-  const from = (filter.page - 1) * filter.pageSize
-  const { data, error, count } = await request.range(from, from + filter.pageSize - 1)
+  let page = filter.page
+  let result = await query(page)
 
-  if (error) throw error
+  // Past the end (a stale bookmark, rows deleted): show the last real page.
+  if (page > 1 && (isRangeNotSatisfiable(result.error) || result.data?.length === 0)) {
+    const start = await query(1)
+    page = lastPageFor(start.count ?? 0, filter.pageSize)
+    result = page === 1 ? start : await query(page)
+  }
+
+  if (result.error) throw result.error
 
   return {
-    rows: data ?? [],
-    total: count ?? 0,
-    page: filter.page,
+    rows: result.data ?? [],
+    total: result.count ?? 0,
+    page,
     pageSize: filter.pageSize,
   }
 }

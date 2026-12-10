@@ -135,19 +135,16 @@ export async function searchPhoneRecipients(term: string): Promise<PhoneRecipien
   await requirePermission('phone.view')
   const parsed = recipientSearchSchema.safeParse(term)
   if (!parsed.success) return []
-  try {
-    const rows = await searchMembersForCheckIn(parsed.data, 6)
-    return rows
-      .filter((row) => row.id && row.full_name && row.phone)
-      .map((row) => ({
-        id: row.id as string,
-        name: row.full_name as string,
-        phone: row.phone as string,
-        code: row.member_code ?? null,
-      }))
-  } catch {
-    return []
-  }
+  // A failed query throws, so the dialog can say so instead of "no matches".
+  const rows = await searchMembersForCheckIn(parsed.data, 6)
+  return rows
+    .filter((row) => row.id && row.full_name && row.phone)
+    .map((row) => ({
+      id: row.id as string,
+      name: row.full_name as string,
+      phone: row.phone as string,
+      code: row.member_code ?? null,
+    }))
 }
 
 /** The name for a live "New SMS from …" toast; null shows the number instead. */
