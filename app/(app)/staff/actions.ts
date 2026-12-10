@@ -13,9 +13,10 @@ import {
   revokeStaffCard as revokeStaffCardRpc,
 } from '@/lib/db/staff-cards'
 import { rpcErrorMessage } from '@/lib/rpc-error'
-import { assignableRoles } from '@/lib/roles'
+import { assignableRoles, coversBranches } from '@/lib/roles'
 import { createAdminClient } from '@/lib/supabase/admin'
 import { siteOrigin } from '@/lib/site-origin'
+import { staffAccountIsExclusive } from '@/lib/staff-account'
 import { createClient } from '@/lib/supabase/server'
 import {
   assignStaffCardSchema,
@@ -325,7 +326,7 @@ export async function resetStaffPassword(
   // from here, not from the form.
   const { data: target } = await supabase
     .from('staff')
-    .select('id, role, status, auth_user_id, email, full_name')
+    .select('id, role, status, auth_user_id, email, full_name, branch_ids')
     .eq('id', parsed.data.staffId)
     .eq('org_id', actor.orgId)
     .maybeSingle()
@@ -339,6 +340,14 @@ export async function resetStaffPassword(
     return { error: 'You cannot reset that person\'s password.' }
   }
 
+  // ...and only on their own branches: every branch of the target must be one
+  // the manager covers. Owners are unrestricted. (RLS lets a manager read every
+  // colleague in the org, and this action then writes with the service role, so
+  // the branch rule has to be stated here.)
+  if (!coversBranches(actor, target.branch_ids)) {
+    return { error: 'You cannot reset that person\'s password.' }
+  }
+
   let admin
   try {
     admin = createAdminClient()
@@ -347,6 +356,21 @@ export async function resetStaffPassword(
   }
 
   let authUserId = target.auth_user_id
+
+  // Defence in depth, before any side effect: only write a password to an
+  // account that is demonstrably this person's alone (same email as the staff
+  // row, no other staff row or member on it). staff.auth_user_id is no longer
+  // client-writable (migration 20261210060000), but this is the second wall: it
+  // keeps "reset that staff member" from ever changing someone else's login.
+  // Generic copy on purpose; the reason stays in the log. An account linked or
+  // created below was matched by this row's own email a moment ago.
+  if (authUserId) {
+    const exclusive = await staffAccountIsExclusive(admin, authUserId, target)
+    if (!exclusive.ok) {
+      console.error('resetStaffPassword account refused', exclusive.reason)
+      return { error: 'You cannot reset that person\'s password.' }
+    }
+  }
 
   // An unlinked row means one of two things: they signed up but the link
   // never happened (a reactivated row used to block it), or they never signed
@@ -378,6 +402,10 @@ export async function resetStaffPassword(
       const { data: account, error: createError } = await admin.auth.admin.createUser({
         email: target.email,
         password: parsed.data.password,
+        // Deliberate: the owner or manager is creating a login with a password
+        // they chose, for a staff email inside their own org, so there is no
+        // mailbox verification to wait for. createUser fails if the email
+        // already has an account, so this can never take over an existing login.
         email_confirm: true,
         user_metadata: { full_name: target.full_name },
       })
@@ -407,12 +435,16 @@ export async function resetStaffPassword(
 
   if (adopted) {
     await supabase.auth.resetPasswordForEmail(target.email, {
-      redirectTo: `${siteOrigin()}/auth/callback?next=/reset-password`,
+      // /forgot-password, not /auth/callback: this email is sent from the
+      // actor's session, so its PKCE code can never be exchanged in the
+      // target's browser. The link lands on the page where they ask for their
+      // own, which does work.
+      redirectTo: `${siteOrigin()}/forgot-password`,
     })
     revalidatePath('/staff')
     revalidatePath(`/staff/${target.id}`)
     return {
-      success: `${target.full_name} already had an account with ${target.email}, so it was linked and a password reset email was sent to them instead.`,
+      success: `${target.full_name} already had an account with ${target.email}, so it was linked and a password reset email was sent to them instead. They can also use "Forgot your password?" on the sign-in page.`,
     }
   }
 

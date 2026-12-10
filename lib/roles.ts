@@ -56,3 +56,19 @@ export function assignableRoles(actorRole: StaffRole): StaffRole[] {
       ? ['front_desk', 'trainer']
       : []
 }
+
+/**
+ * Whether `actor` reaches a staff row that works at `branchIds`. Owners reach
+ * everyone; a manager only staff whose branches are ALL branches the manager
+ * covers -- the same rule as the "staff update permitted rows" RLS policy
+ * (`branch_ids <@ jwt_branch_ids()`). Used where an action runs with the service
+ * role and so cannot lean on RLS: resetting a colleague's password.
+ *
+ * Mirrored in supabase/functions/staff-password-reset/handler.ts.
+ */
+export function coversBranches(
+  actor: Pick<CurrentStaff, 'role' | 'branchIds'>,
+  branchIds: string[]
+): boolean {
+  return actor.role === 'owner' || branchIds.every((id) => actor.branchIds.includes(id))
+}

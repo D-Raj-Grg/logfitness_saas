@@ -9,6 +9,7 @@
 import { assert, assertEquals, assertFalse, assertStringIncludes } from 'jsr:@std/assert@1'
 
 import {
+  type AccountBinding,
   type Actor,
   type Deps,
   handle,
@@ -24,6 +25,9 @@ const ORG = '11111111-1111-4111-8111-111111111111'
 const ACTOR_ID = '22222222-2222-4222-8222-222222222222'
 const TARGET_ID = '33333333-3333-4333-8333-333333333333'
 const AUTH_USER = '44444444-4444-4444-8444-444444444444'
+const BR1 = '55555555-5555-4555-8555-555555555551'
+const BR2 = '55555555-5555-4555-8555-555555555552'
+const BR3 = '55555555-5555-4555-8555-555555555553'
 const PASSWORD = 'correct-horse-battery'
 const CONSOLE = 'https://console.example'
 
@@ -36,6 +40,7 @@ interface World {
   link?: Result<string | null>[] // answers to successive link calls
   createUser?: Result<string>
   setPassword?: Result<null>
+  inspect?: Result<AccountBinding>
   activate?: Result<null>
   recovery?: Result<null>
   hasAdmin?: boolean
@@ -48,11 +53,21 @@ const target = (over: Partial<Target> = {}): Target => ({
   authUserId: AUTH_USER,
   email: 'desk@gym.test',
   fullName: 'Dipa Desk',
+  branchIds: [BR1],
   ...over,
 })
 
-const actor = (role: StaffRole = 'owner'): Result<Actor> =>
-  ok({ staffId: ACTOR_ID, orgId: ORG, role })
+// An owner's branch list is every branch in the org (current_staff() expands it);
+// a manager covers just BR1 unless a test says otherwise.
+const actor = (role: StaffRole = 'owner', branchIds?: string[]): Result<Actor> =>
+  ok({
+    staffId: ACTOR_ID,
+    orgId: ORG,
+    role,
+    branchIds: branchIds ?? (role === 'owner' ? [BR1, BR2, BR3] : [BR1]),
+  })
+
+const cleanBinding: AccountBinding = { email: 'desk@gym.test', otherStaff: 0, members: 0 }
 
 function setup(world: World = {}) {
   const calls: string[] = []
@@ -84,6 +99,10 @@ function setup(world: World = {}) {
       calls.push('admin')
       if (world.hasAdmin === false) return null
       return {
+        inspectAccount: (userId, staffId) => {
+          calls.push(`inspectAccount ${userId} ${staffId}`)
+          return Promise.resolve(world.inspect ?? ok(cleanBinding))
+        },
         createUser: (input) => {
           calls.push(
             `createUser ${input.email} ${input.fullName} pw=${input.password === PASSWORD}`,
@@ -103,6 +122,7 @@ function setup(world: World = {}) {
   const post = async (
     body: unknown,
     headers: Record<string, string> = { Authorization: 'Bearer jwt' },
+    raw?: BodyInit,
   ) => {
     const original = console.error
     console.error = (...args: unknown[]) => void log.push(args)
@@ -111,7 +131,7 @@ function setup(world: World = {}) {
         new Request('https://fn.test/staff-password-reset', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json', ...headers },
-          body: typeof body === 'string' ? body : JSON.stringify(body),
+          body: raw ?? (typeof body === 'string' ? body : JSON.stringify(body)),
         }),
         deps,
       )
@@ -226,9 +246,14 @@ Deno.test('malformed bodies are 400', async () => {
 
 Deno.test('field errors follow the console rules and name the field', async () => {
   const cases: [unknown, Record<string, string[]>][] = [
-    [{ password: PASSWORD }, { staff_id: ['Invalid UUID'] }],
+    [{ password: PASSWORD }, { staff_id: ['Invalid input: expected string, received undefined'] }],
+    [{ staff_id: null, password: PASSWORD }, {
+      staff_id: ['Invalid input: expected string, received null'],
+    }],
     [{ staff_id: 'nope', password: PASSWORD }, { staff_id: ['Invalid UUID'] }],
-    [{ staff_id: 42, password: PASSWORD }, { staff_id: ['Invalid UUID'] }],
+    [{ staff_id: 42, password: PASSWORD }, {
+      staff_id: ['Invalid input: expected string, received number'],
+    }],
     // z.uuid() is strict: right shape, wrong version / variant nibbles.
     [{ staff_id: '11111111-1111-1111-c111-111111111111', password: PASSWORD }, {
       staff_id: ['Invalid UUID'],
@@ -236,8 +261,16 @@ Deno.test('field errors follow the console rules and name the field', async () =
     [{ staff_id: '11111111-1111-9111-8111-111111111111', password: PASSWORD }, {
       staff_id: ['Invalid UUID'],
     }],
-    [{ staff_id: TARGET_ID }, { password: ['Password is required'] }],
-    [{ staff_id: TARGET_ID, password: 12345678 }, { password: ['Password is required'] }],
+    [{ staff_id: TARGET_ID }, { password: ['Invalid input: expected string, received undefined'] }],
+    [{ staff_id: TARGET_ID, password: null }, {
+      password: ['Invalid input: expected string, received null'],
+    }],
+    [{ staff_id: TARGET_ID, password: 12345678 }, {
+      password: ['Invalid input: expected string, received number'],
+    }],
+    [{ staff_id: TARGET_ID, password: ['x'] }, {
+      password: ['Invalid input: expected string, received array'],
+    }],
     [{ staff_id: TARGET_ID, password: '' }, {
       password: ['Password must be at least 8 characters'],
     }],
@@ -363,6 +396,7 @@ Deno.test('a linked account gets its password set and nothing else', async () =>
     'currentStaff',
     `findStaff ${TARGET_ID} ${ORG}`,
     'admin',
+    `inspectAccount ${AUTH_USER} ${TARGET_ID}`,
     `setPassword ${AUTH_USER} pw=true`,
   ])
 })
@@ -372,7 +406,8 @@ Deno.test('a linked row still marked invited is activated, then the password is 
   const { res, json } = await post(valid)
   assertEquals(res.status, 200)
   assertEquals(json.outcome, 'password_changed')
-  assertEquals(calls.slice(-2), [
+  assertEquals(calls.slice(-3), [
+    `inspectAccount ${AUTH_USER} ${TARGET_ID}`,
     `activate ${TARGET_ID} ${ORG}`,
     `setPassword ${AUTH_USER} pw=true`,
   ])
@@ -414,13 +449,17 @@ Deno.test('an existing account adopted by email is NOT given the password: a res
     ok: true,
     outcome: 'linked_reset_email_sent',
     message:
-      'Dipa Desk already had an account with desk@gym.test, so it was linked and a password reset email was sent to them instead.',
+      'Dipa Desk already had an account with desk@gym.test, so it was linked and a password reset email was sent to them instead. They can also use "Forgot your password?" on the sign-in page.',
   })
   assertEquals(calls.slice(3), [
     `link ${TARGET_ID}`,
-    `recovery desk@gym.test ${CONSOLE}/auth/callback?next=/reset-password`,
+    `recovery desk@gym.test ${CONSOLE}/forgot-password`,
   ])
-  assertFalse(calls.some((c) => c.startsWith('setPassword') || c.startsWith('createUser')))
+  assertFalse(
+    calls.some((c) =>
+      c.startsWith('setPassword') || c.startsWith('createUser') || c.startsWith('inspectAccount')
+    ),
+  )
 })
 
 Deno.test('an adopted invited row is activated before the email goes', async () => {
@@ -556,6 +595,239 @@ Deno.test('a failed relink after creating the account is reported, not swallowed
   assertEquals(res.status, 403)
   assertEquals(json, { error: 'Only an owner or manager can link a staff account' })
   assert(calls.some((c) => c.startsWith('createUser')))
+})
+
+// --- Branch scope -------------------------------------------------------------------
+
+Deno.test('a manager resets only staff whose branches are all branches they cover', async () => {
+  const matrix: [string[], string[], number][] = [
+    // manager covers, target works at, expected
+    [[BR1], [BR1], 200],
+    [[BR1], [BR2], 403],
+    [[BR1], [BR1, BR2], 403], // one branch outside is enough to refuse
+    [[BR1, BR2], [BR2], 200],
+    [[BR1, BR2], [BR1, BR2], 200],
+    [[BR1, BR2], [BR2, BR3], 403],
+  ]
+  for (const [covers, works, status] of matrix) {
+    const { post, calls } = setup({
+      actor: actor('manager', covers),
+      target: ok(target({ branchIds: works })),
+    })
+    const { res, json } = await post(valid)
+    assertEquals(
+      res.status,
+      status,
+      `manager ${covers.length} branches -> target at ${works.length}`,
+    )
+    if (status === 403) {
+      assertEquals(json, { error: "You cannot reset that person's password." })
+      assertFalse(calls.includes('admin'), 'no service-role client for an out-of-scope target')
+    }
+  }
+})
+
+Deno.test('an owner is not limited by branches, whatever their branch list says', async () => {
+  for (const branchIds of [[BR1, BR2, BR3], [BR1], []]) {
+    const { post } = setup({
+      actor: actor('owner', branchIds),
+      target: ok(target({ branchIds: [BR3] })),
+    })
+    const { res } = await post(valid)
+    assertEquals(res.status, 200, `owner list of ${branchIds.length}`)
+  }
+})
+
+Deno.test('the role ceiling still applies before branch scope', async () => {
+  const { post } = setup({
+    actor: actor('manager', [BR1]),
+    target: ok(target({ role: 'manager', branchIds: [BR1] })),
+  })
+  const { res, json } = await post(valid)
+  assertEquals(res.status, 403)
+  assertEquals(json, { error: "You cannot reset that person's password." })
+})
+
+// --- The account must be theirs alone -------------------------------------------------
+
+Deno.test('a linked account is only written when its email matches and nobody else claims it', async () => {
+  const refused: [string, AccountBinding][] = [
+    // the attack: the front-desk row points at the OWNER's login
+    ['email_mismatch', { email: 'owner@gym.test', otherStaff: 1, members: 0 }],
+    ['email_mismatch', { email: 'owner@gym.test', otherStaff: 0, members: 0 }],
+    ['email_mismatch', { email: 'desk@gym.test.evil.test', otherStaff: 0, members: 0 }],
+    ['email_mismatch', { email: null, otherStaff: 0, members: 0 }],
+    ['other_staff', { email: 'desk@gym.test', otherStaff: 1, members: 0 }],
+    ['member', { email: 'desk@gym.test', otherStaff: 0, members: 1 }],
+  ]
+  for (const [reason, binding] of refused) {
+    const { post, calls, log } = setup({ inspect: ok(binding) })
+    const { res, json, text } = await post(valid)
+    assertEquals(res.status, 403, JSON.stringify(binding))
+    // generic: the response never says why, or whose account it is
+    assertEquals(json, { error: "You cannot reset that person's password." })
+    assertFalse(text.includes('owner@gym.test'))
+    assertFalse(
+      calls.some((c) => c.startsWith('setPassword')),
+      'password written to a refused account',
+    )
+    assertEquals(log, [['staff-password-reset account refused', reason]])
+  }
+})
+
+Deno.test('a refused account causes no side effect at all: no activation, no write', async () => {
+  const { post, calls } = setup({
+    target: ok(target({ status: 'invited' })),
+    inspect: ok({ email: 'owner@gym.test', otherStaff: 1, members: 0 }),
+  })
+  const { res } = await post(valid)
+  assertEquals(res.status, 403)
+  assertEquals(calls.slice(-2), ['admin', `inspectAccount ${AUTH_USER} ${TARGET_ID}`])
+})
+
+Deno.test('the email comparison ignores case and surrounding spaces', async () => {
+  const { post, calls } = setup({
+    target: ok(target({ email: ' Desk@Gym.test ' })),
+    inspect: ok({ email: 'DESK@gym.test', otherStaff: 0, members: 0 }),
+  })
+  const { res } = await post(valid)
+  assertEquals(res.status, 200)
+  assert(calls.some((c) => c.startsWith('setPassword')))
+})
+
+Deno.test('the account is inspected for the right user and row, once, before the write', async () => {
+  const { post, calls } = setup()
+  await post(valid)
+  assertEquals(calls.slice(-2), [
+    `inspectAccount ${AUTH_USER} ${TARGET_ID}`,
+    `setPassword ${AUTH_USER} pw=true`,
+  ])
+})
+
+Deno.test('if the account cannot be inspected, nothing is written and the answer is a generic 500', async () => {
+  for (
+    const error of [
+      { message: 'User not found', status: 404 },
+      { message: 'invalid JWT: service key', status: 401 },
+      { message: 'Row count unavailable' },
+    ] as PortError[]
+  ) {
+    const { post, calls, log } = setup({ inspect: err(error) })
+    const { res, json, text } = await post(valid)
+    assertEquals(res.status, 500)
+    assertEquals(json, { error: MSG.failed })
+    assertFalse(text.includes('service key'))
+    assertFalse(calls.some((c) => c.startsWith('setPassword')))
+    assertEquals(log.length, 1)
+  }
+})
+
+Deno.test('a freshly created account is not inspected: it was made for this row a moment ago', async () => {
+  const { post, calls } = setup({
+    target: ok(target({ authUserId: null })),
+    link: [ok(null), ok(AUTH_USER)],
+  })
+  const { res } = await post(valid)
+  assertEquals(res.status, 200)
+  assertFalse(calls.some((c) => c.startsWith('inspectAccount')))
+})
+
+// --- Which Auth statuses reach the app ---------------------------------------------------
+
+Deno.test('Auth statuses that describe the request pass through; 401 and 403 never do', async () => {
+  for (const status of [400, 404, 409, 422, 429]) {
+    const { post } = setup({ setPassword: err({ message: `auth said ${status}`, status }) })
+    const { res, json } = await post(valid)
+    assertEquals(res.status, status)
+    assertEquals(json, { error: `auth said ${status}` })
+
+    const created = setup({
+      target: ok(target({ authUserId: null })),
+      link: [ok(null)],
+      createUser: err({ message: `create said ${status}`, status }),
+    })
+    const made = await created.post(valid)
+    assertEquals(made.res.status, status)
+    assertEquals(made.json, { error: `create said ${status}` })
+  }
+
+  for (const status of [401, 403, 402, 405, 410, 418, 500, 502, 503]) {
+    const { post, log } = setup({ setPassword: err({ message: 'bad service key sk-123', status }) })
+    const { res, json, text } = await post(valid)
+    assertEquals(res.status, 500, `auth ${status}`)
+    assertEquals(json, { error: MSG.failed })
+    assertFalse(text.includes('sk-123'))
+    assertEquals(log, [['staff-password-reset updateUserById failed', status]])
+
+    const created = setup({
+      target: ok(target({ authUserId: null })),
+      link: [ok(null)],
+      createUser: err({ message: 'bad service key sk-123', status }),
+    })
+    const made = await created.post(valid)
+    assertEquals(made.res.status, 500, `createUser ${status}`)
+    assertFalse(made.text.includes('sk-123'))
+  }
+})
+
+// --- The body is read with a cap, even without Content-Length ------------------------------
+
+function streamOf(chunks: Uint8Array[], onCancel?: () => void): ReadableStream<Uint8Array> {
+  let i = 0
+  return new ReadableStream<Uint8Array>({
+    pull(controller) {
+      if (i < chunks.length) controller.enqueue(chunks[i++])
+      else controller.close()
+    },
+    cancel() {
+      onCancel?.()
+    },
+  })
+}
+
+function streamed(body: ReadableStream<Uint8Array>): Request {
+  // `duplex` is required for a streamed request body and is not in the DOM types.
+  return new Request('https://fn.test/staff-password-reset', {
+    method: 'POST',
+    headers: { Authorization: 'Bearer jwt' },
+    body,
+    duplex: 'half',
+  } as RequestInit)
+}
+
+Deno.test('a chunked body past 4 KB is refused and the stream is cancelled', async () => {
+  const { deps } = setup()
+  let cancelled = false
+  const chunk = new Uint8Array(2000).fill(32)
+  const req = streamed(streamOf([chunk, chunk, chunk, chunk], () => (cancelled = true)))
+  assertEquals(req.headers.get('content-length'), null)
+  const res = await handle(req, deps)
+  assertEquals(res.status, 400)
+  assertEquals(await res.json(), { error: 'Body too large' })
+  assert(cancelled, 'the oversized stream was read to the end')
+})
+
+Deno.test('a small chunked body split across chunks is read whole', async () => {
+  const { deps, calls } = setup()
+  const text = JSON.stringify(valid)
+  const bytes = new TextEncoder().encode(text)
+  const res = await handle(
+    streamed(streamOf([bytes.slice(0, 20), bytes.slice(20, 41), bytes.slice(41)])),
+    deps,
+  )
+  assertEquals(res.status, 200)
+  await res.body?.cancel()
+  assert(calls.some((c) => c.startsWith('setPassword')))
+})
+
+Deno.test('a body of exactly 4096 bytes is accepted, 4097 is not', async () => {
+  const pad = (n: number) => JSON.stringify({ ...valid, pad: 'x'.repeat(n) })
+  const base = new TextEncoder().encode(pad(0)).length
+  for (const [extra, status] of [[4096 - base, 200], [4097 - base, 400]] as const) {
+    const { post } = setup()
+    const { res } = await post(pad(extra))
+    assertEquals(res.status, status, `${new TextEncoder().encode(pad(extra)).length} bytes`)
+  }
 })
 
 // --- The password never leaves ----------------------------------------------------

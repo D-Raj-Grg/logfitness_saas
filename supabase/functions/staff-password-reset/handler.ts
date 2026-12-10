@@ -13,9 +13,10 @@
 //   -----------------------  -------------------------------------------------
 //   password 8..72 chars     lib/validation/auth.ts       passwordSchema
 //   staff id is a UUID       lib/validation/staff.ts      resetStaffPasswordSchema
-//   who may be reset         lib/roles.ts                 assignableRoles
+//   who may be reset         lib/roles.ts                 assignableRoles, coversBranches
+//   the account is theirs    lib/staff-account.ts         staffAccountIsExclusive
 //   the whole sequence       app/(app)/staff/actions.ts   resetStaffPassword
-//   reset-email redirect     lib/site-origin.ts           siteOrigin
+//   reset-email redirect     lib/site-origin.ts           siteOrigin  (+ /forgot-password)
 //
 // The console's `confirm` field has no counterpart: confirming a password is
 // the caller's UI job, and the app does it before it ever calls this function.
@@ -33,6 +34,8 @@ export interface Actor {
   staffId: string
   orgId: string
   role: StaffRole
+  /** An owner's is every branch in the org; a manager's is the branches they cover. */
+  branchIds: string[]
 }
 
 /** The staff row being reset, read through the caller's RLS. */
@@ -43,6 +46,17 @@ export interface Target {
   authUserId: string | null
   email: string
   fullName: string
+  branchIds: string[]
+}
+
+/** What the service role can see about an auth account and who else claims it. */
+export interface AccountBinding {
+  /** The auth user's email, or null when it has none. */
+  email: string | null
+  /** Staff rows OTHER than the target that carry this auth user. */
+  otherStaff: number
+  /** Members that carry this auth user. */
+  members: number
 }
 
 export interface PortError {
@@ -57,6 +71,8 @@ export type Result<T> = { ok: true; value: T } | { ok: false; error: PortError }
 
 /** Service-role calls. Only reachable after the caller has been authorised. */
 export interface AdminPorts {
+  /** The auth user plus the staff / member rows that reference it, across all orgs. */
+  inspectAccount(userId: string, staffId: string): Promise<Result<AccountBinding>>
   createUser(input: { email: string; password: string; fullName: string }): Promise<Result<string>>
   setPassword(userId: string, password: string): Promise<Result<null>>
 }
@@ -102,8 +118,10 @@ export const MSG = {
 const created = (fullName: string, email: string) =>
   `Account created. ${fullName} can sign in with ${email} and this password.`
 
+// The email's link cannot finish a reset on its own (it lands on /forgot-password,
+// where the person asks for a link from their own browser), so the sentence says so.
 const linked = (fullName: string, email: string) =>
-  `${fullName} already had an account with ${email}, so it was linked and a password reset email was sent to them instead.`
+  `${fullName} already had an account with ${email}, so it was linked and a password reset email was sent to them instead. They can also use "Forgot your password?" on the sign-in page.`
 
 // --- Rules (copied from the console; see the header) --------------------------
 
@@ -113,6 +131,14 @@ const BODY_MAX_BYTES = 4 * 1024
 // nil and max UUIDs. Anything else is 'Invalid UUID'.
 const UUID_RE =
   /^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$/
+
+// What zod 4's default message says for a value that is not a string, so a
+// missing or mistyped field reads exactly as it does in the console
+// ("Invalid input: expected string, received undefined").
+function notAString(value: unknown): string {
+  const received = value === null ? 'null' : Array.isArray(value) ? 'array' : typeof value
+  return `Invalid input: expected string, received ${received}`
+}
 
 // zod 4 counts a string's length in characters (code points), not UTF-16 units,
 // so a password of 37 emoji is 37 long here as it is in the console.
@@ -125,6 +151,25 @@ function assignableRoles(actorRole: StaffRole): StaffRole[] {
     : actorRole === 'manager'
     ? ['front_desk', 'trainer']
     : []
+}
+
+/**
+ * Mirrors `coversBranches()` in lib/roles.ts: an owner reaches every staff row;
+ * a manager only staff whose branches are ALL branches the manager covers (the
+ * same rule as the "staff update permitted rows" RLS policy).
+ */
+function coversBranches(actor: Actor, branchIds: string[]): boolean {
+  return actor.role === 'owner' || branchIds.every((id) => actor.branchIds.includes(id))
+}
+
+const sameEmail = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase()
+
+/** Mirrors `staffAccountIsExclusive()` in lib/staff-account.ts. Null = fine; otherwise why not. */
+function accountRefusal(account: AccountBinding, staffEmail: string): string | null {
+  if (account.email === null || !sameEmail(account.email, staffEmail)) return 'email_mismatch'
+  if (account.otherStaff > 0) return 'other_staff'
+  if (account.members > 0) return 'member'
+  return null
 }
 
 interface Input {
@@ -146,13 +191,15 @@ function validate(
   const fieldErrors: FieldErrors = {}
 
   const staffId = body.staff_id
-  if (typeof staffId !== 'string' || !UUID_RE.test(staffId)) {
+  if (typeof staffId !== 'string') {
+    fieldErrors.staff_id = [notAString(staffId)]
+  } else if (!UUID_RE.test(staffId)) {
     fieldErrors.staff_id = ['Invalid UUID']
   }
 
   const password = body.password
   if (typeof password !== 'string') {
-    fieldErrors.password = ['Password is required']
+    fieldErrors.password = [notAString(password)]
   } else if (characters(password) < 8) {
     fieldErrors.password = ['Password must be at least 8 characters']
   } else if (characters(password) > 72) {
@@ -203,18 +250,50 @@ function refusePort(where: string, error: PortError, source: Source = 'internal'
   return refuse(status, error.message)
 }
 
+// The Auth statuses that describe the REQUEST (bad input, already exists, rate
+// limited). A 401 or 403 from a service-role call means this function's own key
+// is wrong, which is nothing the person at the app can act on or should hear.
+const AUTH_PASSTHROUGH = new Set([400, 404, 409, 422, 429])
+
 function userFacingStatus(error: PortError, source: Source): number | null {
   if (source === 'link') {
     if (error.code === '42501') return 403
     if (error.code === 'P0002') return 404
     if (error.code === '23514') return 409
   }
-  if (
-    source === 'auth' && error.status !== undefined && error.status >= 400 && error.status < 500
-  ) {
+  if (source === 'auth' && error.status !== undefined && AUTH_PASSTHROUGH.has(error.status)) {
     return error.status
   }
   return null
+}
+
+// --- Input ------------------------------------------------------------------
+
+// The request body as text, or null once it passes `max` bytes. Reads the stream
+// and stops at the cap, so a body with no Content-Length (chunked) cannot be
+// buffered whole.
+async function readCapped(req: Request, max: number): Promise<string | null> {
+  if (!req.body) return ''
+  const reader = req.body.getReader()
+  const chunks: Uint8Array[] = []
+  let total = 0
+  for (;;) {
+    const { done, value } = await reader.read()
+    if (done) break
+    total += value.byteLength
+    if (total > max) {
+      await reader.cancel()
+      return null
+    }
+    chunks.push(value)
+  }
+  const all = new Uint8Array(total)
+  let at = 0
+  for (const chunk of chunks) {
+    all.set(chunk, at)
+    at += chunk.byteLength
+  }
+  return new TextDecoder().decode(all)
 }
 
 // --- Handler ----------------------------------------------------------------
@@ -258,8 +337,8 @@ async function run(req: Request, deps: Deps): Promise<Response> {
   // --- The body.
   const declared = req.headers.get('content-length')
   if (declared !== null && Number(declared) > BODY_MAX_BYTES) return refuse(400, 'Body too large')
-  const raw = await req.text()
-  if (raw.length > BODY_MAX_BYTES) return refuse(400, 'Body too large')
+  const raw = await readCapped(req, BODY_MAX_BYTES)
+  if (raw === null) return refuse(400, 'Body too large')
 
   let body: unknown
   try {
@@ -294,10 +373,33 @@ async function run(req: Request, deps: Deps): Promise<Response> {
     return refuse(403, MSG.cannotReset)
   }
 
+  // ...and only on their own branches: every branch of the target must be one
+  // the manager covers. Owners are unrestricted.
+  if (!coversBranches(actor, target.branchIds)) {
+    return refuse(403, MSG.cannotReset)
+  }
+
   const admin = ports.admin()
   if (!admin) return refuse(503, MSG.notConfigured)
 
   let authUserId = target.authUserId
+
+  // Defence in depth, BEFORE any side effect: auth_user_id is not writable by
+  // signed-in users any more (migration 20261210060000), but a password is only
+  // ever written to an account that is demonstrably this person's alone: the
+  // same email as the staff row, and no other staff row or member pointing at
+  // it. This is what stops "reset the front-desk row" from changing someone
+  // else's login. (An account linked or created further down was matched by
+  // this row's own email a moment ago, so it needs no second look.)
+  if (authUserId) {
+    const account = await admin.inspectAccount(authUserId, target.id)
+    if (!account.ok) return refusePort('account inspect', account.error)
+    const refusal = accountRefusal(account.value, target.email)
+    if (refusal) {
+      console.error('staff-password-reset account refused', refusal)
+      return refuse(403, MSG.cannotReset)
+    }
+  }
 
   // An unlinked row means one of two things: they signed up but the link never
   // happened, or they never signed up at all. The RPC adopts an existing
@@ -350,7 +452,7 @@ async function run(req: Request, deps: Deps): Promise<Response> {
   if (adopted) {
     const sent = await ports.sendRecoveryEmail(
       target.email,
-      `${deps.consoleUrl}/auth/callback?next=/reset-password`,
+      `${deps.consoleUrl}/forgot-password`,
     )
     if (!sent.ok) {
       // The console reports "sent" regardless; the account is linked either
@@ -371,6 +473,7 @@ async function run(req: Request, deps: Deps): Promise<Response> {
     // Unreachable in practice (every path above leaves an id), but a missing
     // one must never become a write to the wrong account.
     if (!authUserId) return failed()
+
     const set = await admin.setPassword(authUserId, password)
     if (!set.ok) return refusePort('updateUserById', set.error, 'auth')
   }
