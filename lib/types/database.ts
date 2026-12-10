@@ -5055,6 +5055,7 @@ export type Database = {
         Args: { p_ip: string; p_key_hash: string }
         Returns: undefined
       }
+      dashboard_today: { Args: { p_branch_ids?: string[] }; Returns: Json }
       reports_overview: { Args: { p_branch_ids?: string[] }; Returns: Json }
       retry_notification: { Args: { p_id: string }; Returns: undefined }
       revenue_report: {

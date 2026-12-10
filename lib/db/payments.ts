@@ -75,7 +75,7 @@ export async function recentPayments(args: {
     .from('payments')
     // The fkey is ambiguous on its own -- it resolves to both members and the
     // overview view -- so the embed names the relation as well as the key.
-    .select('id, member_id, amount_paisa, method, kind, paid_at, member:members!payments_member_fkey(full_name)')
+    .select('id, member_id, membership_id, amount_paisa, method, kind, paid_at, member:members!payments_member_fkey(full_name)')
     .order('paid_at', { ascending: false })
     // paid_at can be backdated and rows written together share it, so the id
     // is the tiebreak that keeps the strip stable between renders.
