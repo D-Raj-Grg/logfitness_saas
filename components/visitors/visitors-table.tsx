@@ -3,37 +3,65 @@
 import Link from 'next/link'
 
 import { Badge } from '@/components/ui/badge'
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from '@/components/ui/table'
-import { VISITOR_KIND_LABELS } from '@/components/visitors/visitor-form'
 import { VisitorRowActions } from '@/components/visitors/visitor-row-actions'
-import type { AppBookingHint, VisitorRow, VisitorStatus } from '@/lib/db/visitors'
-import { formatDate } from '@/lib/format'
+import type { AppBookingHint, VisitorRow } from '@/lib/db/visitors'
+import { daysBetween, formatDate } from '@/lib/format'
+import { normaliseMsisdn } from '@/lib/phone/format'
+import { cn } from '@/lib/utils'
 import { isPendingAppBooking, visitDateLabel } from '@/lib/visitor-booking'
 
-const STATUS_LABELS: Record<VisitorStatus, string> = {
-  new: 'New',
-  contacted: 'Contacted',
-  converted: 'Joined',
-  lost: 'Not joining',
+/** A new visitor left this long without a call is called out. */
+const LATE_AFTER_DAYS = 3
+
+function plural(count: number, unit: string) {
+  return `${count} ${unit}${count === 1 ? '' : 's'}`
 }
 
-const STATUS_VARIANTS: Record<VisitorStatus, 'default' | 'secondary' | 'outline'> = {
-  new: 'default',
-  contacted: 'outline',
-  converted: 'secondary',
-  lost: 'secondary',
+function ago(date: string, today: string) {
+  const days = daysBetween(date, today)
+  if (days < 0) return formatDate(date)
+  if (days === 0) return 'Today'
+  if (days === 1) return 'Yesterday'
+  if (days < 14) return `${days} days ago`
+  if (days < 60) return `${plural(Math.floor(days / 7), 'week')} ago`
+  return `${plural(Math.floor(days / 30), 'month')} ago`
 }
 
-const KIND_LABELS: Record<VisitorRow['kind'], string> = {
-  enquiry: 'Enquiry',
-  guest: 'Guest',
+/** The "how long / when next" column, in words. */
+function timing(
+  visitor: VisitorRow,
+  today: string
+): { main: string; sub?: string; urgent?: boolean } {
+  // Once someone has been called, the next call matters more than the booked day.
+  if (isPendingAppBooking(visitor) && !visitor.follow_up_on) {
+    return {
+      main: visitor.visited_on === today ? 'Today' : formatDate(visitor.visited_on),
+      sub: visitDateLabel(visitor, today),
+    }
+  }
+
+  const visited = ago(visitor.visited_on, today)
+
+  switch (visitor.status) {
+    case 'converted':
+      return { main: 'Joined', sub: `Visited ${visited.toLowerCase()}` }
+    case 'lost':
+      return { main: 'Not coming', sub: `Visited ${visited.toLowerCase()}` }
+    case 'contacted': {
+      if (!visitor.follow_up_on) return { main: 'No call date', sub: 'Following up' }
+      const due = daysBetween(today, visitor.follow_up_on)
+      if (due < 0) return { main: `Overdue ${plural(-due, 'day')}`, urgent: true }
+      if (due === 0) return { main: 'Call today', urgent: true }
+      return {
+        main: due === 1 ? 'Call tomorrow' : `Call ${formatDate(visitor.follow_up_on)}`,
+      }
+    }
+    default:
+      return {
+        main: visited,
+        urgent: daysBetween(visitor.visited_on, today) > LATE_AFTER_DAYS,
+      }
+  }
 }
 
 export function VisitorsTable({
@@ -41,6 +69,8 @@ export function VisitorsTable({
   branchNames,
   showBranch,
   planNames,
+  plans,
+  memberMatches,
   canDelete,
   canMessage,
   canMarkArrived,
@@ -51,9 +81,13 @@ export function VisitorsTable({
 }: {
   rows: VisitorRow[]
   branchNames: Record<string, string>
-  /** One branch means the column repeats the same name on every row. */
+  /** One branch means the same name on every row. */
   showBranch: boolean
   planNames: Record<string, string>
+  /** For the edit dialog. */
+  plans: { id: string; name: string; is_active: boolean }[]
+  /** Open visitors whose number is already a member's: visitor id → member. */
+  memberMatches: Record<string, { id: string; memberCode: string }>
   /** Owner-only, mirroring the RLS delete policy. */
   canDelete: boolean
   canMessage: boolean
@@ -61,131 +95,111 @@ export function VisitorsTable({
   canMarkArrived: boolean
   /** Staff-only match notes for app bookings, by visitor id. */
   hints: Record<string, AppBookingHint>
-  /** The gym's today (YYYY-MM-DD): a booked day before it was a no-show. */
+  /** The gym's today (YYYY-MM-DD). */
   today: string
-  /** members.view: member links render as plain text without it. */
+  /** members.view: member badges are not links without it. */
   canOpenMember?: boolean
   /** members.edit: the Register button on each visitor. */
   canRegister?: boolean
 }) {
-  if (rows.length === 0) {
-    return (
-      <p className="rounded-lg border border-dashed p-8 text-center text-sm text-muted-foreground">
-        Nobody logged yet. The next person who walks in asking about joining goes
-        here, and the callback stops living on a paper pad.
-      </p>
-    )
-  }
-
   return (
-    <Table>
-      <TableHeader>
-        <TableRow>
-          <TableHead>Name</TableHead>
-          <TableHead>Mobile</TableHead>
-          <TableHead>Visit</TableHead>
-          <TableHead>Why</TableHead>
-          {showBranch ? <TableHead>Branch</TableHead> : null}
-          <TableHead>Interested in</TableHead>
-          <TableHead>Status</TableHead>
-          <TableHead className="text-right">Actions</TableHead>
-        </TableRow>
-      </TableHeader>
-      <TableBody>
-        {rows.map((visitor) => {
-          const hint = hints[visitor.id]
-          const pendingBooking = isPendingAppBooking(visitor)
+    <ul className="@container divide-y rounded-lg border">
+      {rows.map((visitor) => {
+        const hint = hints[visitor.id]
+        const member = memberMatches[visitor.id] ?? hint?.member
+        const when = timing(visitor, today)
+        const detail = [
+          visitor.interested_plan_id
+            ? (planNames[visitor.interested_plan_id] ?? 'A plan since removed')
+            : null,
+          // Call notes are prepended, so the first line is the latest.
+          visitor.note?.split('\n')[0],
+          hint?.visitedBefore ? 'Visited before' : null,
+        ]
+          .filter(Boolean)
+          .join(' · ')
 
-          return (
-            <TableRow key={visitor.id}>
-              <TableCell>
-                <span className="flex items-center gap-2">
-                  <span className="font-medium">{visitor.full_name}</span>
-                  {visitor.source === 'app' ? (
-                    <Badge variant="outline" title="Booked in the members' app">
-                      App
-                    </Badge>
-                  ) : null}
-                </span>
-                {visitor.note ? (
-                  <span
-                    className="block max-w-xs truncate text-xs text-muted-foreground"
-                    title={visitor.note}
+        return (
+          <li
+            key={visitor.id}
+            className="flex flex-col gap-2 px-3 py-2.5 @3xl:grid @3xl:grid-cols-[minmax(0,1fr)_9rem_21rem] @3xl:items-center @3xl:gap-3"
+          >
+            <div className="min-w-0">
+              <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                <span className="font-medium break-words">{visitor.full_name}</span>
+                {member && visitor.status !== 'converted' ? (
+                  <Badge
+                    variant="secondary"
+                    className="rounded-md"
+                    title={`Member ${member.memberCode}`}
+                    render={
+                      canOpenMember ? <Link href={`/members/${member.id}`} /> : undefined
+                    }
                   >
-                    {visitor.note}
-                  </span>
+                    Already a member
+                  </Badge>
                 ) : null}
-                {hint?.member ? (
-                  canOpenMember ? (
-                    <Link
-                      href={`/members/${hint.member.id}`}
-                      className="block text-xs text-muted-foreground hover:underline"
-                    >
-                      Matches member {hint.member.memberCode}
-                    </Link>
-                  ) : (
-                    <span className="block text-xs text-muted-foreground">
-                      Matches member {hint.member.memberCode}
-                    </span>
-                  )
-                ) : null}
-                {hint?.visitedBefore ? (
-                  <span className="block text-xs text-muted-foreground">
-                    Visited before
-                  </span>
-                ) : null}
-              </TableCell>
-              <TableCell className="tabular-nums">
-                <a className="hover:underline" href={`tel:${visitor.phone}`}>
-                  {visitor.phone}
-                </a>
-              </TableCell>
-              <TableCell className="whitespace-nowrap">
-                {pendingBooking ? (
-                  <>
-                    <span className="block text-xs text-muted-foreground">
-                      {visitDateLabel(visitor, today)}
-                    </span>
-                    {formatDate(visitor.visited_on)}
-                  </>
-                ) : (
-                  formatDate(visitor.visited_on)
+                {normaliseMsisdn(visitor.phone) ? null : (
+                  <Badge variant="destructive" className="rounded-md">
+                    Check number
+                  </Badge>
                 )}
-              </TableCell>
-              <TableCell>
-                <span title={VISITOR_KIND_LABELS[visitor.kind]}>
-                  {KIND_LABELS[visitor.kind]}
-                </span>
-              </TableCell>
-              {showBranch ? (
-                <TableCell className="text-sm text-muted-foreground">
-                  {branchNames[visitor.branch_id] ?? 'Unknown'}
-                </TableCell>
+                {visitor.kind === 'guest' ? (
+                  <Badge variant="outline" className="rounded-md">
+                    Guest
+                  </Badge>
+                ) : null}
+                {visitor.source === 'app' ? (
+                  <Badge variant="outline" className="rounded-md">
+                    App booking
+                  </Badge>
+                ) : null}
+              </div>
+              <p className="flex min-w-0 gap-1.5 text-sm text-muted-foreground">
+                <span className="shrink-0 tabular-nums select-all">{visitor.phone}</span>
+                {detail ? (
+                  <span className="truncate" title={visitor.note ?? undefined}>
+                    · {detail}
+                  </span>
+                ) : null}
+              </p>
+            </div>
+
+            <div className="flex flex-wrap items-baseline gap-x-2 text-sm @3xl:flex-col @3xl:gap-0">
+              <span
+                className={cn(
+                  when.urgent ? 'font-semibold text-foreground' : 'text-muted-foreground'
+                )}
+                title={`Visit date ${formatDate(visitor.visited_on)}`}
+              >
+                {when.main}
+              </span>
+              {when.sub ? (
+                <span className="text-xs text-muted-foreground">{when.sub}</span>
               ) : null}
-              <TableCell className="text-sm text-muted-foreground">
-                {visitor.interested_plan_id
-                  ? (planNames[visitor.interested_plan_id] ?? 'A plan since removed')
-                  : '--'}
-              </TableCell>
-              <TableCell>
-                <Badge variant={STATUS_VARIANTS[visitor.status]}>
-                  {STATUS_LABELS[visitor.status]}
-                </Badge>
-              </TableCell>
-              <TableCell className="text-right whitespace-nowrap">
-                <VisitorRowActions
-                  visitor={visitor}
-                  canDelete={canDelete}
-                  canMessage={canMessage}
-                  canMarkArrived={canMarkArrived}
-                  canOpenMember={canOpenMember}
-                  canRegister={canRegister}
-                />
-              </TableCell>
-            </TableRow>
-          )
-        })}
-      </TableBody>
-    </Table>
+              {showBranch ? (
+                <span className="text-xs text-muted-foreground">
+                  {branchNames[visitor.branch_id] ?? 'Unknown branch'}
+                </span>
+              ) : null}
+            </div>
+
+            <VisitorRowActions
+              visitor={visitor}
+              today={today}
+              // The visitor's own plan stays on offer even once it is retired.
+              plans={plans
+                .filter((plan) => plan.is_active || plan.id === visitor.interested_plan_id)
+                .map(({ id, name }) => ({ id, name }))}
+              canDelete={canDelete}
+              canMessage={canMessage}
+              canMarkArrived={canMarkArrived}
+              canOpenMember={canOpenMember}
+              canRegister={canRegister}
+            />
+          </li>
+        )
+      })}
+    </ul>
   )
 }

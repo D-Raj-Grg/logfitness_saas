@@ -3,6 +3,7 @@
 import Link from 'next/link'
 import { useCallback, useState } from 'react'
 import { Printer } from 'lucide-react'
+import { toast } from 'sonner'
 
 import { AuthFormMessage } from '@/components/auth/auth-form-message'
 import {
@@ -143,7 +144,7 @@ export function MemberActionPanel({
   initialAction?: 'renew' | 'pay' | 'freeze' | 'unfreeze' | null
 }) {
   const [message, setMessage] = useState<
-    { text: string; document?: { href: string; label: string } } | null
+    { text: string; document: { href: string; label: string } } | null
   >(null)
 
   // One key per desk action, mirroring the Server Actions' requirePermission.
@@ -228,7 +229,10 @@ export function MemberActionPanel({
 
   const closeWith = useCallback(
     (text: string, document?: { href: string; label: string }) => {
-      setMessage({ text, document })
+      // Longer results (new dates, freeze terms) get time to be read.
+      toast.success(text, { duration: text.length > 60 ? 10000 : undefined })
+      // Only an outcome with something to print stays on the page.
+      setMessage(document ? { text, document } : null)
       setOpen(null)
     },
     []
@@ -263,17 +267,15 @@ export function MemberActionPanel({
       {message ? (
         <div className="flex flex-col gap-2">
           <AuthFormMessage notice={message.text} />
-          {message.document ? (
-            <Button
-              variant="outline"
-              size="sm"
-              className="self-start"
-              render={<Link href={message.document.href} target="_blank" />}
-            >
-              <Printer />
-              {message.document.label}
-            </Button>
-          ) : null}
+          <Button
+            variant="outline"
+            size="sm"
+            className="self-start"
+            render={<Link href={message.document.href} target="_blank" />}
+          >
+            <Printer />
+            {message.document.label}
+          </Button>
         </div>
       ) : null}
 

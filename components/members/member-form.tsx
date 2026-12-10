@@ -1,7 +1,8 @@
 'use client'
 
 import Link from 'next/link'
-import { useActionState, useState } from 'react'
+import { useActionState, useEffect, useState } from 'react'
+import { useRouter } from 'next/navigation'
 
 import {
   createMember,
@@ -30,6 +31,8 @@ import {
   SelectValue,
 } from '@/components/ui/select'
 import { Textarea } from '@/components/ui/textarea'
+import { useSuccessToast } from '@/hooks/use-success-toast'
+import { shrinkPhoto } from '@/lib/images/shrink-photo'
 import type { MemberRow } from '@/lib/db/members'
 import { GENDER_LABELS, type MemberGender } from '@/lib/members'
 
@@ -81,6 +84,15 @@ export function MemberForm({
     editing ? updateMember : createMember,
     {}
   )
+  // A saved edit has nothing left to do here: back to the profile, where the
+  // toast (it lives in the root layout) still shows.
+  useSuccessToast(state)
+  const router = useRouter()
+  const memberId = member?.id
+  useEffect(() => {
+    if (state.success && memberId) router.push(`/members/${memberId}`)
+  }, [state, memberId, router])
+
   const [branchId, setBranchId] = useState<string>(
     member?.home_branch_id ??
       prefill?.branchId ??
@@ -89,6 +101,7 @@ export function MemberForm({
   const [gender, setGender] = useState<string>(member?.gender ?? NO_GENDER)
   const [pickedUrl, setPickedUrl] = useState<string | null>(null)
   const [removePhoto, setRemovePhoto] = useState(false)
+  const [shrinking, setShrinking] = useState(false)
 
   // A freshly picked file wins; otherwise show what is already stored, unless
   // the user has asked for it to go.
@@ -108,7 +121,7 @@ export function MemberForm({
       </CardHeader>
       <CardContent>
         <form action={formAction} className="flex flex-col gap-6">
-          <AuthFormMessage error={state.error} notice={state.success} />
+          <AuthFormMessage error={state.error} />
           {member ? <input type="hidden" name="memberId" value={member.id} /> : null}
           {prefill ? (
             <input type="hidden" name="visitorId" value={prefill.visitorId} />
@@ -290,14 +303,26 @@ export function MemberForm({
                     name="photo"
                     type="file"
                     accept="image/jpeg,image/png,image/webp"
-                    onChange={(event) => {
-                      const file = event.currentTarget.files?.[0]
+                    onChange={async (event) => {
+                      const input = event.currentTarget
+                      let file = input.files?.[0]
+                      // A camera photo is bigger than a Server Action accepts,
+                      // so a small copy takes its place in the input.
+                      setShrinking(true)
+                      const small = file ? await shrinkPhoto(file) : null
+                      setShrinking(false)
+                      if (small) {
+                        const swap = new DataTransfer()
+                        swap.items.add(small)
+                        input.files = swap.files
+                        file = small
+                      }
                       setPickedUrl(file ? URL.createObjectURL(file) : null)
                       setRemovePhoto(false)
                     }}
                   />
                   <p className="text-xs text-muted-foreground">
-                    JPEG, PNG, or WebP, up to 5&nbsp;MB.
+                    JPEG, PNG, or WebP. Large photos are made smaller automatically.
                   </p>
                 </div>
                 {editing && preview ? (
@@ -333,7 +358,7 @@ export function MemberForm({
           ) : null}
 
           <div className="flex items-center gap-2">
-            <Button type="submit" disabled={pending}>
+            <Button type="submit" disabled={pending || shrinking}>
               {pending
                 ? editing
                   ? 'Saving...'

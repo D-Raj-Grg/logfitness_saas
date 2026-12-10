@@ -8,6 +8,7 @@ import {
   checkInMember as checkInMemberRow,
   checkOutMember as checkOutMemberRow,
   type CheckInResult,
+  undoCheckIn,
 } from '@/lib/db/attendance'
 import { searchMembersForCheckIn } from '@/lib/db/members'
 import { rpcErrorMessage } from '@/lib/rpc-error'
@@ -145,4 +146,38 @@ export async function checkOut(
 
   revalidateDesk()
   return { success: 'Checked out.' }
+}
+
+const UNDO_REFUSED = {
+  not_found: 'That check-in was already removed.',
+  not_desk: 'They came in by card or QR, so the visit stays.',
+  not_today: 'Only today’s check-in can be undone.',
+  checked_out: 'They have already checked out, so the visit stays.',
+  later_visit: 'There is a later visit today. Undo that one first.',
+  not_yours: 'Someone else checked them in. Ask a manager to undo it.',
+} as const
+
+/** Takes back a desk check-in clicked by mistake; the database holds the rules. */
+export async function undoCheckInAction(
+  attendanceId: string,
+  memberId: string
+): Promise<{ error?: string }> {
+  await requirePermission('checkin.use')
+
+  const ids = z.object({ attendanceId: z.uuid(), memberId: z.uuid() })
+  const parsed = ids.safeParse({ attendanceId, memberId })
+  if (!parsed.success) return { error: 'That check-in could not be found.' }
+
+  try {
+    const result = await undoCheckIn(parsed.data.attendanceId)
+    if (!result.ok) {
+      return { error: UNDO_REFUSED[result.reason ?? 'not_found'] }
+    }
+  } catch (error) {
+    return { error: rpcErrorMessage(error, 'The check-in could not be undone.') }
+  }
+
+  revalidateDesk(parsed.data.memberId)
+  revalidatePath('/')
+  return {}
 }

@@ -17,6 +17,21 @@ Two conventions worth knowing while reading:
 
 ---
 
+## 2026-12-11 — Member profile, visitors, toasts
+
+- Header: check in, call, WhatsApp, SMS, photo from phone, what is missing from the record.
+- Key numbers, a 12-week visit calendar, and one activity timeline; six tabs instead of seven.
+- Visitors is now a call-back list: tabs with counts, waiting time, call / WhatsApp / log call, edit, mark already-members as joined. Database: `visitors.follow_up_on`, `last_contacted_at`, `visitor_member_matches`.
+- Saves show a toast (top right); editing a member returns to the profile.
+- Undo a check-in clicked by mistake (today, desk check-ins only); the check-in answer is one line. Database: `undo_check_in`.
+- Softer focus on text boxes.
+- Staff notes with a follow-up date, listed on the dashboard under "Follow-ups due". Database: `member_notes`.
+- Fixed: camera photos were too big for the member form; a photo change refused by branch access reported success and deleted the old photo.
+
+## 2026-12-11 — Compact screens
+
+- Less padding and smaller corners; report links moved to the top; blank space under report charts removed.
+
 ## 2026-12-11 — Dashboard rebuilt around today
 
 - Tiles compare today with a normal day of the same weekday, and carry money at stake (reports permission only).

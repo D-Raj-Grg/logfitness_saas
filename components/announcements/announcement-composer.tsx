@@ -30,6 +30,7 @@ import {
   SelectValue,
 } from '@/components/ui/select'
 import { Textarea } from '@/components/ui/textarea'
+import { useSuccessToast } from '@/hooks/use-success-toast'
 import { smsSegments } from '@/lib/notifications/messages'
 
 export type ComposerBranch = { id: string; name: string }
@@ -133,6 +134,9 @@ function AnnouncementForm({
   } | null>(null)
   const [countError, setCountError] = useState<string | null>(null)
   const [counting, startCounting] = useTransition()
+
+  // Before the effect that closes the dialog and unmounts this form.
+  useSuccessToast(state)
 
   useEffect(() => {
     if (state.success) onSent()

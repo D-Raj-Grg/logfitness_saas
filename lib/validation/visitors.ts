@@ -36,8 +36,9 @@ export const visitorSchema = z.object({
   visitedOn: optionalIsoDate,
   note: z
     .string()
-    .trim()
-    .max(1000)
+    // A submitted textarea sends CRLF, which would count each line break twice.
+    .transform((value) => value.replace(/\r\n/g, '\n').trim())
+    .pipe(z.string().max(1000))
     .optional()
     .transform((value) => (value ? value : null)),
   interestedPlanId: z
@@ -51,7 +52,7 @@ export const visitorSchema = z.object({
  * asks for -- who still needs calling back -- rather than the raw enum.
  */
 export const visitorListQuerySchema = z.object({
-  view: z.enum(['open', 'all', 'converted', 'lost']).catch('open').default('open'),
+  view: z.enum(['open', 'followup', 'all', 'converted', 'lost']).catch('open').default('open'),
   kind: z.enum(['all', 'enquiry', 'guest']).catch('all').default('all'),
   // Where the visitor came from. 'app' is the bookings made in the members' app.
   source: z.enum(['all', 'app']).catch('all').default('all'),
@@ -68,6 +69,17 @@ export const visitorStatusSchema = z.object({
   visitorId: z.uuid(),
   status: visitorStatusChoiceSchema,
 })
+
+export const visitorCallSchema = z.object({
+  visitorId: z.uuid(),
+  outcome: z.enum(['no_answer', 'coming', 'call_later', 'not_interested']),
+  note: z.string().trim().max(200).optional().default(''),
+  followUpOn: optionalIsoDate,
+})
+
+export const visitorEditSchema = visitorSchema
+  .pick({ fullName: true, phone: true, kind: true, note: true, interestedPlanId: true })
+  .extend({ visitorId: z.uuid() })
 
 export const convertVisitorSchema = z.object({
   visitorId: z.uuid(),

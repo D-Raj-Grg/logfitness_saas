@@ -18,6 +18,7 @@ import {
 } from '@/components/ui/accordion'
 import { Label } from '@/components/ui/label'
 import { Textarea } from '@/components/ui/textarea'
+import { useSuccessToast } from '@/hooks/use-success-toast'
 import type { NotificationEvent } from '@/lib/db/notifications'
 import { SEND_NOW_EVENTS, type SendNowEvent } from '@/lib/notifications/send-now'
 import { SendNowDialog } from '@/components/notifications/send-now-dialog'
@@ -128,6 +129,8 @@ function TemplateCard({ slot }: { slot: TemplateSlot }) {
     {}
   )
   const [body, setBody] = useState(slot.body)
+  useSuccessToast(state)
+  useSuccessToast(resetState)
 
   const seg = smsSegments(body)
 
@@ -209,10 +212,7 @@ function TemplateCard({ slot }: { slot: TemplateSlot }) {
         ) : null}
       </div>
 
-      <AuthFormMessage
-        error={state.error ?? resetState.error}
-        notice={state.success ?? resetState.success}
-      />
+      <AuthFormMessage error={state.error ?? resetState.error} />
     </form>
   )
 }

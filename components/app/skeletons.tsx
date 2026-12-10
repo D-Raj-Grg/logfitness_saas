@@ -42,7 +42,7 @@ export function StatusTilesSkeleton({ count = 5 }: { count?: number }) {
     <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5">
       {Array.from({ length: count }, (_, i) => (
         <Card key={i} className="h-full">
-          <CardContent className="flex flex-col gap-1 py-4">
+          <CardContent className="flex flex-col gap-1 py-3">
             <Skeleton className="h-3 w-24 rounded-md" />
             <Skeleton className="h-8 w-20 rounded-md" />
           </CardContent>

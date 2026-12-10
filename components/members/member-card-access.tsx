@@ -2,6 +2,7 @@
 
 import { useState } from 'react'
 import { CreditCard } from 'lucide-react'
+import { toast } from 'sonner'
 
 import { AccessRow } from '@/components/members/access-row'
 import {
@@ -40,6 +41,7 @@ import type { MemberCardRow, UnassignedCardScan } from '@/lib/db/member-cards'
 import { formatDate } from '@/lib/format'
 import { cn } from '@/lib/utils'
 import { useDismissibleActionState } from '@/hooks/use-dismissible-action-state'
+import { useSuccessToast } from '@/hooks/use-success-toast'
 
 /**
  * Hand a member a card. The desk starts from the number printed on it: a
@@ -74,6 +76,7 @@ function AssignCardDialog({
     },
     {}
   )
+  useSuccessToast(state)
 
   function onOpenChange(next: boolean) {
     dismiss()
@@ -105,7 +108,7 @@ function AssignCardDialog({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogTrigger render={<Button variant="outline" size="sm" />}>
+      <DialogTrigger render={<Button variant={replacing ? 'ghost' : 'outline'} size="sm" />}>
         {replacing ? 'Replace card' : 'Assign card'}
       </DialogTrigger>
       <DialogContent className="sm:max-w-md">
@@ -185,7 +188,11 @@ function RevokeCardDialog({ memberId, cardUid }: { memberId: string; cardUid: st
   const [state, formAction, pending, dismiss] = useDismissibleActionState<MemberFormState>(
     async (prev, formData) => {
       const result = await revokeMemberCard(prev, formData)
-      if (result.success) setOpen(false)
+      if (result.success) {
+        // Toasted here: with no live card this dialog is no longer rendered.
+        toast.success(result.success)
+        setOpen(false)
+      }
       return result
     },
     {}
@@ -198,7 +205,7 @@ function RevokeCardDialog({ memberId, cardUid }: { memberId: string; cardUid: st
   return (
     <AlertDialog open={open} onOpenChange={onOpenChange}>
       <AlertDialogTrigger
-        render={<Button variant="ghost" size="sm" className="text-destructive hover:text-destructive" />}
+        render={<Button variant="ghost" size="sm" className="text-muted-foreground hover:text-destructive" />}
       >
         Revoke
       </AlertDialogTrigger>

@@ -37,9 +37,9 @@ export function AccessRow({
     <div className="flex flex-wrap items-center gap-x-4 gap-y-3 py-4 first:pt-0 last:pb-0">
       <span
         aria-hidden
-        className="flex size-9 shrink-0 items-center justify-center rounded-full bg-muted text-muted-foreground"
+        className="flex size-7 shrink-0 items-center justify-center rounded-full bg-muted text-muted-foreground"
       >
-        <Icon className="size-4" />
+        <Icon className="size-3.5" />
       </span>
 
       <div className="flex min-w-48 flex-1 flex-col gap-0.5">

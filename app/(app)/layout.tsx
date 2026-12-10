@@ -1,6 +1,7 @@
 import { Suspense } from 'react'
 
 import { AppSidebar } from '@/components/app/app-sidebar'
+import { FlashToast } from '@/components/app/flash-toast'
 import { BranchSwitcher } from '@/components/app/branch-switcher'
 import { Separator } from '@/components/ui/separator'
 import {
@@ -104,6 +105,9 @@ export default async function AppLayout({
             long unbroken string -- sets the minimum width of the whole page
             and scrolls the layout sideways on a phone. */}
         <main className="flex min-w-0 flex-1 flex-col gap-4 p-4 print:p-0">{children}</main>
+        <Suspense fallback={null}>
+          <FlashToast />
+        </Suspense>
       </SidebarInset>
     </SidebarProvider>
   )

@@ -65,6 +65,12 @@ export async function listVisitors(filter: VisitorListFilter): Promise<VisitorLi
         .order('visited_on', { ascending: true })
         .order('created_at', { ascending: true })
         .order('id', { ascending: true })
+    } else if (filter.status === 'contacted') {
+      // Who is due a call first; those with no date go last.
+      request = request
+        .order('follow_up_on', { ascending: true, nullsFirst: false })
+        .order('last_contacted_at', { ascending: true, nullsFirst: true })
+        .order('id', { ascending: true })
     } else {
       request = request
         .order('visited_on', { ascending: false })
@@ -353,4 +359,56 @@ export async function listAppBookingHints(
   } catch {
     return {}
   }
+}
+
+/** How many sit in each status, for the tabs above the list. */
+export async function countVisitorsByStatus(
+  branchIds: string[] | null
+): Promise<Record<VisitorStatus, number>> {
+  const supabase = await createClient()
+  const statuses: VisitorStatus[] = ['new', 'contacted', 'converted', 'lost']
+
+  const counts = await Promise.all(
+    statuses.map(async (status) => {
+      let request = supabase
+        .from('visitors')
+        .select('id', { count: 'exact', head: true })
+        .eq('status', status)
+      if (branchIds) request = request.in('branch_id', branchIds)
+      const { count, error } = await request
+      if (error) throw error
+      return [status, count ?? 0] as const
+    })
+  )
+
+  return Object.fromEntries(counts) as Record<VisitorStatus, number>
+}
+
+/** Open visitors whose mobile number already belongs to a member. */
+export async function listVisitorMemberMatches(branchIds: string[] | null) {
+  const supabase = await createClient()
+  const { data, error } = await supabase.rpc('visitor_member_matches', {
+    p_branch_ids: branchIds ?? undefined,
+  })
+  if (error) throw error
+  return data
+}
+
+export type VisitorMemberMatch = Awaited<ReturnType<typeof listVisitorMemberMatches>>[number]
+
+/** Contacted visitors whose next call is due today or earlier, oldest first. */
+export async function listDueVisitorFollowUps(branchIds: string[] | null, today: string) {
+  const supabase = await createClient()
+  let request = supabase
+    .from('visitors')
+    .select('id, full_name, phone, note, follow_up_on')
+    .eq('status', 'contacted')
+    .not('follow_up_on', 'is', null)
+    .lte('follow_up_on', today)
+    .order('follow_up_on')
+    .limit(100)
+  if (branchIds) request = request.in('branch_id', branchIds)
+  const { data, error } = await request
+  if (error) throw error
+  return data
 }

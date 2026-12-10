@@ -1,6 +1,7 @@
 'use client'
 
 import { useActionState, useEffect, useState } from 'react'
+import { toast } from 'sonner'
 
 import { resetStaffPassword, type StaffFormState } from '@/app/(app)/staff/actions'
 import { AuthFormMessage, FieldError } from '@/components/auth/auth-form-message'
@@ -17,6 +18,11 @@ import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import type { StaffListRow } from '@/components/staff/staff-table'
 
+/** The long "linked an existing account, emailed a reset link instead" result. */
+function isLinkedNotice(message: string) {
+  return message.includes('already had an account')
+}
+
 function ResetPasswordForm({
   row,
   onDone,
@@ -25,22 +31,27 @@ function ResetPasswordForm({
   onDone: () => void
 }) {
   const [state, formAction, pending] = useActionState<StaffFormState, FormData>(
-    resetStaffPassword,
+    async (prev, formData) => {
+      const result = await resetStaffPassword(prev, formData)
+      if (result.success && !isLinkedNotice(result.success)) toast.success(result.success)
+      return result
+    },
     {}
   )
+  // The password they typed was not set, so that explanation stays on screen
+  // until they close the dialog.
+  const linkedNotice =
+    state.success && isLinkedNotice(state.success) ? state.success : undefined
 
   useEffect(() => {
-    if (!state.success) return
-    // Leave the confirmation on screen long enough to read before closing.
-    const timer = setTimeout(onDone, 1500)
-    return () => clearTimeout(timer)
+    if (state.success && !isLinkedNotice(state.success)) onDone()
   }, [state, onDone])
 
   return (
     <form action={formAction} className="flex flex-col gap-4">
       <input type="hidden" name="staffId" value={row.id} />
 
-      <AuthFormMessage error={state.error} notice={state.success} />
+      <AuthFormMessage error={state.error} notice={linkedNotice} />
 
       <div className="flex flex-col gap-2">
         <Label htmlFor={`password-${row.id}`}>New password</Label>

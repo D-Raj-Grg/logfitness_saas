@@ -3,6 +3,7 @@ import { Suspense } from 'react'
 import { Printer } from 'lucide-react'
 
 import { DayRangePicker } from '@/components/attendance/day-range-picker'
+import type { HistoryTab } from '@/components/members/history-tab'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import {
@@ -35,6 +36,7 @@ import {
   type PaymentKind,
 } from '@/lib/members'
 import { NOTIFICATION_EVENTS, NOTIFICATION_STATUS_SHORT } from '@/lib/notifications/labels'
+import { plainSendError } from '@/lib/notifications/plain-error'
 import { cn } from '@/lib/utils'
 
 type Memberships = Awaited<ReturnType<typeof listMembershipsForMember>>
@@ -145,8 +147,6 @@ function AttendancePager({
   )
 }
 
-export type HistoryTab = 'profile' | 'memberships' | 'payments' | 'invoices' | 'attendance' | 'freezes' | 'messages'
-
 export function MemberHistoryTabs({
   memberships,
   invoices,
@@ -161,7 +161,8 @@ export function MemberHistoryTabs({
   attendanceTo,
   today,
   memberId,
-  defaultTab = 'profile',
+  defaultTab = 'activity',
+  activity,
   profile,
   messages,
   branchNames,
@@ -189,6 +190,8 @@ export function MemberHistoryTabs({
   today: string
   memberId: string
   defaultTab?: HistoryTab
+  /** What has happened with this member, rendered by the page. */
+  activity: React.ReactNode
   /** The Details and app/door access cards, rendered by the page. */
   profile: React.ReactNode
   /** What this member has been told, by a sweep or by the desk. */
@@ -214,239 +217,251 @@ export function MemberHistoryTabs({
 
   return (
     <Tabs defaultValue={defaultTab}>
-      {/* Six labels with counts do not fit a phone. They scroll sideways
-          rather than wrapping into a second row of pills, which would push the
-          table down and read as two separate rows of controls. */}
-      <div className="-mx-1 overflow-x-auto px-1 pb-1">
-        <TabsList className="w-max">
-          <TabsTrigger value="profile">Profile</TabsTrigger>
-          <TabsTrigger value="memberships">Memberships ({memberships.length})</TabsTrigger>
-          <TabsTrigger value="payments">Payments ({payments.length})</TabsTrigger>
-          <TabsTrigger value="invoices">Invoices ({invoices.length})</TabsTrigger>
-          <TabsTrigger value="attendance">Attendance ({attendanceTotal})</TabsTrigger>
-          <TabsTrigger value="freezes">Freezes ({freezes.length})</TabsTrigger>
-          <TabsTrigger value="messages">Messages ({messages.length})</TabsTrigger>
-        </TabsList>
-      </div>
+      {/* Two rows of three on a phone, one row from `sm` up: every tab stays
+          on screen without sideways scrolling. */}
+      <TabsList className="grid w-full grid-cols-3 gap-1 rounded-3xl group-data-horizontal/tabs:h-auto sm:inline-flex sm:w-fit sm:gap-0 sm:rounded-full sm:group-data-horizontal/tabs:h-9 [&>button]:h-8 sm:[&>button]:h-[calc(100%-1px)]">
+        <TabsTrigger value="activity">Activity</TabsTrigger>
+        <TabsTrigger value="profile">Profile</TabsTrigger>
+        <TabsTrigger value="plans">Plans</TabsTrigger>
+        <TabsTrigger value="money">Money</TabsTrigger>
+        <TabsTrigger value="attendance">Attendance ({attendanceTotal})</TabsTrigger>
+        <TabsTrigger value="messages">Messages</TabsTrigger>
+      </TabsList>
+
+      <TabsContent value="activity">{activity}</TabsContent>
 
       <TabsContent value="profile">{profile}</TabsContent>
 
-      <TabsContent value="memberships">
-        {memberships.length === 0 ? (
-          <EmptyTab>No memberships yet. Assign a plan from the Current plan panel.</EmptyTab>
-        ) : (
-          <div className="overflow-x-auto rounded-lg border">
-            <Table>
-              <TableHeader>
-                <TableRow>
-                  <TableHead>Plan</TableHead>
-                  <TableHead>Period</TableHead>
-                  <TableHead>Status</TableHead>
-                  <TableHead className="text-right">Sessions</TableHead>
-                  <TableHead className="text-right">Price</TableHead>
-                  <TableHead>Sold at</TableHead>
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {memberships.map((row) => (
-                  <TableRow key={row.id}>
-                    <TableCell className="font-medium">{row.plan_name}</TableCell>
-                    <TableCell className="whitespace-nowrap text-muted-foreground">
-                      {formatDate(row.start_date)}
-                      {' – '}
-                      {row.end_date ? formatDate(row.end_date) : 'open'}
-                    </TableCell>
-                    <TableCell>
-                      <Badge variant={MEMBERSHIP_TONE[row.status]}>
-                        {MEMBERSHIP_STATUS_LABELS[row.status]}
-                      </Badge>
-                    </TableCell>
-                    <TableCell className="text-right tabular-nums">
-                      {row.plan_type === 'session_pack'
-                        ? `${row.sessions_remaining ?? 0} / ${row.sessions_total ?? 0}`
-                        : '--'}
-                    </TableCell>
-                    <TableCell className="text-right tabular-nums">
-                      {formatMoney(row.price_paisa)}
-                      {row.discount_paisa > 0 ? (
-                        <span className="block text-xs text-muted-foreground">
-                          -{formatMoney(row.discount_paisa)} off
-                        </span>
-                      ) : null}
-                    </TableCell>
-                    <TableCell className="text-muted-foreground">
-                      {branchNames[row.branch_id] ?? '--'}
-                    </TableCell>
-                  </TableRow>
-                ))}
-              </TableBody>
-            </Table>
-          </div>
-        )}
+      <TabsContent value="plans">
+        <div className="flex flex-col gap-6">
+          <section className="flex flex-col gap-2">
+            <h3 className="text-sm font-medium">Memberships</h3>
+            {memberships.length === 0 ? (
+              <EmptyTab>No memberships yet. Assign a plan from the Current plan panel.</EmptyTab>
+            ) : (
+              <div className="overflow-x-auto rounded-lg border">
+                <Table>
+                  <TableHeader>
+                    <TableRow>
+                      <TableHead>Plan</TableHead>
+                      <TableHead>Period</TableHead>
+                      <TableHead>Status</TableHead>
+                      <TableHead className="text-right">Sessions</TableHead>
+                      <TableHead className="text-right">Price</TableHead>
+                      <TableHead>Sold at</TableHead>
+                    </TableRow>
+                  </TableHeader>
+                  <TableBody>
+                    {memberships.map((row) => (
+                      <TableRow key={row.id}>
+                        <TableCell className="font-medium">{row.plan_name}</TableCell>
+                        <TableCell className="whitespace-nowrap text-muted-foreground">
+                          {formatDate(row.start_date)}
+                          {' – '}
+                          {row.end_date ? formatDate(row.end_date) : 'open'}
+                        </TableCell>
+                        <TableCell>
+                          <Badge variant={MEMBERSHIP_TONE[row.status]}>
+                            {MEMBERSHIP_STATUS_LABELS[row.status]}
+                          </Badge>
+                        </TableCell>
+                        <TableCell className="text-right tabular-nums">
+                          {row.plan_type === 'session_pack'
+                            ? `${row.sessions_remaining ?? 0} / ${row.sessions_total ?? 0}`
+                            : '--'}
+                        </TableCell>
+                        <TableCell className="text-right tabular-nums">
+                          {formatMoney(row.price_paisa)}
+                          {row.discount_paisa > 0 ? (
+                            <span className="block text-xs text-muted-foreground">
+                              -{formatMoney(row.discount_paisa)} off
+                            </span>
+                          ) : null}
+                        </TableCell>
+                        <TableCell className="text-muted-foreground">
+                          {branchNames[row.branch_id] ?? '--'}
+                        </TableCell>
+                      </TableRow>
+                    ))}
+                  </TableBody>
+                </Table>
+              </div>
+            )}
+          </section>
+          <section className="flex flex-col gap-2">
+            <h3 className="text-sm font-medium">Freezes</h3>
+            <FreezesTab freezes={freezes} totalFrozenDays={totalFrozenDays} today={today} />
+          </section>
+        </div>
       </TabsContent>
 
-      <TabsContent value="payments">
-        {payments.length === 0 ? (
-          <EmptyTab>No payments recorded.</EmptyTab>
-        ) : (
-          <div className="overflow-x-auto rounded-lg border">
-            {/* Note text needs room to wrap, so the table states a width it
-                cannot shrink below and the container scrolls on a phone. */}
-            <Table className="min-w-[820px]">
-              <TableHeader>
-                <TableRow>
-                  <TableHead className="whitespace-nowrap">When</TableHead>
-                  <TableHead className="whitespace-nowrap">Type</TableHead>
-                  <TableHead className="text-right whitespace-nowrap">Amount</TableHead>
-                  <TableHead className="whitespace-nowrap">Method</TableHead>
-                  <TableHead className="w-[280px]">Reason / note</TableHead>
-                  <TableHead className="whitespace-nowrap">Collected by</TableHead>
-                  <TableHead className="w-0" />
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {payments.map((row) => {
-                  // Refunds and reversals are both negative; the label says
-                  // which, because "given back" and "never arrived" are not the
-                  // same event to anyone counting the drawer.
-                  const refund = row.kind !== 'payment'
-                  // A refund carries its reason, a payment carries the desk's
-                  // note. One column, because a reader wants the same thing
-                  // from both: why this row is here.
-                  const note = row.reason ?? row.notes
-                  return (
-                    <TableRow key={row.id}>
-                      <TableCell className="align-top whitespace-nowrap tabular-nums">
-                        {formatDateTime(row.paid_at)}
+      <TabsContent value="money">
+        <div className="flex flex-col gap-6">
+          <section className="flex flex-col gap-2">
+            <h3 className="text-sm font-medium">Payments</h3>
+            {payments.length === 0 ? (
+              <EmptyTab>No payments recorded.</EmptyTab>
+            ) : (
+              <div className="overflow-x-auto rounded-lg border">
+                {/* Note text needs room to wrap, so the table states a width it
+                    cannot shrink below and the container scrolls on a phone. */}
+                <Table className="min-w-[820px]">
+                  <TableHeader>
+                    <TableRow>
+                      <TableHead className="whitespace-nowrap">When</TableHead>
+                      <TableHead className="whitespace-nowrap">Type</TableHead>
+                      <TableHead className="text-right whitespace-nowrap">Amount</TableHead>
+                      <TableHead className="whitespace-nowrap">Method</TableHead>
+                      <TableHead className="w-[280px]">Reason / note</TableHead>
+                      <TableHead className="whitespace-nowrap">Collected by</TableHead>
+                      <TableHead className="w-0" />
+                    </TableRow>
+                  </TableHeader>
+                  <TableBody>
+                    {payments.map((row) => {
+                      // Refunds and reversals are both negative; the label says
+                      // which, because "given back" and "never arrived" are not the
+                      // same event to anyone counting the drawer.
+                      const refund = row.kind !== 'payment'
+                      // A refund carries its reason, a payment carries the desk's
+                      // note. One column, because a reader wants the same thing
+                      // from both: why this row is here.
+                      const note = row.reason ?? row.notes
+                      return (
+                        <TableRow key={row.id}>
+                          <TableCell className="align-top whitespace-nowrap tabular-nums">
+                            {formatDateTime(row.paid_at)}
+                          </TableCell>
+                          <TableCell className="align-top">
+                            <Badge variant={PAYMENT_KIND_TONE[row.kind]}>
+                              {PAYMENT_KIND_LABELS[row.kind]}
+                            </Badge>
+                          </TableCell>
+                          <TableCell
+                            className={cn(
+                              'align-top text-right whitespace-nowrap tabular-nums',
+                              refund ? 'font-medium text-destructive' : ''
+                            )}
+                          >
+                            {/* A real minus sign, not a hyphen: it lines up with
+                                the digits in tabular figures. */}
+                            {refund ? '−' : ''}
+                            {formatMoney(Math.abs(row.amount_paisa))}
+                          </TableCell>
+                          <TableCell className="align-top whitespace-nowrap">
+                            {PAYMENT_METHOD_LABELS[row.method]}
+                            {row.reference_no ? (
+                              <span className="block font-mono text-xs text-muted-foreground">
+                                {row.reference_no}
+                              </span>
+                            ) : null}
+                          </TableCell>
+                          <TableCell className="w-[280px] align-top text-sm break-words whitespace-normal text-muted-foreground">
+                            {note ?? '--'}
+                          </TableCell>
+                          <TableCell className="align-top whitespace-nowrap text-muted-foreground">
+                            {row.collector?.full_name ?? '--'}
+                          </TableCell>
+                          <TableCell className="align-top text-right">
+                            <PrintLink
+                              href={`/receipts/${row.id}/print`}
+                              label={
+                                row.kind === 'refund'
+                                  ? 'Print refund receipt'
+                                  : row.kind === 'reversal'
+                                    ? 'Print reversal note'
+                                    : 'Print receipt'
+                              }
+                            />
+                          </TableCell>
+                        </TableRow>
+                      )
+                    })}
+                  </TableBody>
+                  {/* Rows that cancel each other out are the normal case here, so
+                      the reader should not have to add five signed numbers to find
+                      what the member actually paid. */}
+                  <TableFooter>
+                    <TableRow>
+                      <TableCell colSpan={2} className="font-medium">
+                        Net collected
                       </TableCell>
-                      <TableCell className="align-top">
-                        <Badge variant={PAYMENT_KIND_TONE[row.kind]}>
-                          {PAYMENT_KIND_LABELS[row.kind]}
-                        </Badge>
+                      <TableCell className="text-right font-medium whitespace-nowrap tabular-nums">
+                        {netPaid < 0 ? '−' : ''}
+                        {formatMoney(Math.abs(netPaid))}
                       </TableCell>
-                      <TableCell
-                        className={cn(
-                          'align-top text-right whitespace-nowrap tabular-nums',
-                          refund ? 'font-medium text-destructive' : ''
-                        )}
-                      >
-                        {/* A real minus sign, not a hyphen: it lines up with
-                            the digits in tabular figures. */}
-                        {refund ? '−' : ''}
-                        {formatMoney(Math.abs(row.amount_paisa))}
-                      </TableCell>
-                      <TableCell className="align-top whitespace-nowrap">
-                        {PAYMENT_METHOD_LABELS[row.method]}
-                        {row.reference_no ? (
-                          <span className="block font-mono text-xs text-muted-foreground">
-                            {row.reference_no}
-                          </span>
-                        ) : null}
-                      </TableCell>
-                      <TableCell className="w-[280px] align-top text-sm break-words whitespace-normal text-muted-foreground">
-                        {note ?? '--'}
-                      </TableCell>
-                      <TableCell className="align-top whitespace-nowrap text-muted-foreground">
-                        {row.collector?.full_name ?? '--'}
-                      </TableCell>
-                      <TableCell className="align-top text-right">
-                        <PrintLink
-                          href={`/receipts/${row.id}/print`}
-                          label={
-                            row.kind === 'refund'
-                              ? 'Print refund receipt'
-                              : row.kind === 'reversal'
-                                ? 'Print reversal note'
-                                : 'Print receipt'
-                          }
-                        />
+                      <TableCell colSpan={4} className="text-xs text-muted-foreground">
+                        {payments.length} {payments.length === 1 ? 'entry' : 'entries'}
                       </TableCell>
                     </TableRow>
-                  )
-                })}
-              </TableBody>
-              {/* Rows that cancel each other out are the normal case here, so
-                  the reader should not have to add five signed numbers to find
-                  what the member actually paid. */}
-              <TableFooter>
-                <TableRow>
-                  <TableCell colSpan={2} className="font-medium">
-                    Net collected
-                  </TableCell>
-                  <TableCell className="text-right font-medium whitespace-nowrap tabular-nums">
-                    {netPaid < 0 ? '−' : ''}
-                    {formatMoney(Math.abs(netPaid))}
-                  </TableCell>
-                  <TableCell colSpan={4} className="text-xs text-muted-foreground">
-                    {payments.length} {payments.length === 1 ? 'entry' : 'entries'}
-                  </TableCell>
-                </TableRow>
-              </TableFooter>
-            </Table>
-          </div>
-        )}
-      </TabsContent>
-
-      <TabsContent value="invoices">
-        {invoices.length === 0 ? (
-          <EmptyTab>No invoices. One is raised when a plan is assigned.</EmptyTab>
-        ) : (
-          <div className="overflow-x-auto rounded-lg border">
-            <Table>
-              <TableHeader>
-                <TableRow>
-                  <TableHead>Invoice</TableHead>
-                  <TableHead>Issued</TableHead>
-                  <TableHead className="text-right">Total</TableHead>
-                  <TableHead className="text-right">Paid</TableHead>
-                  <TableHead className="text-right">Due</TableHead>
-                  <TableHead>Status</TableHead>
-                  <TableHead className="w-0" />
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {invoices.map((row) => {
-                  const due = row.due_paisa ?? Math.max(0, row.total_paisa - row.paid_paisa)
-                  return (
-                    <TableRow key={row.id}>
-                      <TableCell className="font-mono text-xs">{row.invoice_no}</TableCell>
-                      <TableCell className="whitespace-nowrap text-muted-foreground">
-                        {formatDate(row.issued_on)}
-                      </TableCell>
-                      <TableCell className="text-right tabular-nums">
-                        {formatMoney(row.total_paisa)}
-                      </TableCell>
-                      <TableCell className="text-right tabular-nums">
-                        {formatMoney(row.paid_paisa)}
-                      </TableCell>
-                      <TableCell
-                        className={cn(
-                          'text-right tabular-nums',
-                          due > 0 ? 'font-medium text-destructive' : 'text-muted-foreground'
-                        )}
-                      >
-                        {due > 0 ? formatMoney(due) : '--'}
-                      </TableCell>
-                      <TableCell>
-                        <Badge variant={INVOICE_TONE[row.status]}>
-                          {INVOICE_STATUS_LABELS[row.status]}
-                        </Badge>
-                      </TableCell>
-                      <TableCell className="text-right">
-                        {row.status === 'void' ? null : (
-                          <PrintLink
-                            href={`/invoices/${row.id}/print`}
-                            label="Print invoice"
-                          />
-                        )}
-                      </TableCell>
+                  </TableFooter>
+                </Table>
+              </div>
+            )}
+          </section>
+          <section className="flex flex-col gap-2">
+            <h3 className="text-sm font-medium">Invoices</h3>
+            {invoices.length === 0 ? (
+              <EmptyTab>No invoices. One is raised when a plan is assigned.</EmptyTab>
+            ) : (
+              <div className="overflow-x-auto rounded-lg border">
+                <Table>
+                  <TableHeader>
+                    <TableRow>
+                      <TableHead>Invoice</TableHead>
+                      <TableHead>Issued</TableHead>
+                      <TableHead className="text-right">Total</TableHead>
+                      <TableHead className="text-right">Paid</TableHead>
+                      <TableHead className="text-right">Due</TableHead>
+                      <TableHead>Status</TableHead>
+                      <TableHead className="w-0" />
                     </TableRow>
-                  )
-                })}
-              </TableBody>
-            </Table>
-          </div>
-        )}
+                  </TableHeader>
+                  <TableBody>
+                    {invoices.map((row) => {
+                      const due = row.due_paisa ?? Math.max(0, row.total_paisa - row.paid_paisa)
+                      return (
+                        <TableRow key={row.id}>
+                          <TableCell className="font-mono text-xs">{row.invoice_no}</TableCell>
+                          <TableCell className="whitespace-nowrap text-muted-foreground">
+                            {formatDate(row.issued_on)}
+                          </TableCell>
+                          <TableCell className="text-right tabular-nums">
+                            {formatMoney(row.total_paisa)}
+                          </TableCell>
+                          <TableCell className="text-right tabular-nums">
+                            {formatMoney(row.paid_paisa)}
+                          </TableCell>
+                          <TableCell
+                            className={cn(
+                              'text-right tabular-nums',
+                              due > 0 ? 'font-medium text-destructive' : 'text-muted-foreground'
+                            )}
+                          >
+                            {due > 0 ? formatMoney(due) : '--'}
+                          </TableCell>
+                          <TableCell>
+                            <Badge variant={INVOICE_TONE[row.status]}>
+                              {INVOICE_STATUS_LABELS[row.status]}
+                            </Badge>
+                          </TableCell>
+                          <TableCell className="text-right">
+                            {row.status === 'void' ? null : (
+                              <PrintLink
+                                href={`/invoices/${row.id}/print`}
+                                label="Print invoice"
+                              />
+                            )}
+                          </TableCell>
+                        </TableRow>
+                      )
+                    })}
+                  </TableBody>
+                </Table>
+              </div>
+            )}
+          </section>
+        </div>
       </TabsContent>
 
       <TabsContent value="attendance">
@@ -573,9 +588,6 @@ export function MemberHistoryTabs({
           ) : null}
         </div>
       </TabsContent>
-      <TabsContent value="freezes">
-        <FreezesTab freezes={freezes} totalFrozenDays={totalFrozenDays} today={today} />
-      </TabsContent>
 
       <TabsContent value="messages">
         {messages.length === 0 ? (
@@ -623,11 +635,14 @@ export function MemberHistoryTabs({
                       <Badge variant={MESSAGE_TONE[row.status]}>
                         {NOTIFICATION_STATUS_SHORT[row.status]}
                       </Badge>
-                      {/* The gateway's own words. Without them a failed row is
-                          just a badge nobody can act on. */}
+                      {/* Why it failed, in plain words; the gateway's own
+                          text is in the tooltip. */}
                       {row.last_error ? (
-                        <div className="mt-1 max-w-56 text-xs break-words whitespace-normal text-muted-foreground">
-                          {row.last_error}
+                        <div
+                          title={row.last_error}
+                          className="mt-1 max-w-56 text-xs break-words whitespace-normal text-muted-foreground"
+                        >
+                          {plainSendError(row.last_error)}
                         </div>
                       ) : null}
                     </TableCell>
@@ -659,11 +674,10 @@ function freezeDays(row: Freezes[number], today: string) {
 }
 
 /**
- * The numbers the desk is asked for, big and on the tab itself: how many days
- * this member has been frozen in total, how many times, and whether they are
- * frozen right now. Days from before the history table existed are counted in
- * the total and called out, so the total never disagrees with the rows
- * without saying why.
+ * The numbers the desk is asked for, on one line: how many days this member has
+ * been frozen in total, how many times, and whether they are frozen right now.
+ * Days from before the history table existed are counted in the total and
+ * called out, so the total never disagrees with the rows without saying why.
  */
 function FreezeSummary({
   freezes,
@@ -686,42 +700,24 @@ function FreezeSummary({
   const open = freezes.find((row) => row.resumed_on === null) ?? null
 
   return (
-    <div className="grid gap-px overflow-hidden rounded-lg border bg-border sm:grid-cols-3">
-      <div className="flex flex-col gap-1 bg-card p-4">
-        <span className="text-xs font-medium tracking-wide text-muted-foreground uppercase">
-          Total days frozen
+    <p className="text-sm text-muted-foreground">
+      <span className="font-medium text-foreground tabular-nums">
+        {totalFrozenDays} day{totalFrozenDays === 1 ? '' : 's'}
+      </span>{' '}
+      frozen in total · {freezes.length} freeze{freezes.length === 1 ? '' : 's'} on record ·{' '}
+      {open ? (
+        <span className="font-medium text-foreground">
+          {open.planned_until
+            ? `Frozen now, resumes ${formatDate(open.planned_until)} (${Math.max(daysBetween(today, open.planned_until), 0)} day${daysBetween(today, open.planned_until) === 1 ? '' : 's'} left)`
+            : `Frozen now, ${freezeDays(open, today)} days so far, no end date, unfreeze by hand`}
         </span>
-        <span className="text-4xl font-semibold tabular-nums">{totalFrozenDays}</span>
-        <span className="text-xs text-muted-foreground">
-          {earlierDays > 0
-            ? `Includes ${earlierDays} day${earlierDays === 1 ? '' : 's'} from freezes before 2 Dec 2026, not listed below`
-            : 'Added to the end date when each freeze ends'}
-        </span>
-      </div>
-      <div className="flex flex-col gap-1 bg-card p-4">
-        <span className="text-xs font-medium tracking-wide text-muted-foreground uppercase">
-          Freezes on record
-        </span>
-        <span className="text-4xl font-semibold tabular-nums">{freezes.length}</span>
-      </div>
-      <div className="flex flex-col gap-1 bg-card p-4">
-        <span className="text-xs font-medium tracking-wide text-muted-foreground uppercase">
-          Right now
-        </span>
-        {open ? (
-          <>
-            <span className="text-2xl font-semibold">Frozen</span>
-            <span className="text-sm text-muted-foreground">
-              {open.planned_until
-                ? `Resumes ${formatDate(open.planned_until)} · ${Math.max(daysBetween(today, open.planned_until), 0)} day${daysBetween(today, open.planned_until) === 1 ? '' : 's'} left`
-                : `${freezeDays(open, today)} days so far · no end date, unfreeze by hand`}
-            </span>
-          </>
-        ) : (
-          <span className="text-2xl font-semibold text-muted-foreground">Not frozen</span>
-        )}
-      </div>
-    </div>
+      ) : (
+        'not frozen now'
+      )}
+      {earlierDays > 0
+        ? `. Includes ${earlierDays} day${earlierDays === 1 ? '' : 's'} from freezes before 2 Dec 2026, not listed below`
+        : null}
+    </p>
   )
 }
 

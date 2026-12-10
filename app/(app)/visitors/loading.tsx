@@ -1,15 +1,14 @@
-import {
-  FiltersSkeleton,
-  PageHeadingSkeleton,
-  TableSkeleton,
-} from '@/components/app/skeletons'
+import { FiltersSkeleton, PageHeadingSkeleton } from '@/components/app/skeletons'
+import { Skeleton } from '@/components/ui/skeleton'
+import { VisitorListSkeleton } from '@/components/visitors/visitor-list-skeleton'
 
 export default function Loading() {
   return (
-    <div className="flex flex-col gap-6">
+    <div className="flex flex-col gap-4">
       <PageHeadingSkeleton action />
-      <FiltersSkeleton controls={2} />
-      <TableSkeleton rows={8} columns={9} />
+      <Skeleton className="h-9 w-full max-w-md rounded-md" />
+      <FiltersSkeleton controls={3} />
+      <VisitorListSkeleton />
     </div>
   )
 }

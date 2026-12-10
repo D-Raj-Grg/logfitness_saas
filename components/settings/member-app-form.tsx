@@ -1,6 +1,7 @@
 'use client'
 
 import { useActionState, useRef, useState } from 'react'
+import { toast } from 'sonner'
 import { useRouter } from 'next/navigation'
 import { ExternalLink, Upload } from 'lucide-react'
 
@@ -30,6 +31,7 @@ import {
 } from '@/lib/app-builds'
 import type { AppBuildFile } from '@/lib/db/app-builds'
 import { createClient } from '@/lib/supabase/client'
+import { useSuccessToast } from '@/hooks/use-success-toast'
 
 export type MemberAppLinks = {
   iosUrl: string
@@ -42,7 +44,6 @@ type UploadState =
   | { phase: 'uploading'; percent: number }
   | { phase: 'saving' }
   | { phase: 'error'; message: string }
-  | { phase: 'done'; message: string }
 
 /**
  * A plain XHR rather than supabase.storage.upload(): an APK is tens of MB on a
@@ -124,6 +125,7 @@ export function MemberAppForm({
     updateMemberAppLinks,
     {}
   )
+  useSuccessToast(state)
 
   const [androidUrl, setAndroidUrl] = useState(links.androidUrl)
   const [downloadUrl, setDownloadUrl] = useState(links.downloadUrl)
@@ -186,7 +188,8 @@ export function MemberAppForm({
       setPicked(null)
       setVersion('')
       if (fileInput.current) fileInput.current.value = ''
-      setUpload({ phase: 'done', message: result.success ?? 'Android app uploaded.' })
+      setUpload({ phase: 'idle' })
+      toast.success(result.success ?? 'Android app uploaded.')
       router.refresh()
     } catch (error) {
       setUpload({
@@ -200,7 +203,7 @@ export function MemberAppForm({
 
   return (
     <form action={formAction} className="flex flex-col gap-4">
-      <AuthFormMessage error={state.error} notice={state.success} />
+      <AuthFormMessage error={state.error} />
 
       <Card>
         <CardHeader>
@@ -322,11 +325,6 @@ export function MemberAppForm({
             )}
             {upload.phase === 'error' && (
               <p role="alert" className="text-sm text-destructive">
-                {upload.message}
-              </p>
-            )}
-            {upload.phase === 'done' && (
-              <p role="status" className="text-sm text-muted-foreground">
                 {upload.message}
               </p>
             )}

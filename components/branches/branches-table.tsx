@@ -1,6 +1,7 @@
 'use client'
 
 import { useActionState, useState } from 'react'
+import { toast } from 'sonner'
 
 import { setBranchStatusAction, type BranchFormState } from '@/app/(app)/branches/actions'
 import {
@@ -77,7 +78,10 @@ function StatusToggle({ branch }: { branch: BranchListRow }) {
   const [state, formAction, pending] = useActionState<BranchFormState, FormData>(
     async (prev, formData) => {
       const result = await setBranchStatusAction(prev, formData)
-      if (result.success) setOpen(false)
+      if (result.success) {
+        toast.success(result.success)
+        setOpen(false)
+      }
       return result
     },
     {}

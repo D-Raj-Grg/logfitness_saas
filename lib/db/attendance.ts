@@ -124,6 +124,39 @@ export async function checkOutMember(attendanceId: string) {
   }>(await supabase.rpc('check_out_member', { p_attendance_id: attendanceId }))
 }
 
+export type UndoCheckInReason =
+  | 'not_found'
+  | 'not_desk'
+  | 'not_today'
+  | 'checked_out'
+  | 'later_visit'
+  | 'not_yours'
+
+export async function undoCheckIn(attendanceId: string) {
+  const supabase = await createClient()
+
+  return unwrap<{ ok: boolean; reason: UndoCheckInReason | null }>(
+    await supabase.rpc('undo_check_in', { p_attendance_id: attendanceId })
+  )
+}
+
+/** The member's latest visit on the given gym day, or null. */
+export async function latestVisitOn(memberId: string, day: string) {
+  const supabase = await createClient()
+
+  const { data, error } = await supabase
+    .from('attendance')
+    .select('id, checked_in_at, checked_out_at, method, device_id, checked_in_by')
+    .eq('member_id', memberId)
+    .eq('attended_on', day)
+    .order('checked_in_at', { ascending: false })
+    .limit(1)
+    .maybeSingle()
+
+  if (error) throw error
+  return data
+}
+
 /** Who is in the building right now, newest arrival first. */
 export async function inGymNow(branchIds?: string[] | null) {
   const supabase = await createClient()

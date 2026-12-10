@@ -24,14 +24,19 @@ import { Button } from '@/components/ui/button'
  */
 export function AnnouncementRowActions({ id, title }: { id: string; title: string }) {
   const [open, setOpen] = useState(false)
+  // Success is toasted here, not from an effect: stopping removes this button
+  // in the same render the answer arrives.
   const [state, formAction, pending] = useActionState<AnnouncementState, FormData>(
-    stopAnnouncement,
+    async (previous, formData) => {
+      const result = await stopAnnouncement(previous, formData)
+      if (result.success) toast.success(result.success)
+      return result
+    },
     {}
   )
 
   useEffect(() => {
     if (state.error) toast.error(state.error)
-    if (state.success) toast.success(state.success)
   }, [state])
 
   // Closed by deriving rather than by setting state from the effect: once the

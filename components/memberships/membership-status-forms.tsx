@@ -1,6 +1,6 @@
 'use client'
 
-import { useActionState, useEffect, useState } from 'react'
+import { useActionState, useState } from 'react'
 
 import {
   adjustMembershipDates,
@@ -36,10 +36,23 @@ type Props = {
   onSuccess: (message: string, document?: { href: string; label: string }) => void
 }
 
-function useCloseOnSuccess(state: MembershipActionState, onSuccess: Props['onSuccess']) {
-  useEffect(() => {
-    if (state.success) onSuccess(state.success, state.document)
-  }, [state.success, state.document, onSuccess])
+/**
+ * Success is reported from inside the action, not from an effect: the result
+ * can take the form with it (a cancelled membership is no longer the current
+ * one), and an effect on an unmounted form never runs.
+ */
+function useMembershipAction(
+  action: (
+    state: MembershipActionState,
+    formData: FormData
+  ) => Promise<MembershipActionState>,
+  onSuccess: Props['onSuccess']
+) {
+  return useActionState<MembershipActionState, FormData>(async (prev, formData) => {
+    const result = await action(prev, formData)
+    if (result.success) onSuccess(result.success, result.document)
+    return result
+  }, {})
 }
 
 /**
@@ -65,11 +78,7 @@ export function FreezeForm({
 }) {
   const frozenUntil = addDays(today, days)
   const unit = days === 1 ? 'day' : 'days'
-  const [state, formAction, pending] = useActionState<MembershipActionState, FormData>(
-    freezeMembership,
-    {}
-  )
-  useCloseOnSuccess(state, onSuccess)
+  const [state, formAction, pending] = useMembershipAction(freezeMembership, onSuccess)
 
   return (
     <form action={formAction} className="flex flex-col gap-4">
@@ -122,11 +131,7 @@ export function UnfreezeForm({
   onSuccess,
   cancelButton,
 }: Props & { cancelButton: React.ReactNode }) {
-  const [state, formAction, pending] = useActionState<MembershipActionState, FormData>(
-    unfreezeMembership,
-    {}
-  )
-  useCloseOnSuccess(state, onSuccess)
+  const [state, formAction, pending] = useMembershipAction(unfreezeMembership, onSuccess)
 
   return (
     <form action={formAction} className="flex flex-col gap-4">
@@ -169,11 +174,7 @@ export function AdjustDiscountForm({
   const [newPrice, setNewPrice] = useState(rupees(currentTotal))
   const [discountReason, setDiscountReason] = useState<DiscountReason | ''>('')
   const [discountNote, setDiscountNote] = useState('')
-  const [state, formAction, pending] = useActionState<MembershipActionState, FormData>(
-    adjustMembershipDiscount,
-    {}
-  )
-  useCloseOnSuccess(state, onSuccess)
+  const [state, formAction, pending] = useMembershipAction(adjustMembershipDiscount, onSuccess)
 
   const nextTotal = paisaOrZero(newPrice)
   const discountPaisa = subtotalPaisa - nextTotal
@@ -284,11 +285,7 @@ export function AdjustDiscountForm({
 }
 
 export function CancelForm({ memberId, membershipId, onSuccess }: Props) {
-  const [state, formAction, pending] = useActionState<MembershipActionState, FormData>(
-    cancelMembership,
-    {}
-  )
-  useCloseOnSuccess(state, onSuccess)
+  const [state, formAction, pending] = useMembershipAction(cancelMembership, onSuccess)
 
   return (
     <form action={formAction} className="flex flex-col gap-4">
@@ -347,11 +344,7 @@ export function AdjustDatesForm({
 }) {
   const [startDate, setStartDate] = useState(currentStartDate)
   const [endDate, setEndDate] = useState(currentEndDate ?? '')
-  const [state, formAction, pending] = useActionState<MembershipActionState, FormData>(
-    adjustMembershipDates,
-    {}
-  )
-  useCloseOnSuccess(state, onSuccess)
+  const [state, formAction, pending] = useMembershipAction(adjustMembershipDates, onSuccess)
 
   /** The end follows the start, so the term the member paid for is preserved. */
   function changeStart(next: string) {

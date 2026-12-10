@@ -8,6 +8,7 @@ import { replyToThread, type PhoneActionState } from '@/app/(app)/phone/actions'
 import { PHONE_MAX_CHARS, SmsCounter } from '@/components/phone/sms-counter'
 import { Button } from '@/components/ui/button'
 import { Textarea } from '@/components/ui/textarea'
+import { useSuccessToast } from '@/hooks/use-success-toast'
 import { smsLength } from '@/lib/phone/sms-length'
 
 /**
@@ -36,6 +37,7 @@ export function ThreadComposer({ msisdn, canSend }: { msisdn: string; canSend: b
     seen.current = state
     if (state.error) toast.error(state.error)
   }, [state])
+  useSuccessToast(state)
 
   const chars = smsLength(body).chars
   const empty = body.trim().length === 0

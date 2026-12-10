@@ -1,6 +1,7 @@
 'use client'
 
 import { useState } from 'react'
+import { toast } from 'sonner'
 
 import { handleRenewalRequest, type MemberFormState } from '@/app/(app)/members/actions'
 import { AuthFormMessage, FieldError } from '@/components/auth/auth-form-message'
@@ -27,7 +28,12 @@ import { useDismissibleActionState } from '@/hooks/use-dismissible-action-state'
  */
 function MarkDoneButton({ requestId }: { requestId: string }) {
   const [state, formAction, pending] = useDismissibleActionState<MemberFormState>(
-    handleRenewalRequest,
+    async (prev, formData) => {
+      const result = await handleRenewalRequest(prev, formData)
+      // Toasted here: a closed request leaves the list, and this button with it.
+      if (result.success) toast.success(result.success)
+      return result
+    },
     {}
   )
   return (
@@ -48,7 +54,10 @@ function RejectDialog({ requestId, fullName }: { requestId: string; fullName: st
   const [state, formAction, pending, dismiss] = useDismissibleActionState<MemberFormState>(
     async (prev, formData) => {
       const result = await handleRenewalRequest(prev, formData)
-      if (result.success) setOpen(false)
+      if (result.success) {
+        toast.success(result.success)
+        setOpen(false)
+      }
       return result
     },
     {}

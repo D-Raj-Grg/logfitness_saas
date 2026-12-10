@@ -2,6 +2,7 @@
 
 import { Trash2 } from 'lucide-react'
 import { useActionState, useEffect, useRef } from 'react'
+import { toast } from 'sonner'
 
 import {
   addHoliday,
@@ -22,6 +23,7 @@ import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { formatDate } from '@/lib/format'
 import { WEEKDAYS, type OrgHoliday } from '@/lib/schedule'
+import { useSuccessToast } from '@/hooks/use-success-toast'
 
 const HELPER = "Members' attendance calendar shows these days as off instead of absent."
 
@@ -30,6 +32,7 @@ export function WeeklyOffForm({ weeklyOff }: { weeklyOff: number[] }) {
     saveWeeklyOff,
     {}
   )
+  useSuccessToast(state)
 
   return (
     <form action={formAction}>
@@ -41,7 +44,7 @@ export function WeeklyOffForm({ weeklyOff }: { weeklyOff: number[] }) {
           </CardDescription>
         </CardHeader>
         <CardContent className="flex flex-col gap-4">
-          <AuthFormMessage error={state.error} notice={state.success} />
+          <AuthFormMessage error={state.error} />
           <fieldset className="flex flex-wrap gap-x-6 gap-y-3">
             <legend className="sr-only">Days the gym is closed</legend>
             {WEEKDAYS.map((day) => (
@@ -70,7 +73,12 @@ export function WeeklyOffForm({ weeklyOff }: { weeklyOff: number[] }) {
 
 function HolidayRow({ holiday }: { holiday: OrgHoliday }) {
   const [state, formAction, pending] = useActionState<ScheduleFormState, FormData>(
-    removeHoliday,
+    // Toasted here: the row is gone by the time the result renders.
+    async (prev, formData) => {
+      const result = await removeHoliday(prev, formData)
+      if (result.success) toast.success(result.success)
+      return result
+    },
     {}
   )
 
@@ -105,6 +113,7 @@ export function HolidaysSection({ holidays }: { holidays: OrgHoliday[] }) {
     addHoliday,
     {}
   )
+  useSuccessToast(state)
   const formRef = useRef<HTMLFormElement>(null)
 
   // Clear the fields after a successful add so the next holiday starts empty.
@@ -122,7 +131,7 @@ export function HolidaysSection({ holidays }: { holidays: OrgHoliday[] }) {
       </CardHeader>
       <CardContent className="flex flex-col gap-4">
         <form ref={formRef} action={formAction} className="flex flex-col gap-3">
-          <AuthFormMessage error={state.error} notice={state.success} />
+          <AuthFormMessage error={state.error} />
           <div className="grid gap-3 sm:grid-cols-[11rem_1fr_auto] sm:items-start">
             <div className="flex flex-col gap-2">
               <Label htmlFor="holidayDate">Date</Label>

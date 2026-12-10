@@ -21,6 +21,7 @@ import {
   FEE_CHARGE_RULE_LABELS,
   type FeeChargeRule,
 } from '@/lib/validation/fees'
+import { useSuccessToast } from '@/hooks/use-success-toast'
 
 export type FeePlan = { id: string; name: string; is_active: boolean }
 
@@ -42,6 +43,7 @@ export function FeeForm({
     fee ? updateFee : createFee,
     {}
   )
+  useSuccessToast(state)
   const [chargeRule, setChargeRule] = useState<FeeChargeRule>(fee?.charge_rule ?? 'once')
   const [allPlans, setAllPlans] = useState(fee?.all_plans ?? true)
   const [selected, setSelected] = useState<string[]>(fee?.plan_ids ?? [])
@@ -59,7 +61,7 @@ export function FeeForm({
 
   return (
     <form action={formAction} className="flex flex-col gap-4">
-      <AuthFormMessage error={state.error} notice={state.success} />
+      <AuthFormMessage error={state.error} />
       {fee ? <input type="hidden" name="feeId" value={fee.id} /> : null}
 
       <div className="grid gap-4 sm:grid-cols-2">

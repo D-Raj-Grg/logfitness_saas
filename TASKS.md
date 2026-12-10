@@ -1919,6 +1919,18 @@ Order matters: the web code reads new columns, so the database goes first.
 - [x] Apply migration `20261211210000`, owner review, PR and merge
 - [ ] Click through signed in as owner, front desk and trainer
 
+## Ship: Compact screens, member profile, visitors (built 2026-12-11, branch `feat/compact-ui`)
+
+- [x] Less padding and radius; report links on top; chart blank space fixed
+- [x] Member profile: header actions, photo, vitals, visit calendar, timeline, follow-up notes (`member_notes` applied, RLS test passed)
+- [x] Undo check-in on the profile (`undo_check_in` applied, test passed); one-line check-in answer; softer input focus
+- [ ] Owner checks it signed in: check-in and undo, photo from a phone, add note and mark done
+- [ ] Undo on the Check-in screen too (RPC is ready), if wanted
+- [x] Toasts for saves across the app; member edit returns to profile
+- [x] Visitors call-back list, log call, edit, link already-members (`visitor_follow_up` applied; match function blocks other gyms)
+- [ ] Owner checks Visitors signed in: log a call, edit, mark joined
+- [x] Commit, PR and merge (asked 2026-12-11)
+
 ## Open questions (from the PRD)
 
 - [x] Which SMS/Viber gateway for Nepal, and cost per message at chain volume?

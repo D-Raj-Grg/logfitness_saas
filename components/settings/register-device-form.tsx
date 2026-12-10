@@ -16,6 +16,7 @@ import {
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { useDismissibleActionState } from '@/hooks/use-dismissible-action-state'
+import { useSuccessToast } from '@/hooks/use-success-toast'
 
 const selectClass =
   'h-9 w-full rounded-md border border-input bg-transparent px-3 text-sm shadow-xs outline-none focus-visible:ring-3 focus-visible:ring-ring/30'
@@ -75,6 +76,7 @@ export function RegisterDeviceForm({
     registerDevice,
     {}
   )
+  useSuccessToast(state)
   const showKey = state.key ?? null
 
   return (
@@ -89,7 +91,6 @@ export function RegisterDeviceForm({
       <CardContent className="flex flex-col gap-4">
         {showKey ? (
           <>
-            <AuthFormMessage notice={state.success} />
             <DeviceKeyReveal deviceKey={showKey} />
             <div>
               <Button type="button" onClick={dismiss}>

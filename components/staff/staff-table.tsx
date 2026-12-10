@@ -3,6 +3,7 @@
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import { useActionState } from 'react'
+import { toast } from 'sonner'
 
 import { setStaffStatus, type StaffFormState } from '@/app/(app)/staff/actions'
 import { Badge } from '@/components/ui/badge'
@@ -42,7 +43,14 @@ export const STATUS_LABELS: Record<StaffListRow['status'], string> = {
 
 export function StatusToggle({ row }: { row: StaffListRow }) {
   const [state, formAction, pending] = useActionState<StaffFormState, FormData>(
-    setStaffStatus,
+    async (prev, formData) => {
+      const result = await setStaffStatus(prev, formData)
+      if (result.success) {
+        const on = formData.get('status') === 'active'
+        toast.success(`${row.full_name} ${on ? 'reactivated' : 'deactivated'}.`)
+      }
+      return result
+    },
     {}
   )
 
