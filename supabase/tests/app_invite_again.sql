@@ -37,6 +37,12 @@ begin
   end;
 
   begin
+    perform public.invite_members_to_app_bulk('all_active', 'sms', 'reminder', '{{http://example.com}}', 0, 1);
+    v_out := v_out || ' braced_link=ALLOWED';
+  exception when others then v_out := v_out || ' braced_link=refused';
+  end;
+
+  begin
     perform public.invite_members_to_app_bulk('all_active', 'sms', 'reminder', 'www{{x}}.example.com', 0, 1);
     v_out := v_out || ' hidden_link=ALLOWED';
   exception when others then v_out := v_out || ' hidden_link=refused';

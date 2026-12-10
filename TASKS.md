@@ -1940,6 +1940,7 @@ Order matters: the web code reads new columns, so the database goes first.
 - [x] Invite again: audiences, PIN-free reminder, gap and batch (migration `20261212020000_app_invite_again`, applied; test `supabase/tests/app_invite_again.sql`)
 - [x] Review fixes: one bulk send at a time, hidden-link check, counts match what is sent (migration `20261212030000_app_invite_again_guards`)
 - [x] Commit, PR, merge (asked 2026-12-11)
+- [x] Security review: braces could carry a typed link; fixed in `20261212040000_app_invite_link_check` (applied)
 - [ ] Owner checks both boxes signed in on the live site
 
 ## Open questions (from the PRD)
