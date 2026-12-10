@@ -6,7 +6,7 @@ import { LiveRefresh } from '@/components/notifications/live-refresh'
 import { NotificationsTable } from '@/components/notifications/notifications-table'
 import { SmsRouteBanner } from '@/components/notifications/sms-route-banner'
 import { Badge } from '@/components/ui/badge'
-import { requireRole } from '@/lib/auth'
+import { requirePermission } from '@/lib/auth'
 import { listBranches } from '@/lib/db/branches'
 import { listDevices } from '@/lib/db/devices'
 import { listStaff } from '@/lib/db/staff'
@@ -23,6 +23,7 @@ import {
   NOTIFICATION_STATUSES,
   NOTIFICATION_STATUS_SHORT,
 } from '@/lib/notifications/labels'
+import { getMyPermissions } from '@/lib/permissions'
 import { resolveBranchScope } from '@/lib/scope'
 import { notificationListQuerySchema } from '@/lib/validation/notifications'
 
@@ -47,7 +48,8 @@ export default async function NotificationsPage({
 }) {
   // Owners and managers. The desk sells the renewal; it does not audit whether
   // the chain's SMS credits are running out.
-  const staff = await requireRole('owner', 'manager')
+  const staff = await requirePermission('notifications.view')
+  const canConfigure = (await getMyPermissions()).includes('settings.notifications')
   const raw = await searchParams
 
   const scope = await resolveBranchScope(raw, staff)
@@ -122,7 +124,7 @@ export default async function NotificationsPage({
             Every reminder the gym has sent, and what the gateway said back.
           </p>
         </div>
-        {staff.role === 'owner' ? (
+        {canConfigure ? (
           <Link
             href="/settings/notifications"
             className="text-sm font-medium underline underline-offset-4"
@@ -132,9 +134,9 @@ export default async function NotificationsPage({
         ) : null}
       </div>
 
-      {/* Owner-only: gateway rows are owner-only under RLS, and only the owner
-          can change the route. */}
-      {staff.role === 'owner' ? (
+      {/* settings.notifications (owner at most): gateway rows are owner-only
+          under RLS, and only the owner can change the route. */}
+      {canConfigure ? (
         <SmsRouteBanner
           orgId={staff.orgId}
           idle="Reminders are worked out every night but nothing goes out until it can."
@@ -171,7 +173,7 @@ export default async function NotificationsPage({
         branchNames={branchNames}
         staffNames={staffNames}
         deviceNames={deviceNames}
-        canAct={staff.role === 'owner' || staff.role === 'manager'}
+        canAct
       />
 
       <Pagination

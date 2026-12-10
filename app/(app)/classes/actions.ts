@@ -3,7 +3,7 @@
 import { revalidatePath } from 'next/cache'
 import { z } from 'zod'
 
-import { requireRole } from '@/lib/auth'
+import { requirePermission } from '@/lib/auth'
 import { listSessionBookings, type SessionBooking } from '@/lib/db/class-sessions'
 import { searchMembersForCheckIn } from '@/lib/db/members'
 import { rpcErrorMessage } from '@/lib/rpc-error'
@@ -22,7 +22,6 @@ export type ClassFormState = {
   fieldErrors?: Record<string, string[]>
 }
 
-const DESK = ['owner', 'manager', 'front_desk'] as const
 
 function classValues(formData: FormData) {
   return {
@@ -46,7 +45,7 @@ export async function createClass(
   _prev: ClassFormState,
   formData: FormData
 ): Promise<ClassFormState> {
-  const staff = await requireRole('owner', 'manager')
+  const staff = await requirePermission('classes.manage')
   const parsed = classSchema.safeParse(classValues(formData))
   if (!parsed.success) return { fieldErrors: z.flattenError(parsed.error).fieldErrors }
   const d = parsed.data
@@ -81,7 +80,7 @@ export async function updateClass(
   _prev: ClassFormState,
   formData: FormData
 ): Promise<ClassFormState> {
-  const staff = await requireRole('owner', 'manager')
+  const staff = await requirePermission('classes.manage')
   const parsed = updateClassSchema.safeParse({
     classId: formData.get('classId'),
     ...classValues(formData),
@@ -122,7 +121,7 @@ export async function rescheduleSession(input: {
   startsAt: string
   endsAt: string
 }): Promise<{ error?: string }> {
-  await requireRole('owner', 'manager')
+  await requirePermission('classes.manage')
   const parsed = rescheduleSchema.safeParse(input)
   if (!parsed.success) return { error: 'That time is not valid.' }
 
@@ -144,7 +143,7 @@ export async function rescheduleSession(input: {
 }
 
 export async function searchMembersForBooking(term: string) {
-  await requireRole(...DESK)
+  await requirePermission('classes.book')
   const parsed = z.string().trim().max(120).safeParse(term)
   if (!parsed.success || parsed.data.length < 2) return { members: [] }
   const rows = await searchMembersForCheckIn(parsed.data)
@@ -161,7 +160,7 @@ export async function searchMembersForBooking(term: string) {
 export async function loadSessionBookings(
   sessionId: string
 ): Promise<{ bookings: SessionBooking[]; error?: string }> {
-  await requireRole(...DESK, 'trainer')
+  await requirePermission('classes.view')
   const parsed = z.uuid().safeParse(sessionId)
   if (!parsed.success) return { bookings: [], error: 'Unknown session.' }
   try {
@@ -175,7 +174,7 @@ export async function bookMember(input: {
   sessionId: string
   memberId: string
 }): Promise<{ error?: string; status?: 'booked' | 'waitlisted' }> {
-  await requireRole(...DESK)
+  await requirePermission('classes.book')
   const parsed = bookSchema.safeParse(input)
   if (!parsed.success) return { error: 'Pick a member to book.' }
 
@@ -195,7 +194,7 @@ export async function cancelBooking(input: {
   bookingId: string
   reason?: string
 }): Promise<{ error?: string; promoted?: boolean }> {
-  await requireRole(...DESK)
+  await requirePermission('classes.book')
   const parsed = cancelBookingSchema.safeParse(input)
   if (!parsed.success) return { error: 'That booking could not be cancelled.' }
 

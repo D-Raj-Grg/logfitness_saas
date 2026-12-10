@@ -1,0 +1,11 @@
+-- Fix: staff.role_id was not writable by signed-in staff.
+--
+-- public.staff uses column-level INSERT/UPDATE grants for `authenticated`
+-- (auth_user_id is deliberately left out). 20261210100000_staff_permissions.sql
+-- added role_id without granting it, so inviting staff with a role or moving
+-- someone to another role from the console failed with "permission denied for
+-- table staff". Every write to role_id is judged by triggers -- a_staff_guard_edit
+-- (staff.edit, never your own role), a_staff_sync_role (same gym, derives
+-- staff.role), guard_staff_assignment (manager ceiling, last owner) -- and by
+-- the staff RLS policies, so the column grant is all that was missing.
+grant insert (role_id), update (role_id) on public.staff to authenticated;

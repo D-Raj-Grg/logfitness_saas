@@ -36,6 +36,7 @@ export function CheckInConsole({
   branchId,
   branchName,
   initialTerm,
+  canOpenMember = true,
 }: {
   /** Null when an owner is looking at every branch; the member's home branch is used then. */
   branchId: string | null
@@ -45,6 +46,8 @@ export function CheckInConsole({
    * the search is already narrowed to the person the desk was looking at.
    */
   initialTerm?: string
+  /** members.view: passed to the result banner so its links do not bounce. */
+  canOpenMember?: boolean
 }) {
   const [state, formAction, pending] = useActionState<CheckInActionState, FormData>(
     checkIn,
@@ -259,6 +262,7 @@ export function CheckInConsole({
           result={state.result}
           pending={pending}
           fieldErrors={state.fieldErrors}
+          canOpenMember={canOpenMember}
           onOverride={(reason) =>
             state.result
               ? submit(state.result.member.id, state.result.branch.id, reason)

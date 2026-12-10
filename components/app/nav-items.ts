@@ -20,31 +20,33 @@ import {
 } from 'lucide-react'
 import type { LucideIcon } from 'lucide-react'
 
-import type { StaffRole } from '@/lib/roles'
+import type { PermissionKey, Permissions } from '@/lib/permissions'
 
 export type NavItem = {
   title: string
   href: string
   icon: LucideIcon
-  roles: StaffRole[]
+  /** The key that shows this link; absent means every staff member sees it. */
+  permission?: PermissionKey
+  /** Hide the link when the viewer also holds this key (it is reachable another way). */
+  hiddenWith?: PermissionKey
   /** Which live count (if any) hangs on this link; the layout supplies the numbers. */
   badgeKey?: 'renewalRequests' | 'phone' | 'visitRequests'
 }
 
-const ALL_ROLES: StaffRole[] = ['owner', 'manager', 'front_desk', 'trainer']
-
 /**
- * Navigation is filtered by role for clarity, not for security. Access is
- * enforced by RLS in the database -- hiding a link protects nothing on its own.
+ * Navigation is filtered by permission for clarity, not for security. Access
+ * is enforced by requirePermission on every page and action, and by RLS in the
+ * database -- hiding a link protects nothing on its own.
  */
 export const NAV_ITEMS: NavItem[] = [
-  { title: 'Dashboard', href: '/', icon: LayoutDashboard, roles: ALL_ROLES },
-  { title: 'Check-in', href: '/check-in', icon: ScanLine, roles: ALL_ROLES },
+  { title: 'Dashboard', href: '/', icon: LayoutDashboard },
+  { title: 'Check-in', href: '/check-in', icon: ScanLine, permission: 'checkin.view' },
   {
     title: 'Visitors',
     href: '/visitors',
     icon: DoorOpen,
-    roles: ALL_ROLES,
+    permission: 'visitors.view',
     // Visits booked in the members' app that nobody has acted on yet.
     badgeKey: 'visitRequests',
   },
@@ -52,58 +54,28 @@ export const NAV_ITEMS: NavItem[] = [
     title: 'Members',
     href: '/members',
     icon: Users,
-    roles: ['owner', 'manager', 'front_desk'],
+    permission: 'members.view',
     badgeKey: 'renewalRequests',
   },
-  {
-    title: 'Payments',
-    href: '/payments',
-    icon: CreditCard,
-    roles: ['owner', 'manager', 'front_desk'],
-  },
-  {
-    title: 'Cards',
-    href: '/cards',
-    icon: IdCard,
-    roles: ['owner', 'manager', 'front_desk'],
-  },
-  { title: 'Classes', href: '/classes', icon: CalendarDays, roles: ALL_ROLES },
-  {
-    title: 'PT sessions',
-    href: '/pt',
-    icon: Dumbbell,
-    roles: ['owner', 'manager', 'front_desk', 'trainer'],
-  },
+  { title: 'Payments', href: '/payments', icon: CreditCard, permission: 'payments.view' },
+  { title: 'Cards', href: '/cards', icon: IdCard, permission: 'cards.view' },
+  { title: 'Classes', href: '/classes', icon: CalendarDays, permission: 'classes.view' },
+  { title: 'PT sessions', href: '/pt', icon: Dumbbell, permission: 'pt.view' },
   {
     title: 'My sessions',
     href: '/trainer-sessions',
     icon: UserCheck,
-    roles: ['trainer', 'manager', 'owner'],
+    permission: 'trainer_sessions.view',
   },
-  { title: 'Plans', href: '/plans', icon: Tags, roles: ['owner', 'manager'] },
-  {
-    title: 'Branches',
-    href: '/branches',
-    icon: Building2,
-    roles: ['owner'],
-  },
-  {
-    title: 'Staff',
-    href: '/staff',
-    icon: UsersRound,
-    roles: ['owner', 'manager'],
-  },
-  {
-    title: 'Reports',
-    href: '/reports',
-    icon: BarChart3,
-    roles: ['owner', 'manager'],
-  },
+  { title: 'Plans', href: '/plans', icon: Tags, permission: 'plans.manage' },
+  { title: 'Branches', href: '/branches', icon: Building2, permission: 'branches.manage' },
+  { title: 'Team', href: '/staff', icon: UsersRound, permission: 'staff.view' },
+  { title: 'Reports', href: '/reports', icon: BarChart3, permission: 'reports.view' },
   {
     title: 'Notifications',
     href: '/notifications',
     icon: Bell,
-    roles: ['owner', 'manager'],
+    permission: 'notifications.view',
   },
   // The gym SIM's inbox and call log. The desk never sees it: replies speak for
   // the gym, and forwarding is the owner's call.
@@ -111,25 +83,31 @@ export const NAV_ITEMS: NavItem[] = [
     title: 'Phone',
     href: '/phone',
     icon: MessageSquare,
-    roles: ['owner', 'manager'],
+    permission: 'phone.view',
     badgeKey: 'phone',
   },
   {
     title: 'Announcements',
     href: '/announcements',
     icon: Megaphone,
-    roles: ['owner', 'manager', 'front_desk'],
+    permission: 'announcements.send',
   },
-  { title: 'Settings', href: '/settings', icon: Settings, roles: ['owner'] },
-  // Managers cannot open Settings, but they may set the gym's days off.
+  { title: 'Settings', href: '/settings', icon: Settings, permission: 'settings.general' },
+  // Whoever may set the gym's days off but cannot open Settings (a manager, by
+  // default) gets the schedule as its own link; Settings already has the tab.
   {
     title: 'Gym schedule',
     href: '/settings/schedule',
     icon: CalendarOff,
-    roles: ['manager'],
+    permission: 'settings.schedule',
+    hiddenWith: 'settings.general',
   },
 ]
 
-export function navItemsForRole(role: StaffRole) {
-  return NAV_ITEMS.filter((item) => item.roles.includes(role))
+export function navItemsForPermissions(perms: Permissions) {
+  return NAV_ITEMS.filter(
+    (item) =>
+      (!item.permission || perms.includes(item.permission)) &&
+      !(item.hiddenWith && perms.includes(item.hiddenWith))
+  )
 }

@@ -130,11 +130,15 @@ function buildPorts(authHeader: string): Ports {
       if (error) return failHttp(error, status)
       const row = Array.isArray(data) ? data[0] : data
       if (!row) return ok(null)
+      // Fails closed: no answer about the permission is not a yes.
+      const allowed = await caller.rpc('has_permission', { _key: 'staff.edit' })
+      if (allowed.error) return failHttp(allowed.error, allowed.status)
       return ok({
         staffId: row.staff_id,
         orgId: row.org_id,
         role: row.role,
         branchIds: row.branch_ids ?? [],
+        canEditStaff: allowed.data === true,
       })
     },
 

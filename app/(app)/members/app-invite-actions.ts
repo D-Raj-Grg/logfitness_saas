@@ -2,7 +2,7 @@
 
 import { revalidatePath } from 'next/cache'
 
-import { requireRole } from '@/lib/auth'
+import { requirePermission } from '@/lib/auth'
 import {
   appInviteBulkCount as appInviteBulkCountRpc,
   inviteMemberToApp as inviteMemberToAppRpc,
@@ -19,7 +19,6 @@ import {
   appInviteSchema,
 } from '@/lib/validation/members'
 
-const DESK_ROLES = ['owner', 'manager', 'front_desk'] as const
 
 /**
  * The RPCs raise a sentence meant for the desk under these SQLSTATEs (no
@@ -41,7 +40,7 @@ export type InviteMemberToAppResult = { ok: true; to: string } | { ok?: never; e
 
 /** The invite as it would go out, PIN masked. Read-only; nothing is queued. */
 export async function previewAppInvite(input: unknown): Promise<AppInvitePreviewResult> {
-  await requireRole(...DESK_ROLES)
+  await requirePermission('members.app_invite')
 
   const parsed = appInviteSchema.safeParse(input)
   if (!parsed.success) {
@@ -60,7 +59,7 @@ export async function previewAppInvite(input: unknown): Promise<AppInvitePreview
  * destination comes back, for the toast -- never the PIN.
  */
 export async function inviteMemberToApp(input: unknown): Promise<InviteMemberToAppResult> {
-  await requireRole(...DESK_ROLES)
+  await requirePermission('members.app_invite')
 
   const parsed = appInviteSchema.safeParse(input)
   if (!parsed.success) {
@@ -79,7 +78,6 @@ export async function inviteMemberToApp(input: unknown): Promise<InviteMemberToA
   return { ok: true, to }
 }
 
-const BULK_ROLES = ['owner', 'manager'] as const
 
 export type AppInviteBulkCountResult =
   | { ok: true; count: AppInviteBulkCount }
@@ -91,7 +89,7 @@ export type AppInviteBulkResult =
 
 /** How many members a bulk invite would reach. Read-only. */
 export async function appInviteBulkCount(input: unknown): Promise<AppInviteBulkCountResult> {
-  await requireRole(...BULK_ROLES)
+  await requirePermission('members.app_invite_bulk')
   const parsed = appInviteBulkCountSchema.safeParse(input)
   if (!parsed.success) return { error: 'Choose who to invite.' }
   try {
@@ -103,7 +101,7 @@ export async function appInviteBulkCount(input: unknown): Promise<AppInviteBulkC
 
 /** Invite every eligible member; only counts come back, never a PIN. */
 export async function inviteMembersToAppBulk(input: unknown): Promise<AppInviteBulkResult> {
-  await requireRole(...BULK_ROLES)
+  await requirePermission('members.app_invite_bulk')
   const parsed = appInviteBulkSchema.safeParse(input)
   if (!parsed.success) {
     return { error: parsed.error.issues[0]?.message ?? 'That invite could not be read.' }

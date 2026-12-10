@@ -3,15 +3,15 @@
 import { revalidatePath } from 'next/cache'
 import { z } from 'zod'
 
-import { getCurrentStaff, requireRole } from '@/lib/auth'
+import { getCurrentStaff, requirePermission } from '@/lib/auth'
 import {
   dismissPinResetRequest as dismissPinResetRequestRpc,
   sendMemberPinSms as sendMemberPinSmsRpc,
 } from '@/lib/db/pin-reset-requests'
+import { getMyPermissions } from '@/lib/permissions'
 import { rpcErrorMessage } from '@/lib/rpc-error'
 import { createClient } from '@/lib/supabase/server'
 
-const DESK_ROLES = ['owner', 'manager', 'front_desk'] as const
 
 const idSchema = z.uuid()
 
@@ -32,7 +32,7 @@ function revalidateRequests() {
  * mobile on file, SMS not set up, member not found) is the error.
  */
 export async function sendMemberPinSms(memberId: string): Promise<SendMemberPinSmsResult> {
-  await requireRole(...DESK_ROLES)
+  await requirePermission('members.pin')
 
   const id = idSchema.safeParse(memberId)
   if (!id.success) return { error: 'That member could not be found.' }
@@ -50,7 +50,7 @@ export async function sendMemberPinSms(memberId: string): Promise<SendMemberPinS
 
 /** Close a pending PIN request without sending anything. */
 export async function dismissPinResetRequest(requestId: string): Promise<DismissPinResetResult> {
-  await requireRole(...DESK_ROLES)
+  await requirePermission('members.pin')
 
   const id = idSchema.safeParse(requestId)
   if (!id.success) return { error: 'That request could not be found.' }
@@ -77,7 +77,7 @@ export async function pinResetAlert(requestId: string): Promise<{ name: string }
   if (!id.success) return null
 
   const staff = await getCurrentStaff()
-  if (!staff || staff.role === 'trainer') return null
+  if (!staff || !(await getMyPermissions()).includes('members.view')) return null
 
   const supabase = await createClient()
   const { data: request } = await supabase

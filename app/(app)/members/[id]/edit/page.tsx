@@ -2,7 +2,7 @@ import Link from 'next/link'
 import { notFound } from 'next/navigation'
 
 import { MemberForm } from '@/components/members/member-form'
-import { requireRole } from '@/lib/auth'
+import { requirePermission } from '@/lib/auth'
 import { listBranches } from '@/lib/db/branches'
 import { getMember } from '@/lib/db/members'
 import { memberPhotoUrl } from '@/lib/db/photos'
@@ -12,7 +12,7 @@ export default async function EditMemberPage({
 }: {
   params: Promise<{ id: string }>
 }) {
-  const staff = await requireRole('owner', 'manager', 'front_desk')
+  const staff = await requirePermission('members.edit')
   const { id } = await params
 
   const [member, allBranches] = await Promise.all([getMember(id), listBranches()])

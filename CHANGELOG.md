@@ -17,6 +17,18 @@ Two conventions worth knowing while reading:
 
 ---
 
+## 2026-12-10 — Custom staff roles and permissions
+
+- **Roles:** an owner can make roles beyond owner / manager / front desk / trainer. Each is built on one of those four base roles, which stays the ceiling; a role can only switch permissions off inside it. The four built-in roles start with everything their base role allowed, so nothing changes until a role is edited. An owner always keeps Team and Roles.
+- **Database:** `permissions` (43 keys), `staff_roles`, `staff_role_permissions`, `staff.role_id` kept in step with `staff.role` by trigger; `get_my_permissions()`, `has_permission(key)`, `save_staff_role(...)`. Staff rows: inviting, role / status / branch changes need `staff.edit`; nobody changes their own role (migrations `20261210100000`..`100600`).
+- **Database:** permission checks inside `record_payment`, `renew_membership` (payments.collect), `refund_payment`, `reverse_payment`, `freeze_membership` / `unfreeze_membership`, `cancel_membership`, `adjust_membership_dates` / `adjust_membership_discount`, `send_member_notification`, `invite_members_to_app_bulk`, the four PIN RPCs and `create_card_stock_range`; service and cron callers are unaffected (migration `20261210100100`).
+- **Fix:** deleting an org was refused by the built-in-role guard; `staff.role_id` was not writable by signed-in staff.
+- **Gate:** `supabase/tests/staff_permissions.sql`.
+- **Password reset and account linking need `staff.edit`** (found while merging the provenance work): `link_staff_account_by_email` (migration `20261210100900`, applied) and the `staff-password-reset` Edge Function now refuse a manager whose custom role lacks it. The function change takes effect once it is redeployed; built-in roles are unaffected.
+- **Security:** `link_staff_account_by_email` let a token with no staff role (a members'-app login) through, because `null not in (...)` never raises. Refused now (migration `20261210101000`, applied).
+
+---
+
 ## 2026-12-10 — Staff logins carry their provenance (adopt-then-reset closed)
 
 - **Security (console and function):** "adopt, then reset" took over any login nobody had linked to staff. A manager can edit the email of an unlinked staff row, so they pointed it at an unreferenced auth user (a member-app login, a stray sign-up); the first *Reset password* linked that user to the row (it only sent a reset email), and the second passed the account check (email matches, no other staff or member on it) and wrote a password the manager chose. Now the database records **how** each link was made and a password is written only to a login the row's own person made or this flow created. Anything else gets the reset email, however clean the account looks.

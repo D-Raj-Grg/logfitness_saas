@@ -3,6 +3,7 @@
 import { z } from 'zod'
 
 import { getCurrentStaff } from '@/lib/auth'
+import { getMyPermissions } from '@/lib/permissions'
 import { createClient } from '@/lib/supabase/server'
 
 const memberIdSchema = z.uuid()
@@ -20,7 +21,7 @@ export async function renewalAlertMemberName(
   if (!parsed.success) return null
 
   const staff = await getCurrentStaff()
-  if (!staff || staff.role === 'trainer') return null
+  if (!staff || !(await getMyPermissions()).includes('members.view')) return null
 
   const supabase = await createClient()
   const { data } = await supabase

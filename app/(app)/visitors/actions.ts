@@ -3,7 +3,7 @@
 import { revalidatePath } from 'next/cache'
 import { z } from 'zod'
 
-import { requireRole, requireStaff } from '@/lib/auth'
+import { requirePermission } from '@/lib/auth'
 import {
   deleteVisitor as deleteVisitorRow,
   getVisitor,
@@ -81,7 +81,7 @@ async function createVisitorImpl(
   formData: FormData
 ): Promise<VisitorFormState> {
   // Every role, trainers included: a walk-in asks whoever is standing there.
-  const staff = await requireStaff()
+  const staff = await requirePermission('visitors.view')
 
   const parsed = visitorSchema.safeParse(readVisitorFields(formData))
 
@@ -137,7 +137,7 @@ export async function setVisitorStatus(
   _prevState: VisitorFormState,
   formData: FormData
 ): Promise<VisitorFormState> {
-  await requireStaff()
+  await requirePermission('visitors.view')
 
   const parsed = visitorStatusSchema.safeParse({
     visitorId: formData.get('visitorId'),
@@ -179,7 +179,7 @@ export async function markVisitorArrived(
   _prevState: VisitorFormState,
   formData: FormData
 ): Promise<VisitorFormState> {
-  await requireRole('owner', 'manager', 'front_desk')
+  await requirePermission('visitors.manage')
 
   const parsed = visitorIdSchema.safeParse({ visitorId: formData.get('visitorId') })
 
@@ -205,7 +205,7 @@ export async function deleteVisitor(
 ): Promise<VisitorFormState> {
   // Owner or manager in RLS too (managers at their own branches); the refusal
   // is restated here so it reads as a rule, not a write that touched nothing.
-  const staff = await requireStaff()
+  const staff = await requirePermission('visitors.manage')
 
   if (staff.role !== 'owner' && staff.role !== 'manager') {
     return { error: 'Only an owner or manager can delete a visitor record.' }

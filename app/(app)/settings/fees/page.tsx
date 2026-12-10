@@ -1,13 +1,13 @@
 import { NewFeeButton } from '@/components/settings/fee-dialog'
 import { FeesTable } from '@/components/settings/fees-table'
-import { requireRole } from '@/lib/auth'
+import { requirePermission } from '@/lib/auth'
 import { getFeeContext, listFees } from '@/lib/db/fees'
 import { listPlans } from '@/lib/db/plans'
 
 export default async function FeesPage() {
   // Owner-only: pricing the gym is the owner's call, and RLS lets nobody else
   // write a fee.
-  const staff = await requireRole('owner')
+  const staff = await requirePermission('settings.fees')
 
   const [fees, plans, feeContext] = await Promise.all([
     listFees(),

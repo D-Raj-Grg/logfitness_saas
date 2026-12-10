@@ -3,9 +3,10 @@ import Link from 'next/link'
 import { ClassesTable, NewClassButton } from '@/components/classes/classes-table'
 import type { ClassFormContext } from '@/components/classes/class-form'
 import { buttonVariants } from '@/components/ui/button'
-import { requireStaff } from '@/lib/auth'
+import { requirePermission } from '@/lib/auth'
 import { listBranches } from '@/lib/db/branches'
 import { listClasses, listTrainers } from '@/lib/db/classes'
+import { getMyPermissions } from '@/lib/permissions'
 import { resolveBranchScope } from '@/lib/scope'
 
 export default async function ClassesPage({
@@ -13,9 +14,9 @@ export default async function ClassesPage({
 }: {
   searchParams: Promise<{ [key: string]: string | string[] | undefined }>
 }) {
-  const staff = await requireStaff()
+  const staff = await requirePermission('classes.view')
   const scope = await resolveBranchScope(await searchParams, staff)
-  const canEdit = staff.role === 'owner' || staff.role === 'manager'
+  const canEdit = (await getMyPermissions()).includes('classes.manage')
 
   const [classes, branches, trainers] = await Promise.all([
     listClasses(scope.branchIds),

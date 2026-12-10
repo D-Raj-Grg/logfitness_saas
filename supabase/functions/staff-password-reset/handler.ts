@@ -37,6 +37,11 @@ export interface Actor {
   role: StaffRole
   /** An owner's is every branch in the org; a manager's is the branches they cover. */
   branchIds: string[]
+  /**
+   * Whether their role carries the `staff.edit` permission (`has_permission`,
+   * migration 20261210100000). A custom role can take it away from a manager.
+   */
+  canEditStaff: boolean
 }
 
 /** The staff row being reset, read through the caller's RLS. */
@@ -124,6 +129,7 @@ export interface Deps {
 export const MSG = {
   signIn: 'Sign in again to continue.',
   notAllowed: 'Only an owner or manager can reset a staff password.',
+  noPermission: 'Your role does not allow resetting staff passwords.',
   self: 'Change your own password from the sign-in page instead.',
   notFound: 'That staff member could not be found.',
   cannotReset: "You cannot reset that person's password.",
@@ -346,10 +352,12 @@ async function run(req: Request, deps: Deps): Promise<Response> {
     return refusePort('current_staff', who.error)
   }
   const actor = who.value
-  // `requireRole('owner', 'manager')` in the console.
+  // `requirePermission('staff.edit')` in the console: the base role is the
+  // ceiling, and a custom role may narrow it.
   if (!actor || (actor.role !== 'owner' && actor.role !== 'manager')) {
     return refuse(403, MSG.notAllowed)
   }
+  if (!actor.canEditStaff) return refuse(403, MSG.noPermission)
 
   // --- The body.
   const declared = req.headers.get('content-length')

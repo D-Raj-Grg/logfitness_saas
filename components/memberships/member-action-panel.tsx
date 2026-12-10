@@ -55,6 +55,7 @@ import {
   PAYMENT_METHOD_LABELS,
   membershipStatusTone,
 } from '@/lib/members'
+import type { Permissions } from '@/lib/permissions'
 
 type OpenDialog =
   | { kind: 'renew' }
@@ -99,6 +100,7 @@ export function MemberActionPanel({
   invoices,
   payments,
   staff,
+  perms,
   branches,
   checkedInMembershipIds,
   initialAction,
@@ -124,6 +126,8 @@ export function MemberActionPanel({
   invoices: Awaited<ReturnType<typeof listInvoicesForMember>>
   payments: Awaited<ReturnType<typeof listPaymentsForMember>>
   staff: CurrentStaff
+  /** The viewer's resolved permission keys; each button shows only with its key. */
+  perms: Permissions
   branches: Awaited<ReturnType<typeof listBranches>>
   /**
    * Memberships someone has already trained on. A start date that has visits
@@ -142,12 +146,18 @@ export function MemberActionPanel({
     { text: string; document?: { href: string; label: string } } | null
   >(null)
 
-  const canAct = staff.role !== 'trainer'
+  // One key per desk action, mirroring the Server Actions' requirePermission.
+  const canCollect = perms.includes('payments.collect')
+  const canRefund = perms.includes('payments.refund')
+  const canReverse = perms.includes('payments.reverse')
+  const canFreeze = perms.includes('memberships.freeze')
+  const canCancel = perms.includes('memberships.cancel')
   // Free days and money off are the same decision wearing different clothes:
   // both give away something already sold, so both sit with the people who
-  // answer for the branch's takings. The RPCs refuse anyone else even if this
-  // slips.
-  const canAdjustSale = staff.role === 'owner' || staff.role === 'manager'
+  // answer for the branch's takings (memberships.adjust: owner and managers at
+  // most). The RPCs refuse anyone else even if this slips.
+  const canAdjustSale = perms.includes('memberships.adjust')
+  const canAct = canCollect || canRefund || canReverse || canFreeze || canCancel || canAdjustSale
   const hasLeft = member.status === 'left'
 
   const current =
@@ -207,12 +217,12 @@ export function MemberActionPanel({
     if (!initialAction || !canAct) return null
     const allowed =
       initialAction === 'renew'
-        ? !hasLeft
+        ? canCollect && !hasLeft
         : initialAction === 'pay'
-          ? openInvoices.length > 0
+          ? canCollect && openInvoices.length > 0
           : initialAction === 'freeze'
-            ? freezeDays > 0 && current?.status === 'active'
-            : current?.status === 'frozen'
+            ? canFreeze && freezeDays > 0 && current?.status === 'active'
+            : canFreeze && current?.status === 'frozen'
     return allowed ? { kind: initialAction } : null
   })
 
@@ -369,22 +379,22 @@ export function MemberActionPanel({
             // Touch first: the same row of small desk buttons gets a taller
             // hit area on a phone, where this panel is the top of the page.
             <div className="flex flex-wrap gap-2 pt-1 [&_button]:h-9 sm:[&_button]:h-8">
-              {!hasLeft ? (
+              {canCollect && !hasLeft ? (
                 <Button size="sm" onClick={() => setOpen({ kind: 'renew' })}>
                   {isRenewal ? 'Renew' : 'Sell plan'}
                 </Button>
               ) : null}
-              {openInvoices.length > 0 ? (
+              {canCollect && openInvoices.length > 0 ? (
                 <Button size="sm" variant="outline" onClick={() => setOpen({ kind: 'pay' })}>
                   Record payment
                 </Button>
               ) : null}
-              {freezeDays > 0 && current?.status === 'active' ? (
+              {canFreeze && freezeDays > 0 && current?.status === 'active' ? (
                 <Button size="sm" variant="outline" onClick={() => setOpen({ kind: 'freeze' })}>
                   Freeze
                 </Button>
               ) : null}
-              {current?.status === 'frozen' ? (
+              {canFreeze && current?.status === 'frozen' ? (
                 <Button size="sm" variant="outline" onClick={() => setOpen({ kind: 'unfreeze' })}>
                   Unfreeze
                 </Button>
@@ -399,7 +409,7 @@ export function MemberActionPanel({
                   Adjust price
                 </Button>
               ) : null}
-              {current && (current.status === 'active' || current.status === 'frozen') ? (
+              {canCancel && current && (current.status === 'active' || current.status === 'frozen') ? (
                 <Button
                   size="sm"
                   variant="ghost"
@@ -474,22 +484,24 @@ export function MemberActionPanel({
                       {payment.kind === 'refund' ? 'Refund' : 'Never received'}: {payment.reason}
                     </span>
                   ) : null}
-                  {canAct && payment.kind === 'payment' && payment.amount_paisa > 0 ? (
+                  {(canRefund || canReverse) && payment.kind === 'payment' && payment.amount_paisa > 0 ? (
                     // Under the line, not beside it: next to the amount two
                     // buttons squeeze the method and the date into a sliver.
                     <span className="-ml-2.5 flex items-center">
-                      <Button
-                        size="xs"
-                        variant="ghost"
-                        className="h-8 text-muted-foreground sm:h-6"
-                        onClick={() => setOpen({ kind: 'refund', paymentId: payment.id })}
-                      >
-                        Refund
-                      </Button>
+                      {canRefund ? (
+                        <Button
+                          size="xs"
+                          variant="ghost"
+                          className="h-8 text-muted-foreground sm:h-6"
+                          onClick={() => setOpen({ kind: 'refund', paymentId: payment.id })}
+                        >
+                          Refund
+                        </Button>
+                      ) : null}
                       {/* Money that never arrived is not money given back, so
                           the two are different buttons and different rows on
                           the drawer sheet. */}
-                      {canAdjustSale ? (
+                      {canReverse ? (
                         <Button
                           size="xs"
                           variant="ghost"

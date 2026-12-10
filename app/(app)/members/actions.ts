@@ -4,7 +4,8 @@ import { revalidatePath } from 'next/cache'
 import { redirect } from 'next/navigation'
 import { z } from 'zod'
 
-import { requireRole } from '@/lib/auth'
+import { requirePermission } from '@/lib/auth'
+import { getMyPermissions } from '@/lib/permissions'
 import {
   archiveMember as archiveMemberRpc,
   deleteMember as deleteMemberRow,
@@ -228,7 +229,7 @@ async function createMemberImpl(
   _prevState: MemberFormState,
   formData: FormData
 ): Promise<MemberFormState> {
-  const staff = await requireRole('owner', 'manager', 'front_desk')
+  const staff = await requirePermission('members.edit')
 
   const parsed = memberSchema.safeParse(readMemberFields(formData))
   const sale = memberSaleSchema.safeParse(readSaleFields(formData))
@@ -258,6 +259,16 @@ async function createMemberImpl(
   }
 
   const selling = sale.data.sell
+
+  // register_member() hands a sale to renew_membership(), which needs
+  // payments.collect. Refuse here so the desk gets a plain answer instead of a
+  // database error, and nobody is half-registered.
+  if (selling && !(await getMyPermissions()).includes('payments.collect')) {
+    return {
+      error:
+        'You do not have permission to take payments. Register the member without a plan, and ask someone who can to sell it from their profile.',
+    }
+  }
 
   let result: RegisterMemberResult
   try {
@@ -340,7 +351,7 @@ async function updateMemberImpl(
   _prevState: MemberFormState,
   formData: FormData
 ): Promise<MemberFormState> {
-  const staff = await requireRole('owner', 'manager', 'front_desk')
+  const staff = await requirePermission('members.edit')
 
   const parsed = updateMemberSchema.safeParse({
     ...readMemberFields(formData),
@@ -416,7 +427,7 @@ export async function quickUpdateMember(
   _prevState: MemberFormState,
   formData: FormData
 ): Promise<MemberFormState> {
-  const staff = await requireRole('owner', 'manager', 'front_desk')
+  const staff = await requirePermission('members.edit')
 
   const parsed = memberQuickEditSchema.safeParse({
     memberId: formData.get('memberId'),
@@ -470,7 +481,7 @@ export async function markMemberLeft(
   _prevState: MemberFormState,
   formData: FormData
 ): Promise<MemberFormState> {
-  await requireRole('owner', 'manager', 'front_desk')
+  await requirePermission('members.edit')
 
   const parsed = memberLeaveSchema.safeParse({
     memberId: formData.get('memberId'),
@@ -497,7 +508,7 @@ export async function reactivateMember(
   _prevState: MemberFormState,
   formData: FormData
 ): Promise<MemberFormState> {
-  await requireRole('owner', 'manager', 'front_desk')
+  await requirePermission('members.edit')
 
   const parsed = memberIdSchema.safeParse({ memberId: formData.get('memberId') })
 
@@ -528,7 +539,7 @@ export async function archiveMember(
   _prevState: MemberFormState,
   formData: FormData
 ): Promise<MemberFormState> {
-  await requireRole('owner', 'manager', 'front_desk')
+  await requirePermission('members.edit')
 
   const parsed = memberArchiveSchema.safeParse({
     memberId: formData.get('memberId'),
@@ -555,7 +566,7 @@ export async function restoreMember(
   _prevState: MemberFormState,
   formData: FormData
 ): Promise<MemberFormState> {
-  await requireRole('owner', 'manager', 'front_desk')
+  await requirePermission('members.edit')
 
   const parsed = memberIdSchema.safeParse({ memberId: formData.get('memberId') })
 
@@ -576,7 +587,7 @@ export async function restoreMember(
 }
 
 /**
- * The irreversible one. requireRole keeps a non-owner out of the action, the
+ * The irreversible one. requirePermission('members.delete') keeps a non-owner out of the action, the
  * delete policy keeps them out of the row, and the typed name keeps the owner
  * from deleting the profile they merely had open. All three, because this
  * takes the member's payment history with it.
@@ -585,7 +596,7 @@ export async function deleteMember(
   _prevState: MemberFormState,
   formData: FormData
 ): Promise<MemberFormState> {
-  await requireRole('owner')
+  await requirePermission('members.delete')
 
   const parsed = memberDeleteSchema.safeParse({
     memberId: formData.get('memberId'),
@@ -646,7 +657,7 @@ export async function assignMemberCard(
   _prevState: MemberFormState,
   formData: FormData
 ): Promise<MemberFormState> {
-  await requireRole('owner', 'manager', 'front_desk')
+  await requirePermission('cards.view')
 
   const parsed = assignByCardNoSchema.safeParse({
     memberId: formData.get('memberId'),
@@ -681,7 +692,7 @@ export async function revokeMemberCard(
   _prevState: MemberFormState,
   formData: FormData
 ): Promise<MemberFormState> {
-  await requireRole('owner', 'manager', 'front_desk')
+  await requirePermission('cards.view')
 
   const parsed = revokeMemberCardSchema.safeParse({
     memberId: formData.get('memberId'),
@@ -711,7 +722,7 @@ export async function handleRenewalRequest(
   _prevState: MemberFormState,
   formData: FormData
 ): Promise<MemberFormState> {
-  await requireRole('owner', 'manager', 'front_desk')
+  await requirePermission('members.edit')
 
   const parsed = handleRenewalRequestSchema.safeParse({
     id: formData.get('requestId'),

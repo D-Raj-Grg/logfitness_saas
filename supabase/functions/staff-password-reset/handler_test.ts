@@ -61,12 +61,17 @@ const target = (over: Partial<Target> = {}): Target => ({
 
 // An owner's branch list is every branch in the org (current_staff() expands it);
 // a manager covers just BR1 unless a test says otherwise.
-const actor = (role: StaffRole = 'owner', branchIds?: string[]): Result<Actor> =>
+const actor = (
+  role: StaffRole = 'owner',
+  branchIds?: string[],
+  canEditStaff = true,
+): Result<Actor> =>
   ok({
     staffId: ACTOR_ID,
     orgId: ORG,
     role,
     branchIds: branchIds ?? (role === 'owner' ? [BR1, BR2, BR3] : [BR1]),
+    canEditStaff,
   })
 
 const cleanBinding: AccountBinding = { email: 'desk@gym.test', otherStaff: 0, members: 0 }
@@ -1097,4 +1102,14 @@ Deno.test('the password is in no response and no log line, even when a dependenc
       console.error = original
     }
   }
+})
+
+Deno.test('a manager whose role has no staff.edit is refused before anything else', async () => {
+  const { post, calls } = setup({ actor: actor('manager', [BR1], false) })
+
+  const { res, json } = await post({ staffId: TARGET_ID, password: PASSWORD })
+
+  assertEquals(res.status, 403)
+  assertEquals(json, { error: MSG.noPermission })
+  assertEquals(calls, ['currentStaff'])
 })

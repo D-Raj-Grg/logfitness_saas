@@ -15,38 +15,32 @@ import {
 import { Checkbox } from '@/components/ui/checkbox'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from '@/components/ui/select'
-import { ROLE_LABELS, assignableRoles, type StaffRole } from '@/lib/roles'
+import type { RoleChoice } from '@/components/staff/role-types'
+import { RoleSelect, branchHint } from '@/components/staff/role-select'
+import type { StaffRole } from '@/lib/roles'
 
 type Branch = { id: string; name: string }
 
-function branchHint(role: StaffRole) {
-  if (role === 'owner') return 'Owners see every branch, so there is nothing to assign.'
-  if (role === 'manager') return 'Pick every branch this manager runs.'
-  return 'Pick the one branch they work at.'
-}
-
 export function InviteStaffForm({
-  actorRole,
+  roles,
   branches,
 }: {
-  actorRole: StaffRole
+  /** Roles this actor may hand out, already filtered by assignableRoles. */
+  roles: RoleChoice[]
   branches: Branch[]
 }) {
   const [state, formAction, pending] = useActionState<StaffFormState, FormData>(
     inviteStaff,
     {}
   )
-  const [role, setRole] = useState<StaffRole>('front_desk')
+  const [picked, setPicked] = useState<RoleChoice | null>(
+    () =>
+      roles.find((r) => r.is_system && r.base_role === 'front_desk') ?? roles[0] ?? null
+  )
   const [selected, setSelected] = useState<string[]>([])
 
-  const roles = assignableRoles(actorRole)
+  // Branch rules follow the base role, whichever role sits on it.
+  const role: StaffRole = picked?.base_role ?? 'front_desk'
   const singleBranch = role === 'front_desk' || role === 'trainer'
 
   function toggleBranch(branchId: string, checked: boolean) {
@@ -58,8 +52,9 @@ export function InviteStaffForm({
     })
   }
 
-  function changeRole(value: StaffRole) {
-    setRole(value)
+  function changeRole(next: RoleChoice) {
+    setPicked(next)
+    const value = next.base_role
     // Owners are org-wide, and a role switch can invalidate the current picks.
     setSelected((current) =>
       value === 'owner' ? [] : current.slice(0, value === 'manager' ? current.length : 1)
@@ -99,24 +94,8 @@ export function InviteStaffForm({
 
             <div className="flex flex-col gap-2">
               <Label htmlFor="role">Role</Label>
-              <Select
-                name="role"
-                value={role}
-                onValueChange={(value) => changeRole(value as StaffRole)}
-              >
-                <SelectTrigger id="role" className="w-full">
-                  {/* Without children the trigger shows the raw enum value. */}
-                  <SelectValue>{ROLE_LABELS[role]}</SelectValue>
-                </SelectTrigger>
-                <SelectContent>
-                  {roles.map((value) => (
-                    <SelectItem key={value} value={value}>
-                      {ROLE_LABELS[value]}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-              <FieldError messages={state.fieldErrors?.role} />
+              <RoleSelect id="role" roles={roles} value={picked} onChange={changeRole} />
+              <FieldError messages={state.fieldErrors?.roleId ?? state.fieldErrors?.role} />
             </div>
           </div>
 

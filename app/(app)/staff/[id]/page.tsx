@@ -17,12 +17,14 @@ import {
   type StaffTabKey,
 } from '@/components/staff/staff-activity-tabs'
 import { StaffCardAccess } from '@/components/staff/staff-card-access'
+import { RoleChip } from '@/components/staff/role-chip'
+import type { RoleChoice } from '@/components/staff/role-types'
 import { STATUS_LABELS, StatusToggle, type StaffListRow } from '@/components/staff/staff-table'
 import { StatTile } from '@/components/app/stat-tile'
 import { Avatar, AvatarFallback } from '@/components/ui/avatar'
 import { Badge } from '@/components/ui/badge'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
-import { requireRole } from '@/lib/auth'
+import { requirePermission } from '@/lib/auth'
 import { listAttendance } from '@/lib/db/attendance'
 import { listBranches } from '@/lib/db/branches'
 import { listPtSessions } from '@/lib/db/pt'
@@ -46,7 +48,9 @@ import {
   todayInTimezone,
 } from '@/lib/format'
 import { lastVisitLabel } from '@/lib/last-visit'
+import { getMyPermissions } from '@/lib/permissions'
 import { ROLE_LABELS, assignableRoles } from '@/lib/roles'
+import { createClient } from '@/lib/supabase/server'
 
 type SearchParams = Record<string, string | string[] | undefined>
 
@@ -86,12 +90,36 @@ export default async function StaffProfilePage({
 }) {
   // RLS lets every staff role read every staff row, so this is the only thing
   // standing between a trainer and a colleague's contact details.
-  const actor = await requireRole('owner', 'manager')
+  const actor = await requirePermission('staff.view')
   const { id } = await params
   const query = await searchParams
+  const supabase = await createClient()
 
-  const [target, branches] = await Promise.all([getStaff(id), listBranches()])
+  const [target, branches, perms, rolesRes, roleIdRes] = await Promise.all([
+    getStaff(id),
+    listBranches(),
+    getMyPermissions(),
+    supabase
+      .from('staff_roles')
+      .select('id, name, color, base_role, is_system')
+      .eq('org_id', actor.orgId)
+      .order('name'),
+    // getStaff predates roles; role_id is read here rather than widening it.
+    supabase.from('staff').select('role_id').eq('id', id).eq('org_id', actor.orgId).maybeSingle(),
+  ])
   if (!target) notFound()
+  const canEditStaff = perms.includes('staff.edit')
+
+  const roles: RoleChoice[] = rolesRes.data ?? []
+  const roleId =
+    roleIdRes.data?.role_id ??
+    roles.find((r) => r.is_system && r.base_role === target.role)?.id ??
+    null
+  const heldRole = roles.find((r) => r.id === roleId)
+  const ceiling = assignableRoles(actor.role)
+  const assignable = roles
+    .filter((r) => ceiling.includes(r.base_role))
+    .sort((a, b) => Number(b.is_system) - Number(a.is_system))
 
   // A manager sees colleagues at their own branches. A foreign id is a 404,
   // not a refusal: the page should not confirm that someone exists elsewhere.
@@ -105,7 +133,7 @@ export default async function StaffProfilePage({
     notFound()
   }
   const isSelf = target.id === actor.staffId
-  const canEdit = !isSelf && assignableRoles(actor.role).includes(target.role)
+  const canEdit = canEditStaff && !isSelf && ceiling.includes(target.role)
   // Owners and managers are scoped by branch the same way every report is.
   const scope = actor.role === 'owner' ? null : actor.branchIds
   const branchNames = Object.fromEntries(branches.map((branch) => [branch.id, branch.name]))
@@ -116,6 +144,7 @@ export default async function StaffProfilePage({
     email: target.email,
     phone: target.phone,
     role: target.role,
+    role_id: roleId,
     branch_ids: target.branch_ids,
     status: target.status,
     accepted_at: target.accepted_at,
@@ -159,11 +188,12 @@ export default async function StaffProfilePage({
   // may card anyone, themselves included. Same rule assign_staff_card enforces,
   // so nobody is offered a button the database would refuse.
   const canManageCard =
-    actor.role === 'owner' ||
-    (!isSelf &&
-      target.role !== 'owner' &&
-      target.role !== 'manager' &&
-      target.branch_ids.some((branchId) => actor.branchIds.includes(branchId)))
+    canEditStaff &&
+    (actor.role === 'owner' ||
+      (!isSelf &&
+        target.role !== 'owner' &&
+        target.role !== 'manager' &&
+        target.branch_ids.some((branchId) => actor.branchIds.includes(branchId))))
 
   // The tile, the card panel and (when open) the Attendance tab all read from
   // these, so they are fetched once, together.
@@ -296,6 +326,12 @@ export default async function StaffProfilePage({
     )
   }
 
+  const roleLabel = heldRole ? (
+    <RoleChip name={heldRole.name} color={heldRole.color} />
+  ) : (
+    ROLE_LABELS[target.role]
+  )
+
   const branchLabel =
     target.role === 'owner'
       ? 'All branches'
@@ -322,7 +358,7 @@ export default async function StaffProfilePage({
               </Badge>
             </div>
             <p className="flex flex-wrap gap-x-3 text-sm text-muted-foreground">
-              <span>{ROLE_LABELS[target.role]}</span>
+              <span>{roleLabel}</span>
               <span>{target.email}</span>
               {target.phone ? <span>{target.phone}</span> : null}
               <span>{branchLabel}</span>
@@ -332,12 +368,13 @@ export default async function StaffProfilePage({
 
         {isSelf ? (
           <span className="text-sm text-muted-foreground">This is you</span>
-        ) : (
+        ) : !canEditStaff ? null : (
           <div className="flex flex-wrap items-center gap-2 print:hidden">
             {canEdit ? (
               <>
                 <EditStaffDialog
                   row={row}
+                  roles={assignable}
                   actorRole={actor.role}
                   actorBranchIds={actor.branchIds}
                   branches={branches}
@@ -356,7 +393,10 @@ export default async function StaffProfilePage({
         </CardHeader>
         <CardContent>
           <dl className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-            <Detail label="Role" value={ROLE_LABELS[target.role]} />
+            <Detail label="Role" value={roleLabel} />
+            {heldRole && !heldRole.is_system ? (
+              <Detail label="Base role" value={ROLE_LABELS[target.role]} />
+            ) : null}
             <Detail label="Email" value={target.email} />
             <Detail label="Phone" value={target.phone} />
             <Detail label="Branches" value={branchLabel} />

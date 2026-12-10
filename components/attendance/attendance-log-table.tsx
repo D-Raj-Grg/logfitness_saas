@@ -21,6 +21,7 @@ export function AttendanceLogTable({
   showBranch,
   showDate = false,
   showOut = true,
+  canOpenMember = true,
 }: {
   rows: AttendanceDetailRow[]
   /** Owners looking at every branch need the column; a single branch does not. */
@@ -29,6 +30,8 @@ export function AttendanceLogTable({
   showDate?: boolean
   /** Hidden for gyms that do not record check-out: the column would be empty dashes. */
   showOut?: boolean
+  /** members.view: without it the name is plain text, not a link that bounces. */
+  canOpenMember?: boolean
 }) {
   if (rows.length === 0) {
     return (
@@ -71,12 +74,16 @@ export function AttendanceLogTable({
                 </TableCell>
               ) : null}
               <TableCell>
-                <Link
-                  href={`/members/${row.member_id}`}
-                  className="font-medium underline-offset-4 hover:underline"
-                >
-                  {row.full_name}
-                </Link>
+                {canOpenMember ? (
+                  <Link
+                    href={`/members/${row.member_id}`}
+                    className="font-medium underline-offset-4 hover:underline"
+                  >
+                    {row.full_name}
+                  </Link>
+                ) : (
+                  <span className="font-medium">{row.full_name}</span>
+                )}
                 <span className="block font-mono text-xs text-muted-foreground">
                   {row.member_code}
                 </span>

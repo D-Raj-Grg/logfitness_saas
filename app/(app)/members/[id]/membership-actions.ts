@@ -3,7 +3,7 @@
 import { revalidatePath } from 'next/cache'
 import { z } from 'zod'
 
-import { requireRole } from '@/lib/auth'
+import { requirePermission } from '@/lib/auth'
 import {
   adjustMembershipDates as adjustMembershipDatesRow,
   adjustMembershipDiscount as adjustMembershipDiscountRow,
@@ -45,7 +45,6 @@ export type MembershipActionState = {
   document?: { href: string; label: string }
 }
 
-const CASHIER_ROLES = ['owner', 'manager', 'front_desk'] as const
 
 function revalidateMember(memberId: string) {
   revalidatePath(`/members/${memberId}`)
@@ -65,7 +64,7 @@ function optional(formData: FormData, key: string) {
  * changes. A read, but exposed as an action so the panel needs no route.
  */
 export async function loadPlansForBranch(branchId: string) {
-  const staff = await requireRole(...CASHIER_ROLES)
+  const staff = await requirePermission('payments.collect')
 
   const empty = {
     plans: [],
@@ -121,7 +120,7 @@ export async function renewMembership(
   _prevState: MembershipActionState,
   formData: FormData
 ): Promise<MembershipActionState> {
-  const staff = await requireRole(...CASHIER_ROLES)
+  const staff = await requirePermission('payments.collect')
 
   const parsed = renewMembershipSchema.safeParse({
     memberId: formData.get('memberId'),
@@ -183,7 +182,7 @@ export async function recordPayment(
   _prevState: MembershipActionState,
   formData: FormData
 ): Promise<MembershipActionState> {
-  await requireRole(...CASHIER_ROLES)
+  await requirePermission('payments.collect')
 
   const memberId = z.uuid().safeParse(formData.get('memberId'))
 
@@ -221,7 +220,7 @@ export async function refundPayment(
   _prevState: MembershipActionState,
   formData: FormData
 ): Promise<MembershipActionState> {
-  await requireRole(...CASHIER_ROLES)
+  await requirePermission('payments.refund')
 
   const memberId = z.uuid().safeParse(formData.get('memberId'))
 
@@ -259,7 +258,7 @@ export async function freezeMembership(
   _prevState: MembershipActionState,
   formData: FormData
 ): Promise<MembershipActionState> {
-  await requireRole(...CASHIER_ROLES)
+  await requirePermission('memberships.freeze')
 
   const memberId = z.uuid().safeParse(formData.get('memberId'))
 
@@ -296,7 +295,7 @@ export async function unfreezeMembership(
   _prevState: MembershipActionState,
   formData: FormData
 ): Promise<MembershipActionState> {
-  await requireRole(...CASHIER_ROLES)
+  await requirePermission('memberships.freeze')
 
   const memberId = z.uuid().safeParse(formData.get('memberId'))
 
@@ -330,7 +329,7 @@ export async function cancelMembership(
   _prevState: MembershipActionState,
   formData: FormData
 ): Promise<MembershipActionState> {
-  await requireRole(...CASHIER_ROLES)
+  await requirePermission('memberships.cancel')
 
   const memberId = z.uuid().safeParse(formData.get('memberId'))
 
@@ -364,7 +363,7 @@ export async function adjustMembershipDates(
   _prevState: MembershipActionState,
   formData: FormData
 ): Promise<MembershipActionState> {
-  await requireRole('owner', 'manager')
+  await requirePermission('memberships.adjust')
 
   const memberId = z.uuid().safeParse(formData.get('memberId'))
 
@@ -425,7 +424,7 @@ export async function adjustMembershipDiscount(
   _prevState: MembershipActionState,
   formData: FormData
 ): Promise<MembershipActionState> {
-  await requireRole('owner', 'manager')
+  await requirePermission('memberships.adjust')
 
   const memberId = z.uuid().safeParse(formData.get('memberId'))
 
@@ -473,7 +472,7 @@ export async function reversePayment(
   _prevState: MembershipActionState,
   formData: FormData
 ): Promise<MembershipActionState> {
-  await requireRole('owner', 'manager')
+  await requirePermission('payments.reverse')
 
   const memberId = z.uuid().safeParse(formData.get('memberId'))
 

@@ -3,7 +3,7 @@
 import { revalidatePath } from 'next/cache'
 import { z } from 'zod'
 
-import { requireRole } from '@/lib/auth'
+import { requirePermission } from '@/lib/auth'
 import { cardLabel, formatCardNo, parseCardNo } from '@/lib/cards/card-no'
 import {
   assignCardStockToMember,
@@ -27,9 +27,6 @@ export type CardFormState = {
   fieldErrors?: Record<string, string[] | undefined>
 }
 
-const DESK_ROLES = ['owner', 'manager', 'front_desk'] as const
-const NUMBERING_ROLES = ['owner', 'manager'] as const
-
 /** Every screen that shows a card's number or holder. */
 function revalidateCardViews(memberId?: string) {
   revalidatePath('/cards')
@@ -46,7 +43,7 @@ export async function createCardStockRange(
   _prevState: CardFormState,
   formData: FormData
 ): Promise<CardFormState> {
-  await requireRole(...NUMBERING_ROLES)
+  await requirePermission('cards.numbering')
 
   const parsed = createRangeSchema.safeParse({
     from: formData.get('from'),
@@ -77,7 +74,7 @@ export async function linkCardStockUid(
   _prevState: CardFormState,
   formData: FormData
 ): Promise<CardFormState> {
-  await requireRole(...DESK_ROLES)
+  await requirePermission('cards.view')
 
   const parsed = linkUidSchema.safeParse({
     cardNo: formData.get('cardNo') ?? '',
@@ -102,7 +99,7 @@ export async function setCardStockStatus(
   _prevState: CardFormState,
   formData: FormData
 ): Promise<CardFormState> {
-  await requireRole(...DESK_ROLES)
+  await requirePermission('cards.view')
 
   const parsed = stockStatusSchema.safeParse({
     cardNo: formData.get('cardNo') ?? '',
@@ -137,7 +134,7 @@ export async function assignCardToMember(
   _prevState: CardFormState,
   formData: FormData
 ): Promise<CardFormState> {
-  await requireRole(...DESK_ROLES)
+  await requirePermission('cards.view')
 
   const parsed = assignByCardNoSchema.safeParse({
     memberId: formData.get('memberId'),
@@ -184,7 +181,7 @@ export type CardMemberHit = {
  * action so it runs under the caller's RLS, like the check-in box's search.
  */
 export async function searchMembersForCard(term: string): Promise<{ members: CardMemberHit[] }> {
-  await requireRole(...DESK_ROLES)
+  await requirePermission('cards.view')
 
   const parsed = z.string().trim().max(120).safeParse(term)
   if (!parsed.success || parsed.data.length < 2) return { members: [] }
@@ -223,7 +220,7 @@ export type CardStockLookup =
  * desk role may ask; the view is already limited to the caller's org.
  */
 export async function lookupCardStock(text: string): Promise<CardStockLookup | null> {
-  await requireRole(...DESK_ROLES)
+  await requirePermission('cards.view')
 
   const cardNo = parseCardNo(z.string().max(20).catch('').parse(text))
   if (cardNo === null) return null

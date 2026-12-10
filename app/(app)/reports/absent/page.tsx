@@ -4,7 +4,7 @@ import { TableSkeleton } from '@/components/app/skeletons'
 import { AbsentFilters } from '@/components/attendance/absent-filters'
 import { AbsentMembersTable } from '@/components/attendance/absent-members-table'
 import { CsvLink } from '@/components/reports/csv-link'
-import { requireRole } from '@/lib/auth'
+import { requirePermission } from '@/lib/auth'
 import { absentMembers } from '@/lib/db/attendance'
 import { resolveBranchScope } from '@/lib/scope'
 import { absentQuerySchema } from '@/lib/validation/attendance'
@@ -25,7 +25,7 @@ export default async function AbsentMembersPage({
 }: {
   searchParams: SearchParams
 }) {
-  const staff = await requireRole('owner', 'manager')
+  const staff = await requirePermission('reports.view')
   const params = await searchParams
   const scope = await resolveBranchScope(params, staff)
 

@@ -7,11 +7,11 @@ import {
   CardHeader,
   CardTitle,
 } from '@/components/ui/card'
-import { requireRole } from '@/lib/auth'
+import { requirePermission } from '@/lib/auth'
 import { listBranches } from '@/lib/db/branches'
 
 export default async function BranchesPage() {
-  await requireRole('owner')
+  await requirePermission('branches.manage')
 
   const branches = await listBranches()
 

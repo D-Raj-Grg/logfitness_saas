@@ -10,7 +10,7 @@ import {
   TableHeader,
   TableRow,
 } from '@/components/ui/table'
-import { requireRole } from '@/lib/auth'
+import { requirePermission } from '@/lib/auth'
 import { planMix } from '@/lib/db/reports'
 import { formatMoney } from '@/lib/format'
 import { resolveBranchScope } from '@/lib/scope'
@@ -20,7 +20,7 @@ export default async function PlanMixPage({
 }: {
   searchParams: Promise<Record<string, string | string[] | undefined>>
 }) {
-  const staff = await requireRole('owner', 'manager')
+  const staff = await requirePermission('reports.view')
   const params = await searchParams
   const scope = await resolveBranchScope(params, staff)
 

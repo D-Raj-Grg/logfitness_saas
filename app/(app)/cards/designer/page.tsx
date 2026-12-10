@@ -1,7 +1,7 @@
 import Link from 'next/link'
 
 import { CardStudio, type StudioBatch, type StudioDesign } from '@/components/cards/card-studio'
-import { requireRole } from '@/lib/auth'
+import { requirePermission } from '@/lib/auth'
 import { resolveBalanceBase } from '@/lib/cards/balance-link'
 import { DEFAULT_PLACEMENT, placementFrom } from '@/lib/cards/card-design'
 import { listCardBatches, listCardDesigns, nextFreeCardNo, signedTemplateUrls } from '@/lib/db/card-designs'
@@ -18,7 +18,7 @@ const TEMPLATE_URL_TTL_SECONDS = 60 * 60
  * check.
  */
 export default async function CardDesignerPage() {
-  const staff = await requireRole('owner', 'manager')
+  const staff = await requirePermission('cards.designer')
 
   const [designRows, batchRows, nextNo, org] = await Promise.all([
     listCardDesigns(),

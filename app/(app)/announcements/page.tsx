@@ -3,10 +3,11 @@ import { AnnouncementsTable } from '@/components/announcements/announcements-tab
 import { Pagination } from '@/components/app/pagination'
 import { LiveRefresh } from '@/components/notifications/live-refresh'
 import { SmsRouteBanner } from '@/components/notifications/sms-route-banner'
-import { requireRole } from '@/lib/auth'
+import { requirePermission } from '@/lib/auth'
 import { listAnnouncements } from '@/lib/db/announcements'
 import { listBranches } from '@/lib/db/branches'
 import { smsModemRemainingToday } from '@/lib/db/sms-modem'
+import { getMyPermissions } from '@/lib/permissions'
 import { announcementListQuerySchema } from '@/lib/validation/announcements'
 
 function first(value: string | string[] | undefined) {
@@ -22,7 +23,8 @@ export default async function AnnouncementsPage({
   // SMS credit on hundreds of messages at once, but the desk is who is there
   // when the gym has to say it is shut, and the database bounds a desk to its
   // own branches. A trainer is still refused, by `jwt_can_announce()` and here.
-  const staff = await requireRole('owner', 'manager', 'front_desk')
+  const staff = await requirePermission('announcements.send')
+  const canSeeRoute = (await getMyPermissions()).includes('settings.notifications')
   const raw = await searchParams
 
   const parsed = announcementListQuerySchema.safeParse({
@@ -64,7 +66,7 @@ export default async function AnnouncementsPage({
         />
       </div>
 
-      {staff.role === 'owner' ? (
+      {canSeeRoute ? (
         <SmsRouteBanner
           orgId={staff.orgId}
           idle="An announcement can be written and queued, but nothing leaves the building until it can."

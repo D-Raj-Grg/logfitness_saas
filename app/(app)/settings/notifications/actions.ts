@@ -3,7 +3,7 @@
 import { revalidatePath } from 'next/cache'
 import { z } from 'zod'
 
-import { requireRole } from '@/lib/auth'
+import { requirePermission } from '@/lib/auth'
 import {
   clearNotificationCredential,
   deleteNotificationProvider,
@@ -147,7 +147,7 @@ export async function saveNotificationProvider(
   _prevState: NotificationSettingsState,
   formData: FormData
 ): Promise<NotificationSettingsState> {
-  const staff = await requireRole('owner')
+  const staff = await requirePermission('settings.notifications')
 
   const parsed = notificationProviderFormSchema.safeParse(providerFormValues(formData))
   if (!parsed.success) {
@@ -205,7 +205,7 @@ export async function setProviderActive(
   providerId: string,
   active: boolean
 ): Promise<ToggleResult> {
-  await requireRole('owner')
+  await requirePermission('settings.notifications')
 
   const parsed = providerActiveSchema.safeParse({ providerId, active })
   if (!parsed.success) return { error: 'That gateway does not exist.' }
@@ -226,7 +226,7 @@ export async function removeNotificationProvider(
   _prevState: NotificationSettingsState,
   formData: FormData
 ): Promise<NotificationSettingsState> {
-  await requireRole('owner')
+  await requirePermission('settings.notifications')
 
   const parsed = z.object({ providerId: z.uuid() }).safeParse({
     providerId: formData.get('providerId'),
@@ -249,7 +249,7 @@ export async function forgetNotificationToken(
   _prevState: NotificationSettingsState,
   formData: FormData
 ): Promise<NotificationSettingsState> {
-  await requireRole('owner')
+  await requirePermission('settings.notifications')
 
   const parsed = z.object({ providerId: z.uuid() }).safeParse({
     providerId: formData.get('providerId'),
@@ -271,7 +271,7 @@ export async function setNotificationRuleEnabled(
   ruleId: string,
   enabled: boolean
 ): Promise<ToggleResult> {
-  await requireRole('owner')
+  await requirePermission('settings.notifications')
 
   const parsed = notificationRuleEnabledSchema.safeParse({ ruleId, enabled })
   if (!parsed.success) return { error: 'That message does not exist.' }
@@ -296,7 +296,7 @@ export async function saveNotificationRuleFields(input: {
   minAmount?: number
   repeatAfterDays?: number
 }): Promise<ToggleResult> {
-  await requireRole('owner')
+  await requirePermission('settings.notifications')
 
   const parsed = notificationRuleFieldsSchema.safeParse(input)
   if (!parsed.success) {
@@ -323,7 +323,7 @@ export async function saveNotificationTemplate(
   _prevState: NotificationSettingsState,
   formData: FormData
 ): Promise<NotificationSettingsState> {
-  const staff = await requireRole('owner')
+  const staff = await requirePermission('settings.notifications')
 
   const parsed = notificationTemplateFormSchema.safeParse({
     event: formData.get('event'),
@@ -360,7 +360,7 @@ export async function resetNotificationTemplate(
   _prevState: NotificationSettingsState,
   formData: FormData
 ): Promise<NotificationSettingsState> {
-  await requireRole('owner')
+  await requirePermission('settings.notifications')
 
   const parsed = z.object({ templateId: z.uuid() }).safeParse({
     templateId: formData.get('templateId'),
@@ -387,7 +387,7 @@ export async function sendTestNotification(
   _prevState: NotificationSettingsState,
   formData: FormData
 ): Promise<NotificationSettingsState> {
-  const staff = await requireRole('owner')
+  const staff = await requirePermission('settings.notifications')
 
   const parsed = notificationTestSendSchema.safeParse({
     channel: formData.get('channel'),
@@ -439,7 +439,7 @@ export async function sendTestNotification(
 export async function startGatewayBalanceCheck(
   providerId: string
 ): Promise<{ error?: string }> {
-  await requireRole('owner')
+  await requirePermission('settings.notifications')
 
   const parsed = z.uuid().safeParse(providerId)
   if (!parsed.success) return { error: 'That gateway does not exist.' }
@@ -455,7 +455,7 @@ export async function startGatewayBalanceCheck(
 export async function pollGatewayBalance(
   providerId: string
 ): Promise<GatewayBalance & { error: string | null }> {
-  await requireRole('owner')
+  await requirePermission('settings.notifications')
 
   const parsed = z.uuid().safeParse(providerId)
   if (!parsed.success) {
@@ -474,7 +474,6 @@ export async function pollGatewayBalance(
 // every SMS of the org, so routing is the owner's call (migration 20261206120500).
 // --------------------------------------------------------------------------
 
-const MODEM_ROLES = ['owner'] as const
 
 const MODEM_FIELD_LABELS: Record<string, string> = {
   dailyLimit: 'Daily limit',
@@ -488,7 +487,7 @@ export async function saveSmsModemSettings(
   _prevState: NotificationSettingsState,
   formData: FormData
 ): Promise<NotificationSettingsState> {
-  await requireRole(...MODEM_ROLES)
+  await requirePermission('settings.notifications')
 
   const parsed = smsModemSettingsSchema.safeParse({
     deviceId: formData.get('deviceId'),
@@ -523,7 +522,7 @@ export async function setSmsModemEnabled(
   deviceId: string,
   enabled: boolean
 ): Promise<ToggleResult> {
-  await requireRole(...MODEM_ROLES)
+  await requirePermission('settings.notifications')
 
   const parsed = smsModemEnabledSchema.safeParse({ deviceId, enabled })
   if (!parsed.success) return { error: 'That device does not exist.' }
@@ -553,7 +552,7 @@ export async function setSmsModemEnabled(
 // --------------------------------------------------------------------------
 
 export async function setSmsRoute(route: string): Promise<ToggleResult> {
-  await requireRole('owner')
+  await requirePermission('settings.notifications')
 
   const parsed = smsRouteSchema.safeParse(route)
   if (!parsed.success) return { error: 'Pick SIM or Gateway.' }
@@ -579,7 +578,7 @@ export async function saveSmsRetryPolicy(input: {
   retryMax?: number
   giveUpHours?: number
 }): Promise<ToggleResult> {
-  await requireRole('owner')
+  await requirePermission('settings.notifications')
 
   const parsed = smsRetryPolicySchema.safeParse(input)
   if (!parsed.success) {
@@ -608,7 +607,7 @@ export async function saveSmsRetryPolicy(input: {
 export async function queueSmsModemCommand(
   input: unknown
 ): Promise<{ command?: DeviceCommandView; error?: string }> {
-  await requireRole(...MODEM_ROLES)
+  await requirePermission('settings.notifications')
 
   const parsed = smsModemCommandSchema.safeParse(input)
   if (!parsed.success) {
@@ -632,7 +631,7 @@ export async function queueSmsModemCommand(
 export async function pollDeviceCommand(
   commandId: string
 ): Promise<{ command: DeviceCommandView | null; error?: string }> {
-  await requireRole(...MODEM_ROLES)
+  await requirePermission('settings.notifications')
 
   const parsed = z.uuid().safeParse(commandId)
   if (!parsed.success) return { command: null, error: 'That command does not exist.' }
@@ -650,7 +649,7 @@ export async function pollDeviceCommand(
 export async function loadSendNowPreview(
   event: unknown
 ): Promise<{ preview?: SendNowPreview; error?: string }> {
-  await requireRole('owner')
+  await requirePermission('settings.notifications')
   const parsed = sendNowEventSchema.safeParse(event)
   if (!parsed.success) return { error: 'Unknown message.' }
   try {
@@ -663,7 +662,7 @@ export async function loadSendNowPreview(
 export async function runSendNow(
   input: unknown
 ): Promise<{ result?: SendNowResult; error?: string }> {
-  await requireRole('owner')
+  await requirePermission('settings.notifications')
   const parsed = sendNowSchema.safeParse(input)
   if (!parsed.success) return { error: 'Unknown message.' }
   try {
@@ -676,7 +675,7 @@ export async function runSendNow(
 }
 
 export async function sendNowTest(input: unknown): Promise<{ ok?: true; error?: string }> {
-  await requireRole('owner')
+  await requirePermission('settings.notifications')
   const parsed = sendNowTestSchema.safeParse(input)
   if (!parsed.success) {
     return { error: parsed.error.issues[0]?.message ?? 'Check the number.' }

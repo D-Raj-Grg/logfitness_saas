@@ -16,11 +16,14 @@ export function InGymNow({
   rows,
   photoUrls,
   canCheckOut,
+  canOpenMember = true,
 }: {
   rows: Row[]
   /** Signed URLs keyed by storage path, minted once for the whole page. */
   photoUrls: Record<string, string>
   canCheckOut: boolean
+  /** members.view: without it the name is plain text, not a link that bounces. */
+  canOpenMember?: boolean
 }) {
   if (rows.length === 0) {
     return (
@@ -43,12 +46,16 @@ export function InGymNow({
             className="size-9 text-[10px]"
           />
           <div className="min-w-0 flex-1">
-            <Link
-              href={`/members/${row.member_id}`}
-              className="block truncate font-medium underline-offset-4 hover:underline"
-            >
-              {row.full_name}
-            </Link>
+            {canOpenMember ? (
+              <Link
+                href={`/members/${row.member_id}`}
+                className="block truncate font-medium underline-offset-4 hover:underline"
+              >
+                {row.full_name}
+              </Link>
+            ) : (
+              <span className="block truncate font-medium">{row.full_name}</span>
+            )}
             <p className="truncate text-xs text-muted-foreground">
               <span className="font-mono">{row.member_code}</span>
               {' · in for '}

@@ -93,16 +93,19 @@ export function MemberRecordActions({
  */
 export function MemberRecordMenuItems({
   archived,
+  canArchive = true,
   isOwner,
   onSelect,
 }: {
   archived: boolean
+  /** members.edit: archive and restore. Defaults on for callers that already gate it. */
+  canArchive?: boolean
   isOwner: boolean
   onSelect: (dialog: MemberRecordDialog) => void
 }) {
   return (
     <>
-      {archived ? (
+      {!canArchive ? null : archived ? (
         <DropdownMenuItem onClick={() => onSelect('restore')}>
           Restore member
         </DropdownMenuItem>
@@ -113,7 +116,7 @@ export function MemberRecordMenuItems({
       )}
       {isOwner ? (
         <>
-          <DropdownMenuSeparator />
+          {canArchive ? <DropdownMenuSeparator /> : null}
           <DropdownMenuItem
             className="text-destructive"
             onClick={() => onSelect('delete')}

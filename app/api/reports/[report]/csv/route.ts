@@ -1,6 +1,6 @@
 import { NextRequest } from 'next/server'
 
-import { requireRole } from '@/lib/auth'
+import { requirePermission } from '@/lib/auth'
 import { toCsv } from '@/lib/csv'
 import { absentMembers } from '@/lib/db/attendance'
 import {
@@ -353,7 +353,7 @@ export async function GET(
 ) {
   const { report } = await params
 
-  // requireRole redirects (throws NEXT_REDIRECT) rather than returning a
+  // requirePermission redirects (throws NEXT_REDIRECT) rather than returning a
   // status. Confirmed against node_modules/next/dist/docs/01-app -- redirect()
   // is explicitly supported in Route Handlers and, outside a streaming
   // context, issues a real 307 HTTP redirect response. The download link is a
@@ -364,7 +364,7 @@ export async function GET(
   // Checked before the report lookup so a signed-out request (or the wrong
   // role) is always sent to log in, never told whether the report name it
   // guessed exists.
-  const staff = await requireRole('owner', 'manager')
+  const staff = await requirePermission('reports.view')
 
   const definition = REPORTS[report]
   if (!definition) {

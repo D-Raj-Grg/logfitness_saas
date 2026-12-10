@@ -9,7 +9,7 @@ import {
   TableHeader,
   TableRow,
 } from '@/components/ui/table'
-import { requireStaff } from '@/lib/auth'
+import { requirePermission } from '@/lib/auth'
 import { listPtSessions, listPtTrainers } from '@/lib/db/pt'
 import { formatDateTime } from '@/lib/format'
 
@@ -22,7 +22,7 @@ export default async function PtPage({
 }: {
   searchParams: Promise<Record<string, string | string[] | undefined>>
 }) {
-  const staff = await requireStaff()
+  const staff = await requirePermission('pt.view')
   const params = await searchParams
   const error = typeof params.error === 'string' ? params.error : null
 

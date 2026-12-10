@@ -3,6 +3,7 @@ import { cache } from 'react'
 import { cookies } from 'next/headers'
 import { redirect } from 'next/navigation'
 
+import { getMyPermissions, type PermissionKey } from '@/lib/permissions'
 import type { CurrentStaff, StaffRole } from '@/lib/roles'
 import { createClient } from '@/lib/supabase/server'
 
@@ -83,7 +84,32 @@ async function claimsRefreshWasAttempted(): Promise<boolean> {
   return cookieStore.get(CLAIMS_REFRESH_COOKIE)?.value === '1'
 }
 
+/**
+ * For pages and Server Actions gated by a permission (see lib/permissions.ts).
+ * Redirects to / when the staff member's role does not carry the key. The
+ * base role is still the ceiling, so this can only narrow what requireRole
+ * allowed, never widen it.
+ *
+ * Pass `roles` only where a guard is narrower than the key's ceiling (e.g. an
+ * owner-only action inside a page managers can open).
+ */
+export async function requirePermission(
+  key: PermissionKey,
+  ...roles: StaffRole[]
+): Promise<CurrentStaff> {
+  const staff = await requireStaff()
 
+  if (roles.length > 0 && !roles.includes(staff.role)) {
+    redirect('/')
+  }
+
+  const perms = await getMyPermissions()
+  if (!perms.includes(key)) {
+    redirect('/')
+  }
+
+  return staff
+}
 
 export async function requireRole(...roles: StaffRole[]): Promise<CurrentStaff> {
   const staff = await requireStaff()

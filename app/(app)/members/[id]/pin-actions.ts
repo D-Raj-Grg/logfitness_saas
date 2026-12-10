@@ -2,7 +2,7 @@
 
 import { revalidatePath } from 'next/cache'
 
-import { requireRole } from '@/lib/auth'
+import { requirePermission } from '@/lib/auth'
 import {
   clearMemberPin as clearMemberPinRpc,
   getMemberPinStatus as getMemberPinStatusRpc,
@@ -23,7 +23,6 @@ export type MemberPinResult =
   | { error: string; status?: never; pin?: never }
   | { error?: never; status: MemberPinStatus | null; pin?: string }
 
-const DESK_ROLES = ['owner', 'manager', 'front_desk'] as const
 
 const BAD_MEMBER = 'That member could not be found.'
 
@@ -44,7 +43,7 @@ async function freshStatus(memberId: string): Promise<MemberPinStatus | null> {
 }
 
 export async function getMemberPinStatus(memberId: string): Promise<MemberPinResult> {
-  await requireRole(...DESK_ROLES)
+  await requirePermission('members.pin')
 
   const id = memberPinIdSchema.safeParse(memberId)
   if (!id.success) return { error: BAD_MEMBER }
@@ -58,7 +57,7 @@ export async function getMemberPinStatus(memberId: string): Promise<MemberPinRes
 
 /** With no `pin`, the database generates one and it comes back once. */
 export async function setMemberPin(memberId: string, pin?: string): Promise<MemberPinResult> {
-  await requireRole(...DESK_ROLES)
+  await requirePermission('members.pin')
 
   const id = memberPinIdSchema.safeParse(memberId)
   if (!id.success) return { error: BAD_MEMBER }
@@ -85,7 +84,7 @@ export async function setMemberPin(memberId: string, pin?: string): Promise<Memb
 }
 
 export async function clearMemberPin(memberId: string): Promise<MemberPinResult> {
-  await requireRole(...DESK_ROLES)
+  await requirePermission('members.pin')
 
   const id = memberPinIdSchema.safeParse(memberId)
   if (!id.success) return { error: BAD_MEMBER }

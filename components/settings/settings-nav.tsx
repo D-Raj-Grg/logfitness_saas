@@ -6,32 +6,37 @@ import { Bell, Building2, CalendarOff, Cpu, Receipt } from 'lucide-react'
 import type { LucideIcon } from 'lucide-react'
 
 import { cn } from '@/lib/utils'
-import type { StaffRole } from '@/lib/roles'
+import type { PermissionKey, Permissions } from '@/lib/permissions'
 
 type SettingsTab = {
   title: string
   href: string
   icon: LucideIcon
-  roles: StaffRole[]
+  permission: PermissionKey
 }
 
-// Mirrors each page's requireRole guard: a tab shows only when its page opens.
+// Mirrors each page's requirePermission guard: a tab shows only when its page opens.
 const TABS: SettingsTab[] = [
-  { title: 'General', href: '/settings', icon: Building2, roles: ['owner'] },
-  { title: 'Notifications', href: '/settings/notifications', icon: Bell, roles: ['owner'] },
-  { title: 'Fees', href: '/settings/fees', icon: Receipt, roles: ['owner'] },
+  { title: 'General', href: '/settings', icon: Building2, permission: 'settings.general' },
+  {
+    title: 'Notifications',
+    href: '/settings/notifications',
+    icon: Bell,
+    permission: 'settings.notifications',
+  },
+  { title: 'Fees', href: '/settings/fees', icon: Receipt, permission: 'settings.fees' },
   {
     title: 'Gym schedule',
     href: '/settings/schedule',
     icon: CalendarOff,
-    roles: ['owner', 'manager'],
+    permission: 'settings.schedule',
   },
-  { title: 'Devices', href: '/settings/devices', icon: Cpu, roles: ['owner', 'manager'] },
+  { title: 'Devices', href: '/settings/devices', icon: Cpu, permission: 'settings.devices' },
 ]
 
-export function SettingsNav({ role }: { role: StaffRole }) {
+export function SettingsNav({ perms }: { perms: Permissions }) {
   const pathname = usePathname()
-  const tabs = TABS.filter((tab) => tab.roles.includes(role))
+  const tabs = TABS.filter((tab) => perms.includes(tab.permission))
 
   if (tabs.length < 2) return null
 

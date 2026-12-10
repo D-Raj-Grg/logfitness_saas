@@ -91,7 +91,14 @@ function Bubble({ message }: { message: PhoneMessage }) {
 }
 
 /** The right pane: who it is, the messages oldest to newest, and the reply box. */
-export function ThreadView({ thread }: { thread: PhoneThread }) {
+export function ThreadView({
+  thread,
+  canReply = true,
+}: {
+  thread: PhoneThread
+  /** phone.reply: without it the thread is read-only and the composer is hidden. */
+  canReply?: boolean
+}) {
   const name = thread.member?.name ?? thread.visitor?.name ?? null
   const number = formatMsisdn(thread.msisdn)
   const unread = thread.messages.filter((message) => message.dir === 'in' && !message.read).length
@@ -167,7 +174,7 @@ export function ThreadView({ thread }: { thread: PhoneThread }) {
       >
         {thread.messages.length === 0 ? (
           <p className="m-auto text-sm text-muted-foreground">
-            No messages with this number yet. Write the first one below.
+            No messages with this number yet.{canReply ? ' Write the first one below.' : null}
           </p>
         ) : (
           thread.messages.map((message, index) => {
@@ -198,7 +205,9 @@ export function ThreadView({ thread }: { thread: PhoneThread }) {
         )}
       </ThreadScroll>
 
-      <ThreadComposer msisdn={thread.msisdn} canSend={isNepaliMobile(thread.msisdn)} />
+      {canReply ? (
+        <ThreadComposer msisdn={thread.msisdn} canSend={isNepaliMobile(thread.msisdn)} />
+      ) : null}
     </div>
   )
 }

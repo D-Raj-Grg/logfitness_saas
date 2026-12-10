@@ -3,7 +3,7 @@
 import { revalidatePath } from 'next/cache'
 import { z } from 'zod'
 
-import { requireRole } from '@/lib/auth'
+import { requirePermission } from '@/lib/auth'
 import { createBranch, setBranchStatus, updateBranch } from '@/lib/db/branches'
 import { branchSchema } from '@/lib/validation/branches'
 
@@ -25,7 +25,7 @@ export async function createBranchAction(
   _prevState: BranchFormState,
   formData: FormData
 ): Promise<BranchFormState> {
-  const staff = await requireRole('owner')
+  const staff = await requirePermission('branches.manage')
 
   const parsed = branchSchema.safeParse(branchFormValues(formData))
 
@@ -50,7 +50,7 @@ export async function updateBranchAction(
   _prevState: BranchFormState,
   formData: FormData
 ): Promise<BranchFormState> {
-  await requireRole('owner')
+  await requirePermission('branches.manage')
 
   const branchId = formData.get('branchId')
   if (typeof branchId !== 'string' || !branchId) {
@@ -83,7 +83,7 @@ export async function setBranchStatusAction(
   _prevState: BranchFormState,
   formData: FormData
 ): Promise<BranchFormState> {
-  await requireRole('owner')
+  await requirePermission('branches.manage')
 
   const parsed = setBranchStatusSchema.safeParse({
     branchId: formData.get('branchId'),

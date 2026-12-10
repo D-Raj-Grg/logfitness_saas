@@ -59,6 +59,13 @@ call log, call forwarding to the owner's phone (operator forward-on-no-answer) a
 opt-outs from offers. It is not a CRM: no voice on the SIM, no inbound through the paid
 gateways, no campaigns beyond the existing announcements. Contract: `docs/sms-modem.md` § Phone.
 
+**Custom staff roles and permissions came in on 2026-12-10**, a fifth explicit scope decision.
+An owner can make roles beyond the fixed four, but every role is built on one of the four base
+roles (owner, manager, front desk, trainer) and the base role is the ceiling: RLS and the JWT
+keep checking `staff.role`, and permission keys only narrow access inside it -- `requirePermission`
+in Server Actions, `has_permission(key)` in RPCs. It is per role only (no per-person overrides),
+and web first: the Flutter staff app still uses its fixed capability table. Model: `PLANNING.md` §4.
+
 
 1. Always read the PLANNING.md at the start of every new conversation 
 2. Check TASKS.md before starting your work

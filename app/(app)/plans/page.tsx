@@ -1,12 +1,12 @@
 import { NewPlanButton, type PlanFormContext } from '@/components/plans/plan-dialog'
 import { PlansTable } from '@/components/plans/plans-table'
-import { requireRole } from '@/lib/auth'
+import { requirePermission } from '@/lib/auth'
 import { listBranches } from '@/lib/db/branches'
 import { getFeeContext, listActiveFees } from '@/lib/db/fees'
 import { listPlans } from '@/lib/db/plans'
 
 export default async function PlansPage() {
-  const staff = await requireRole('owner', 'manager')
+  const staff = await requirePermission('plans.manage')
 
   const [plans, branches, fees, feeContext] = await Promise.all([
     listPlans(),

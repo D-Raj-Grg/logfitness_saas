@@ -4,7 +4,7 @@ import { revalidatePath } from 'next/cache'
 import { redirect } from 'next/navigation'
 import { z } from 'zod'
 
-import { requireStaff } from '@/lib/auth'
+import { requirePermission } from '@/lib/auth'
 import {
   bookPtSession,
   cancelPtSession,
@@ -27,7 +27,7 @@ const bookSchema = z.object({
 })
 
 export async function bookPtAction(formData: FormData) {
-  await requireStaff()
+  await requirePermission('pt.view')
 
   const parsed = bookSchema.safeParse({
     memberCode: formData.get('memberCode'),
@@ -64,7 +64,7 @@ export async function bookPtAction(formData: FormData) {
 const idSchema = z.object({ id: z.uuid() })
 
 export async function completePtAction(formData: FormData) {
-  await requireStaff()
+  await requirePermission('pt.view')
   const parsed = idSchema.safeParse({ id: formData.get('id') })
   if (!parsed.success) back('Invalid request')
 
@@ -80,7 +80,7 @@ export async function completePtAction(formData: FormData) {
 }
 
 export async function cancelPtAction(formData: FormData) {
-  await requireStaff()
+  await requirePermission('pt.view')
   const parsed = idSchema.safeParse({ id: formData.get('id') })
   if (!parsed.success) back('Invalid request')
 

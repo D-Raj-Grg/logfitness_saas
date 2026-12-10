@@ -18,6 +18,7 @@ import {
 import { StatusTiles } from '@/components/dashboard/status-tiles'
 import { requireStaff } from '@/lib/auth'
 import { orgSnapshot } from '@/lib/db/reports'
+import { getMyPermissions } from '@/lib/permissions'
 import { canViewMembers, canViewReports } from '@/lib/roles'
 import { resolveBranchScope } from '@/lib/scope'
 
@@ -55,15 +56,15 @@ export default async function DashboardPage({
 }: {
   searchParams: Promise<Record<string, string | string[] | undefined>>
 }) {
-  const staff = await requireStaff()
+  const [staff, perms] = await Promise.all([requireStaff(), getMyPermissions()])
   const scope = await resolveBranchScope(await searchParams, staff)
   const compact = staff.role === 'trainer'
   // Trainers see who is in and who is lapsing, not the takings. Same line the
   // tiles are drawn from, so the two never disagree.
-  const charts = canViewReports(staff)
+  const charts = canViewReports(perms)
   // The expiring list is a call list, but every row links into /members, which
   // trainers may not open. A panel whose links bounce is worse than no panel.
-  const memberLists = canViewMembers(staff)
+  const memberLists = canViewMembers(perms)
 
   return (
     <div className="flex flex-col gap-6">

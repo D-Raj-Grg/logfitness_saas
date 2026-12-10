@@ -17,6 +17,8 @@ import {
   TableHeader,
   TableRow,
 } from '@/components/ui/table'
+import { RoleChip } from '@/components/staff/role-chip'
+import type { RoleChoice } from '@/components/staff/role-types'
 import { ROLE_LABELS, assignableRoles, type StaffRole } from '@/lib/roles'
 
 export type StaffListRow = {
@@ -25,6 +27,8 @@ export type StaffListRow = {
   email: string
   phone: string | null
   role: StaffRole
+  /** The role they hold (built-in or custom); `role` is its base role. */
+  role_id: string | null
   branch_ids: string[]
   status: 'invited' | 'active' | 'inactive'
   accepted_at: string | null
@@ -65,20 +69,30 @@ function isInteractiveTarget(target: EventTarget | null) {
 
 export function StaffTable({
   rows,
+  roles,
+  assignable,
   branchNames,
   branches,
   currentStaffId,
   actorRole,
   actorBranchIds,
+  canEdit,
 }: {
   rows: StaffListRow[]
+  /** Every role in the gym, to name and colour each row's role. */
+  roles: RoleChoice[]
+  /** Roles this actor may hand out. */
+  assignable: RoleChoice[]
   branchNames: Record<string, string>
   branches: { id: string; name: string }[]
   currentStaffId: string
   actorRole: StaffRole
   actorBranchIds: string[]
+  /** staff.edit: without it the table is a read-only roll. */
+  canEdit: boolean
 }) {
   const router = useRouter()
+  const roleById = new Map(roles.map((role) => [role.id, role]))
 
   if (rows.length === 0) {
     return (
@@ -122,7 +136,16 @@ export function StaffTable({
               </Link>
               <span className="block text-xs text-muted-foreground">{row.email}</span>
             </TableCell>
-            <TableCell>{ROLE_LABELS[row.role]}</TableCell>
+            <TableCell>
+              {(() => {
+                const held = row.role_id ? roleById.get(row.role_id) : undefined
+                return held ? (
+                  <RoleChip name={held.name} color={held.color} />
+                ) : (
+                  <span className="text-sm">{ROLE_LABELS[row.role]}</span>
+                )
+              })()}
+            </TableCell>
             <TableCell className="text-sm text-muted-foreground">
               {row.role === 'owner'
                 ? 'All branches'
@@ -138,7 +161,7 @@ export function StaffTable({
             <TableCell className="text-right">
               {row.id === currentStaffId ? (
                 <span className="text-xs text-muted-foreground">You</span>
-              ) : (
+              ) : !canEdit ? null : (
                 <div className="flex justify-end gap-2">
                   {/* Only offer editing rows this actor is actually allowed
                       to reassign -- assignableRoles is the same ceiling the
@@ -147,6 +170,7 @@ export function StaffTable({
                     <>
                       <EditStaffDialog
                         row={row}
+                        roles={assignable}
                         actorRole={actorRole}
                         actorBranchIds={actorBranchIds}
                         branches={branches}

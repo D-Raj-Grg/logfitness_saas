@@ -3,7 +3,7 @@
 import { revalidatePath } from 'next/cache'
 import { z } from 'zod'
 
-import { requireRole } from '@/lib/auth'
+import { requirePermission } from '@/lib/auth'
 import {
   getOrgProfile,
   removeOrgLogo,
@@ -55,7 +55,7 @@ export async function updateOrgLetterhead(
   formData: FormData
 ): Promise<SettingsFormState> {
   // Owner-only for clarity; "owners update their own org" is what enforces it.
-  const staff = await requireRole('owner')
+  const staff = await requirePermission('settings.general')
 
   const parsed = orgLetterheadSchema.safeParse({
     name: formData.get('name'),
@@ -129,7 +129,7 @@ export async function updateOrgPreferences(
   formData: FormData
 ): Promise<SettingsFormState> {
   // Owner-only for clarity; set_org_setting raises 42501 for anyone else.
-  await requireRole('owner')
+  await requirePermission('settings.general')
 
   const parsed = orgPreferencesSchema.safeParse({
     classCancellationWindowMinutes: formData.get('classCancellationWindowMinutes'),
@@ -184,7 +184,7 @@ export async function updateMemberAppLinks(
   formData: FormData
 ): Promise<SettingsFormState> {
   // Owner-only for clarity; set_org_setting raises 42501 for anyone else.
-  await requireRole('owner')
+  await requirePermission('settings.general')
 
   const parsed = memberAppLinksSchema.safeParse({
     iosUrl: formData.get('iosUrl') ?? undefined,
@@ -219,7 +219,7 @@ export async function updateMemberAppLinks(
 export async function saveUploadedApk(input: {
   path: string
 }): Promise<SettingsFormState & { url?: string }> {
-  const staff = await requireRole('owner')
+  const staff = await requirePermission('settings.general')
 
   const parsed = uploadedApkSchema.safeParse(input)
   if (!parsed.success) {

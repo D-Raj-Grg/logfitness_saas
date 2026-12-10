@@ -49,6 +49,7 @@ export function MemberForm({
   branches,
   photoUrl,
   planContext,
+  canSell = true,
   prefill,
 }: {
   /** When present the form edits this member instead of registering one. */
@@ -63,6 +64,11 @@ export function MemberForm({
    * edit screen -- where the profile's own sell dialog is the right tool.
    */
   planContext?: PlanFormContext
+  /**
+   * False when the caller lacks payments.collect: registration still works,
+   * but the plan sale is left for someone who can take the money.
+   */
+  canSell?: boolean
   /**
    * Registering someone who is already in the visitor log. Their name and
    * mobile fill the form, and the hidden visitor id is what marks them
@@ -317,7 +323,7 @@ export function MemberForm({
             </div>
           </div>
 
-          {!editing && planContext ? (
+          {!editing && planContext && canSell ? (
             <MemberSaleFields
               branchId={branchId}
               branchName={branchName}

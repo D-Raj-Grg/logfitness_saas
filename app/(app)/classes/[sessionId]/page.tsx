@@ -3,16 +3,18 @@ import { notFound } from 'next/navigation'
 import { z } from 'zod'
 
 import { BookingPanel } from '@/components/classes/booking-panel'
-import { requireStaff } from '@/lib/auth'
+import { requirePermission } from '@/lib/auth'
 import { getSession } from '@/lib/db/class-sessions'
 import { formatDateTime, formatTime } from '@/lib/format'
+import { getMyPermissions } from '@/lib/permissions'
 
 export default async function SessionPage({
   params,
 }: {
   params: Promise<{ sessionId: string }>
 }) {
-  const staff = await requireStaff()
+  await requirePermission('classes.view')
+  const perms = await getMyPermissions()
   const { sessionId } = await params
   if (!z.uuid().safeParse(sessionId).success) notFound()
 
@@ -35,7 +37,7 @@ export default async function SessionPage({
       </div>
       <BookingPanel
         sessionId={session.id}
-        canBook={staff.role !== 'trainer' && session.status === 'scheduled'}
+        canBook={perms.includes('classes.book') && session.status === 'scheduled'}
       />
     </div>
   )
