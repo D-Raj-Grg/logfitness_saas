@@ -19,6 +19,7 @@ import { rpcErrorMessage } from '@/lib/rpc-error'
 import {
   callerLookupSchema,
   callForwardingSchema,
+  smscSchema,
   deliveryReportsSchema,
   deviceIdOnlySchema,
   msisdnParamSchema,
@@ -219,6 +220,45 @@ export async function checkCallForwarding(deviceId: string): Promise<PhoneAction
 
   revalidatePath('/phone')
   return { success: 'Asked. The answer shows here within a minute or two.' }
+}
+
+export async function checkSmsCentre(deviceId: string): Promise<PhoneActionState> {
+  await requirePermission('phone.send')
+  const parsed = deviceIdOnlySchema.safeParse({ deviceId })
+  if (!parsed.success) return { error: 'That device does not exist.' }
+
+  try {
+    await queueDeviceCommand(parsed.data.deviceId, 'check_smsc', {})
+  } catch (error) {
+    return { error: rpcErrorMessage(error, 'The check could not be queued.') }
+  }
+
+  revalidatePath('/phone')
+  return { success: 'Asked the SIM. Reload in a minute to see the number.' }
+}
+
+export async function saveSmsCentre(
+  _prevState: PhoneActionState,
+  formData: FormData
+): Promise<PhoneActionState> {
+  await requirePermission('phone.send')
+  const parsed = smscSchema.safeParse({
+    deviceId: formData.get('deviceId'),
+    number: formData.get('number'),
+  })
+  if (!parsed.success) {
+    const fieldErrors = z.flattenError(parsed.error).fieldErrors
+    return { error: firstFieldError(fieldErrors) ?? 'Check the number.', fieldErrors }
+  }
+
+  try {
+    await queueDeviceCommand(parsed.data.deviceId, 'set_smsc', { number: parsed.data.number })
+  } catch (error) {
+    return { error: rpcErrorMessage(error, 'The number could not be changed.') }
+  }
+
+  revalidatePath('/phone')
+  return { success: 'Sent to the SIM. Reload in a minute to confirm.' }
 }
 
 export async function saveDeliveryReports(input: unknown): Promise<PhoneActionState> {

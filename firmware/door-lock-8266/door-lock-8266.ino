@@ -25,6 +25,10 @@
 // after the network refuses a send (CMS 38 "Network out of order" etc., which Ncell
 // gives a SIM it thinks is spamming) no more work for network_pause_min (default 30).
 //
+// fw 8266-1.3.1 sends the board's LAN address on every rfid-sync request, in the
+// x-device-ip header. It adds the console commands check_smsc and set_smsc (the SIM's
+// SMS centre number, AT+CSCA).
+//
 // Hardware: NodeMCU ESP-12E (ESP8266, 4 MB), RC522, 1-channel 5 V relay,
 // SIM800L (optional, SIM_ENABLED), optional exit button and buzzer. No display:
 // the relay click (and the buzzer, if fitted) is the member's answer.
@@ -123,7 +127,7 @@
 // ---------------------------------------------------------------------------
 // Behaviour (same values as rfid-check-in 1.4.2 unless noted)
 // ---------------------------------------------------------------------------
-#define FW_VERSION            "8266-1.3.0"
+#define FW_VERSION            "8266-1.3.1"
 #define TZ_OFFSET_SEC         (5 * 3600 + 45 * 60)  // Nepal, UTC+5:45, no DST
 #define TZ_POSIX              "<+0545>-5:45"
 #define HTTP_TIMEOUT_MS       8000
@@ -222,6 +226,7 @@
 #define SIM_SWEEP_MS          (10UL * 60UL * 1000UL)  // AT+CMGL=4 re-sweep of the SIM storage
 #define SIM_CMGL_MS           30000UL
 #define SIM_CCFC_MS           30000UL  // call forwarding talks to the network
+#define SIM_CSCA_MS           6000UL   // AT+CSCA: the manual's maximum is 5 s
 #define CALL_IDLE_MS          8000UL   // no RING for this long: the call is over
 #define SIM_IDX_MAX           256      // SIM storage indexes tracked (bitmaps)
 
@@ -354,12 +359,13 @@ uint32_t beepStepMs = 0;
 enum SimPhase : uint8_t { SP_OFF, SP_DOWN, SP_RESET, SP_BOOT, SP_PROBE, SP_INIT, SP_READY };
 enum AtTag : uint8_t {
   AT_PLAIN, AT_PROBE, AT_INIT_LAST, AT_CPIN, AT_CSQ, AT_CREG, AT_COPS, AT_CCLK, AT_CLTS_Q,
-  AT_CUSD, AT_CMGS, AT_CMGL, AT_CMGR, AT_CMGD, AT_CCFC
+  AT_CUSD, AT_CMGS, AT_CMGL, AT_CMGR, AT_CMGD, AT_CCFC,
+  AT_CSCA, AT_CSCA_SET
 };
 enum SmsOrigin : uint8_t { SO_SERVER, SO_COMMAND, SO_LOCAL };
 enum DevCmdKind : uint8_t {
   DC_UNKNOWN, DC_RESTART_SIM, DC_RESTART_DEVICE, DC_CHECK_BALANCE, DC_TEST_SMS,
-  DC_SET_CF, DC_CLEAR_CF, DC_CHECK_CF
+  DC_SET_CF, DC_CLEAR_CF, DC_CHECK_CF, DC_CHECK_SMSC, DC_SET_SMSC
 };
 
 struct AtReq {
@@ -406,7 +412,7 @@ struct DevCmd {
   char id[37];
   DevCmdKind kind;
   uint8_t afterSec;    // set_call_forward
-  char to[16];         // test_sms / set_call_forward number, 977XXXXXXXXXX
+  char to[16];         // test_sms / set_call_forward / set_smsc number, 977XXXXXXXXXX
   char *body;
 };
 
@@ -478,6 +484,7 @@ DevCmd devCmds[DEV_CMD_MAX];
 uint8_t devCmdCount = 0, devCmdIdx = 0, devCmdStage = 0, devCmdPostFails = 0;
 bool devCmdOk = false, rebootAfterDone = false;
 char devCmdResult[164];
+char smscRead[24];                  // the address in the last +CSCA: line
 uint32_t devCmdStartMs = 0;
 
 bool gwServerEnabled = true, gwHaveHeartbeat = false, gwClaimWanted = false;
@@ -746,6 +753,20 @@ void prepClient(BearSSL::WiFiClientSecure &client, uint32_t timeoutMs) {
   client.setInsecure();
   client.setBufferSizes(16384, 1024);  // Supabase does not negotiate smaller TLS records
   client.setTimeout(timeoutMs);
+}
+
+// x-device-ip value. Rebuilt only when the address changes, into a buffer reserved
+// in setup(), so a request does not allocate a String for it (this board is short of heap).
+String deviceIpText;
+const String &deviceIp() {
+  static uint32_t cached = 0;
+  uint32_t now = WiFi.localIP();
+  if (now != cached) {
+    const String ip = WiFi.localIP().toString();
+    deviceIpText = ip.c_str();  // copies into the reserved buffer
+    cached = now;
+  }
+  return deviceIpText;
 }
 
 bool serverRecentlyDown() {
@@ -1076,6 +1097,7 @@ bool syncStep() {
   http.setTimeout((uint16_t)SYNC_TIMEOUT_MS);
   if (!http.begin(client, url)) { abortSync("begin() failed"); return true; }
   http.addHeader("x-device-key", DEVICE_KEY);
+  http.addHeader("x-device-ip", deviceIp());
   uint32_t t0 = millis();
   int code = http.GET();
   if (code != 200) {
@@ -1216,6 +1238,7 @@ bool uploadStep() {
   if (!http.begin(client, RFID_SYNC_ENDPOINT)) { f.close(); return true; }
   http.addHeader("Content-Type", "application/json");
   http.addHeader("x-device-key", DEVICE_KEY);
+  http.addHeader("x-device-ip", deviceIp());
   int code = http.POST(body);
   String resp = (code > 0) ? http.getString() : String();
   http.end();
@@ -2103,6 +2126,10 @@ void atDone(const AtReq &c, bool ok, const char *err) {
     case AT_CCFC:
       ccfcDone(ok, err);
       break;
+    case AT_CSCA:
+    case AT_CSCA_SET:
+      cscaDone(c.tag, ok, err);
+      break;
     default:
       if (!ok) Serial.printf_P(PSTR("[sim] %s -> %s\n"), c.cmd, err);
       break;
@@ -2232,6 +2259,8 @@ void simOnLine(char *line) {
   } else if (startsWith(line, "+CCFC:")) {
     simp::CcfcLine l;
     if (simp::parseCcfc(line, l)) ccfcAgg.add(l);
+  } else if (startsWith(line, "+CSCA:")) {
+    simp::parseCsca(line, smscRead, sizeof(smscRead));
   } else if (startsWith(line, "+CLIP:")) {
     // Caller id after each RING. Calls are never answered: the network forwards them.
     if (!callActive) callStart();
@@ -2726,6 +2755,26 @@ void devCmdTick() {
         Serial.printf_P(PSTR("[cmd] %s\n"), cmd);
         break;
       }
+      case DC_CHECK_SMSC:
+      case DC_SET_SMSC: {
+        // An empty number here is one that failed validSmsc(): the SIM is not touched.
+        if (c.kind == DC_SET_SMSC && !c.to[0]) { snprintf_P(devCmdResult, sizeof(devCmdResult), PSTR("invalid number")); devCmdStage = 2; break; }
+        if (c.kind == DC_SET_SMSC && job.active) return;  // after the message being sent
+        // No network needed: the address is stored on the SIM side.
+        if (simPhase != SP_READY || strcmp(simState, "READY") != 0) {
+          snprintf_P(devCmdResult, sizeof(devCmdResult), PSTR("SIM not ready: %s, SIM %s"), simPhaseName(), simState);
+          devCmdStage = 2;
+          break;
+        }
+        char cmd[sizeof(AtReq::cmd)];
+        if (c.kind == DC_SET_SMSC) snprintf_P(cmd, sizeof(cmd), PSTR("AT+CSCA=\"+%.13s\",145"), c.to);
+        else snprintf_P(cmd, sizeof(cmd), PSTR("AT+CSCA?"));
+        smscRead[0] = '\0';
+        if (!atEnqueue(cmd, c.kind == DC_SET_SMSC ? AT_CSCA_SET : AT_CSCA, (uint16_t)SIM_CSCA_MS)) return;  // AT queue full: next pass
+        devCmdStage = 1;
+        Serial.printf_P(PSTR("[cmd] %s\n"), cmd);
+        break;
+      }
       default:
         snprintf_P(devCmdResult, sizeof(devCmdResult), PSTR("unknown command"));
         devCmdStage = 2;
@@ -2745,7 +2794,8 @@ void devCmdTick() {
       devCmdStage = 2;
     }
   }
-  if (devCmdStage == 1 && (c.kind == DC_SET_CF || c.kind == DC_CLEAR_CF || c.kind == DC_CHECK_CF) &&
+  if (devCmdStage == 1 && (c.kind == DC_SET_CF || c.kind == DC_CLEAR_CF || c.kind == DC_CHECK_CF ||
+                           c.kind == DC_CHECK_SMSC || c.kind == DC_SET_SMSC) &&
       now - devCmdStartMs > SIM_CCFC_MS + 15000UL) {
     // the SIM restarted with the command queued: no reply will come
     devCmdOk = false;
@@ -2767,6 +2817,34 @@ void ccfcDone(bool ok, const char *err) {
   else ccfcAgg.text(devCmdResult, sizeof(devCmdResult));
   devCmdStage = 2;
   Serial.printf_P(PSTR("[cmd] %s: %s\n"), ok ? "ok" : "failed", devCmdResult);
+}
+
+// AT+CSCA finished. check_smsc: one read. set_smsc: the write, then a read that must
+// give the same number back. Result text: the address exactly as the modem returns it.
+void cscaDone(AtTag tag, bool ok, const char *err) {
+  if (devCmdStage != 1 || devCmdIdx >= devCmdCount) return;
+  const DevCmd &c = devCmds[devCmdIdx];
+  if (c.kind != DC_CHECK_SMSC && c.kind != DC_SET_SMSC) return;
+  if (tag == AT_CSCA_SET && ok) {
+    smscRead[0] = '\0';
+    if (atEnqueue("AT+CSCA?", AT_CSCA, (uint16_t)SIM_CSCA_MS)) return;
+    ok = false;
+    err = "written, but not read back";
+  }
+  devCmdOk = false;
+  if (!ok) {
+    snprintf_P(devCmdResult, sizeof(devCmdResult), PSTR("%s failed: %s"), tag == AT_CSCA_SET ? "write" : "read",
+               err[0] ? err : "modem error");
+  } else if (!smscRead[0]) {
+    snprintf_P(devCmdResult, sizeof(devCmdResult), PSTR("no SMS centre number in the reply"));
+  } else if (c.kind == DC_SET_SMSC && (smscRead[0] != '+' || strcmp(smscRead + 1, c.to) != 0)) {
+    snprintf_P(devCmdResult, sizeof(devCmdResult), PSTR("read back %s, not +%s"), smscRead, c.to);
+  } else {
+    devCmdOk = true;
+    snprintf_P(devCmdResult, sizeof(devCmdResult), PSTR("%s"), smscRead);
+  }
+  devCmdStage = 2;
+  Serial.printf_P(PSTR("[cmd] %s: %s\n"), devCmdOk ? "ok" : "failed", devCmdResult);
 }
 
 // ---------------------------------------------------------------------------
@@ -2828,6 +2906,8 @@ DevCmdKind devCmdKindOf(const char *s) {
   if (strcmp(s, "set_call_forward") == 0) return DC_SET_CF;
   if (strcmp(s, "clear_call_forward") == 0) return DC_CLEAR_CF;
   if (strcmp(s, "check_call_forward") == 0) return DC_CHECK_CF;
+  if (strcmp(s, "check_smsc") == 0) return DC_CHECK_SMSC;
+  if (strcmp(s, "set_smsc") == 0) return DC_SET_SMSC;
   return DC_UNKNOWN;
 }
 
@@ -2912,6 +2992,10 @@ void gwHeartbeat() {
       if (!normaliseMsisdn(c["args"]["number"] | "", dc.to, sizeof(dc.to))) dc.to[0] = '\0';
       int after = c["args"]["after_sec"] | 15;
       dc.afterSec = (uint8_t)(after < 5 ? 5 : after > 30 ? 30 : after);
+    } else if (dc.kind == DC_SET_SMSC) {
+      // Strict, no normalising: a wrong SMS centre stops all SMS.
+      const char *num = c["args"]["number"] | "";
+      if (simp::validSmsc(num)) snprintf_P(dc.to, sizeof(dc.to), PSTR("%s"), num);
     }
     Serial.printf_P(PSTR("[cmd] %s\n"), kind);
     devCmdCount++;
@@ -3687,6 +3771,7 @@ void setup() {
   Serial.println();
   Serial.printf_P(PSTR("[boot] Lord of Gyms door lock fw %s, label \"%s\"\n"), FW_VERSION, DEVICE_LABEL);
   simSetup();  // drives SIM RST high straight away
+  deviceIpText.reserve(15);  // "255.255.255.255", early so it sits low in the heap
 
   if (BUZZER_PIN >= 0) {
     pinMode(BUZZER_PIN, OUTPUT);

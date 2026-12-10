@@ -17,6 +17,22 @@ Two conventions worth knowing while reading:
 
 ---
 
+## 2026-12-11 — Bulk retry, reader IP link, SMS centre number
+
+Migrations applied and `rfid-sync` v5 deployed 2026-12-11. Firmware not flashed yet; see TASKS.md.
+
+- **Notifications:** tick failed messages, or "Select all failed" under the current filters, then Retry. A confirm box shows how many go, how many are older than 7 days, and how many app invites / PIN texts get a new PIN (needs `members.app_invite_bulk`). A member gets at most one new PIN per press, an older text is never sent once a newer copy exists, and a member who has signed in since keeps their PIN. Test: `node --test scripts/bulk-retry.test.mjs`.
+- **Settings → Devices:** the reader's LAN IP with an "Open settings" link (works on the gym WiFi only). Database: `devices.lan_ip` (private IPv4 only), `device_report_ip` (migration `20261211100000`); `rfid-sync` reads `x-device-ip`.
+- **Phone → Settings:** "SMS centre number" card, read from the SIM or change it (owner only). Database: commands `check_smsc` / `set_smsc`, `sms_modems.smsc` (migrations `20261211100100`, `100200`).
+- **Not built, on purpose:** a country-code option. The reader already sends every number as +977, the normal form.
+
+## 2026-12-11 — Door readers report their LAN IP (fw 1.4.3, 8266-1.3.1)
+
+- **Firmware:** every `rfid-sync` request from both door readers carries `x-device-ip`, the reader's LAN IPv4 address. Compiled, not yet flashed.
+- **Firmware (8266-1.3.1):** SIM modem commands `check_smsc` and `set_smsc` read and set the SIM's SMS centre number (`AT+CSCA`); `set_smsc` accepts only 12-13 digits starting 977 and confirms by reading it back. Compiled, not yet flashed.
+
+---
+
 ## 2026-12-10 — Custom staff roles and permissions
 
 - **Roles:** an owner can make roles beyond owner / manager / front desk / trainer. Each is built on one of those four base roles, which stays the ceiling; a role can only switch permissions off inside it. The four built-in roles start with everything their base role allowed, so nothing changes until a role is edited. An owner always keeps Team and Roles.

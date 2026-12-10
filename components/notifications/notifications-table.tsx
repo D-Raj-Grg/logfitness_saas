@@ -1,8 +1,7 @@
 import { CheckCheck, X } from 'lucide-react'
 
+import { PageCheckbox, RowCheckbox } from '@/components/notifications/bulk-retry'
 import { NotificationRowActions } from '@/components/notifications/notification-row-actions'
-
-const PIN_EVENTS = new Set<string>(['pin_reset', 'app_invite', 'app_invite_ios', 'app_invite_android'])
 import { Badge } from '@/components/ui/badge'
 import {
   Table,
@@ -14,6 +13,7 @@ import {
 } from '@/components/ui/table'
 import type { NotificationMessageRow, NotificationStatus } from '@/lib/db/notifications'
 import { NOTIFICATION_PROVIDERS, NOTIFICATION_STATUS_SHORT } from '@/lib/notifications/labels'
+import { PIN_EVENTS, RETRYABLE_STATUSES } from '@/lib/notifications/bulk-retry'
 import { formatDateTime } from '@/lib/format'
 
 const STATUS_LABELS = NOTIFICATION_STATUS_SHORT
@@ -150,9 +150,16 @@ export function NotificationsTable({
       {/* Fixed layout is what keeps the message from spilling over Status. With
           the default auto layout a long body sets the column's intrinsic width
           and max-width on a cell is ignored, so the text ran under the badge. */}
-      <Table className="table-fixed min-w-[72rem]">
+      <Table className="table-fixed min-w-[75rem]">
         <TableHeader>
           <TableRow>
+            {canAct ? (
+              <TableHead className="w-10">
+                <PageCheckbox
+                  failedIds={rows.filter((row) => row.status === 'failed').map((row) => row.id)}
+                />
+              </TableHead>
+            ) : null}
             <TableHead className="w-40">When</TableHead>
             <TableHead className="w-44">To</TableHead>
             <TableHead className="w-32">Reason</TableHead>
@@ -165,6 +172,17 @@ export function NotificationsTable({
         <TableBody>
           {rows.map((row) => (
             <TableRow key={row.id}>
+              {canAct ? (
+                <TableCell className="align-top">
+                  {RETRYABLE_STATUSES.includes(row.status) ? (
+                    <RowCheckbox
+                      id={row.id}
+                      label={row.to_address}
+                      failed={row.status === 'failed'}
+                    />
+                  ) : null}
+                </TableCell>
+              ) : null}
               <TableCell className="whitespace-nowrap align-top text-sm text-muted-foreground">
                 {formatDateTime(row.created_at)}
                 {row.branch_id ? (
@@ -254,7 +272,7 @@ export function NotificationsTable({
                     notificationId={row.id}
                     status={row.status}
                     pinKind={
-                      row.event === 'pin_reset' ? 'reset' : PIN_EVENTS.has(row.event) ? 'invite' : null
+                      row.event === 'pin_reset' ? 'reset' : PIN_EVENTS.includes(row.event) ? 'invite' : null
                     }
                   />
                 ) : null}

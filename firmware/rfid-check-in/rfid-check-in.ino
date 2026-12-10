@@ -27,6 +27,9 @@
 // the result screen, and the reader can reboot itself on a schedule or from the
 // web page. Firmware can be updated over WiFi (ArduinoOTA).
 //
+// fw 1.4.3: every rfid-sync request carries the reader's LAN address in the
+// x-device-ip header.
+//
 // Settings live in config.h (copy config.h.example -> config.h). See README.md.
 //
 // Board: "ESP32 Dev Module", ESP32 Arduino core 2.x, Arduino IDE 1.8.19.
@@ -144,7 +147,7 @@
 // ---------------------------------------------------------------------------
 // Behaviour
 // ---------------------------------------------------------------------------
-#define FW_VERSION            "1.4.2"
+#define FW_VERSION            "1.4.3"
 #define TZ_OFFSET_SEC         (5 * 3600 + 45 * 60)  // Nepal, UTC+5:45, no DST
 #define HTTP_TIMEOUT_MS       8000
 #define HTTP_TIMEOUT_DOWN_MS  5000UL   // after a failure, fail faster (TLS alone can take 2-3 s)
@@ -1265,6 +1268,7 @@ bool qrConfigStep() {
   String url = String(RFID_SYNC_ENDPOINT) + "?qr=1&limit=1";  // limit: an older server ignores qr=1 and would send the card list
   if (!http.begin(client, url)) return true;
   http.addHeader("x-device-key", DEVICE_KEY);  // never logged
+  http.addHeader("x-device-ip", WiFi.localIP().toString());
   int code = http.GET();
   String body = (code == 200) ? http.getString() : String();
   http.end();
@@ -1941,6 +1945,7 @@ bool syncStep() {
   http.setTimeout(SYNC_TIMEOUT_MS);
   if (!http.begin(client, url)) { abortSync("begin() failed"); return true; }
   http.addHeader("x-device-key", DEVICE_KEY);  // never logged
+  http.addHeader("x-device-ip", WiFi.localIP().toString());
 
   int code = http.GET();
   if (code != 200) {
@@ -2109,6 +2114,7 @@ bool uploadStep() {
   if (!http.begin(client, RFID_SYNC_ENDPOINT)) { f.close(); return true; }
   http.addHeader("Content-Type", "application/json");
   http.addHeader("x-device-key", DEVICE_KEY);  // never logged
+  http.addHeader("x-device-ip", WiFi.localIP().toString());
   int code = http.POST(body);
   String resp = (code > 0) ? http.getString() : String();
   http.end();

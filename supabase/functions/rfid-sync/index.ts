@@ -27,6 +27,8 @@
 //                                 (staff taps replayed as clock-ins/outs at the
 //                                 tap time).
 //
+// Any request may carry `x-device-ip` (the reader's LAN address); see below.
+//
 // Same auth model as rfid-check: `verify_jwt: false` on purpose, the reader's
 // only credential is the `x-device-key` header; the key is hashed here and only
 // the hash reaches Postgres. The service-role key is used solely to call
@@ -94,6 +96,14 @@ Deno.serve(async (req: Request) => {
     auth: { persistSession: false },
   })
   const keyHash = await sha256Hex(deviceKey)
+
+  // The reader's LAN address, for the console's "Open settings" link. Best
+  // effort: the database takes private IPv4 only, and a refusal never fails a sync.
+  const lanIp = req.headers.get('x-device-ip')?.trim()
+  if (lanIp) {
+    const { error } = await admin.rpc('device_report_ip', { p_key_hash: keyHash, p_ip: lanIp })
+    if (error) console.warn('device_report_ip failed', error.code)
+  }
 
   if (req.method === 'GET') {
     const url = new URL(req.url)

@@ -18,6 +18,8 @@ export type DeviceListRow = {
   created_at: string
   /** Carries a SIM800L: sends SMS as well as answering the door. */
   sms_modem: boolean
+  /** Address on the gym WiFi, as the reader last reported it. */
+  lan_ip: string | null
 }
 
 /** register_device() hands back the plaintext key exactly once. */
@@ -44,7 +46,7 @@ export async function listDevices(branchIds?: string[] | null): Promise<DeviceLi
 
   let request = supabase
     .from('devices')
-    .select('id, branch_id, name, key_prefix, status, last_seen_at, created_at, sms_modem')
+    .select('id, branch_id, name, key_prefix, status, last_seen_at, created_at, sms_modem, lan_ip')
     .order('name')
 
   if (branchIds) request = request.in('branch_id', branchIds)

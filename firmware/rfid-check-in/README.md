@@ -358,6 +358,11 @@ default while the chip still answers. Before 1.4.1 only a dead chip was noticed
   card list and queued taps live in LittleFS and survive an update. Needs the
   default partition scheme (two app slots).
 
+## LAN address report (fw 1.4.3)
+
+Every `rfid-sync` request (card list, tap upload, QR secret) carries the reader's
+current LAN IPv4 address in the `x-device-ip` header.
+
 ## QR protocol (door-display QR check-in, server side live; firmware 1.4.0)
 
 The OLED shows a rotating QR; a member scans it with the app, the server checks

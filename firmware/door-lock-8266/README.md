@@ -26,6 +26,8 @@ Logic is ported from rfid-check-in **fw 1.4.2**:
 - **Phone line (fw 8266-1.2.0):** inbound SMS, delivery reports and incoming calls
   are relayed to the console. Calls are forwarded by the network on no-answer, and the
   forwarding is set from the console. See "Phone" below.
+- **LAN address report (fw 8266-1.3.1):** every `rfid-sync` request carries the board's
+  current LAN IPv4 address in the `x-device-ip` header.
 
 There is no OLED, keypad or door QR (the QR needs a screen). The relay click is the
 member's answer. A buzzer is optional (see Pins).
@@ -234,6 +236,12 @@ and managers read and reply on the console **Phone** page.
   `clear_call_forward` → `AT+CCFC=2,4`, `check_call_forward` → `AT+CCFC=2,2`. The result
   is `on +97798…/15` or `off`, or the modem's error. These commands need the SIM ready
   and registered, and allow 30 s for the network.
+- **SMS centre (fw 8266-1.3.1)** from the console: `check_smsc` → `AT+CSCA?`, result is
+  the number exactly as the SIM holds it (e.g. `+9779800009000`). `set_smsc`
+  `{"number":"977…"}` → `AT+CSCA="+977…",145`, then `AT+CSCA?`; it is ok only if the same
+  number reads back. The number must be 12 or 13 digits starting 977, else the SIM is not
+  touched. The write is non-volatile, so it survives a modem restart. Both need the SIM
+  ready (not registration). A wrong number stops all SMS.
 - **Inbox** `/inbox.q` in LittleFS: one JSON item a line, at most 100 (the oldest is
   dropped). It survives reboots and updates. The gateway sends it after reports and
   before the heartbeat, `op:"inbound"`, up to 10 items or ~1.6 KB a request. An item is
@@ -269,7 +277,7 @@ wires can open the door without a card.
 | SIM `NOT INSERTED` / `SIM PIN` | Reseat the SIM (contacts down, notch as printed); remove the PIN in a phone |
 | Registration `searching` / `denied` for minutes | No 2G for that operator here, or the SIM is barred: test it in a phone set to 2G only; move the antenna |
 | Signal under ~ -95 dBm (csq < 9) | Antenna not fitted or inside a metal box |
-| SMS fail `+CMS ERROR: 500` / `no +CMGS reply` | Network refused it: no credit, or the SIM has no SMSC; check the balance and try a Test SMS |
+| SMS fail `+CMS ERROR: 500` / `no +CMGS reply` | Network refused it: no credit, or the SIM has no or a wrong SMSC; run `check_smsc`, check the balance and try a Test SMS |
 | SMS fail `+CMS ERROR: 304` / `PDU encoding failed` | A firmware bug: note the text and report it |
 | `[inbox] SMS PDU damaged on the UART` | Bytes were lost on the SIM serial line (noise, or a long stall). The message stays on the SIM and is read again within 10 min |
 | `check_call_forward` fails with `+CME ERROR` | The operator does not offer forwarding on no-answer for this SIM, or there is no credit |

@@ -1,0 +1,96 @@
+// Run: node --test scripts/bulk-retry.test.mjs
+import assert from 'node:assert/strict'
+import { test } from 'node:test'
+
+import { planBulkRetry } from '../lib/notifications/bulk-retry.ts'
+
+const now = new Date('2026-12-11T00:00:00Z')
+const row = (id, event, created_at, extra = {}) => ({
+  id,
+  event,
+  created_at,
+  status: 'failed',
+  member_id: 'm1',
+  channel: 'sms',
+  ...extra,
+})
+
+test('plain failed, cancelled and skipped rows are re-queued; others are not', () => {
+  const plan = planBulkRetry(
+    [
+      row('a', 'dues_reminder', '2026-12-10T00:00:00Z'),
+      row('b', 'dues_reminder', '2026-11-10T00:00:00Z', { status: 'cancelled' }),
+      row('c', 'payment_received', '2026-12-10T00:00:00Z', { status: 'sent' }),
+    ],
+    [],
+    [],
+    now
+  )
+  assert.deepEqual(plan.resend.map((r) => r.id), ['a', 'b'])
+  assert.equal(plan.old, 1)
+  assert.equal(plan.newPin.length, 0)
+})
+
+test('one new PIN per member, from the newest failed row', () => {
+  const rows = [
+    row('old', 'app_invite_ios', '2026-12-09T01:00:00Z'),
+    row('new', 'app_invite_android', '2026-12-09T02:00:00Z'),
+  ]
+  const plan = planBulkRetry(rows, rows, [], now)
+  assert.deepEqual(plan.newPin.map((r) => r.id), ['new'])
+  assert.equal(plan.superseded, 1)
+})
+
+test('no new PIN when a newer PIN message already exists or is waiting', () => {
+  const failed = row('a', 'app_invite', '2026-12-09T01:00:00Z')
+  const sentLater = row('b', 'app_invite', '2026-12-09T05:00:00Z', { status: 'sent' })
+  assert.equal(planBulkRetry([failed], [failed, sentLater], [], now).newPin.length, 0)
+
+  const waiting = planBulkRetry([failed], [failed], ['m1'], now)
+  assert.equal(waiting.newPin.length, 0)
+  assert.equal(waiting.superseded, 1)
+})
+
+test('a PIN row with no member cannot be sent again', () => {
+  const orphan = row('a', 'pin_reset', '2026-12-09T01:00:00Z', { member_id: null })
+  const plan = planBulkRetry([orphan], [], [], now)
+  assert.equal(plan.newPin.length, 0)
+  assert.equal(plan.resend.length, 0)
+})
+
+test('a repeated reminder goes once; separate receipts all go', () => {
+  const to = { to_address: '9800000000' }
+  const plan = planBulkRetry(
+    [
+      row('due1', 'dues_reminder', '2026-12-01T00:00:00Z', { ...to, body: 'owe 500' }),
+      row('due2', 'dues_reminder', '2026-12-03T00:00:00Z', { ...to, body: 'owe 700' }),
+      row('pay1', 'payment_received', '2026-12-01T00:00:00Z', { ...to, body: 'got 500' }),
+      row('pay2', 'payment_received', '2026-12-02T00:00:00Z', { ...to, body: 'got 700' }),
+      row('pay3', 'payment_received', '2026-12-02T01:00:00Z', { ...to, body: 'got 700' }),
+    ],
+    [],
+    [],
+    now
+  )
+  assert.deepEqual(plan.resend.map((r) => r.id).sort(), ['due2', 'pay1', 'pay3'])
+  assert.equal(plan.repeats, 2)
+})
+
+test('an older text is left out once a newer one exists, in any status', () => {
+  const to = { to_address: '9800000000' }
+  const older = row('due1', 'dues_reminder', '2026-12-01T00:00:00Z', { ...to, body: 'owe 500' })
+  const newer = row('due2', 'dues_reminder', '2026-12-03T00:00:00Z', {
+    ...to,
+    body: 'owe 700',
+    status: 'sent',
+  })
+  const receipt = row('pay1', 'payment_received', '2026-12-01T00:00:00Z', { ...to, body: 'got 500' })
+  const otherReceipt = row('pay2', 'payment_received', '2026-12-02T00:00:00Z', {
+    ...to,
+    body: 'got 700',
+    status: 'sent',
+  })
+  const plan = planBulkRetry([older, receipt], [], [], now, [older, newer, receipt, otherReceipt])
+  assert.deepEqual(plan.resend.map((r) => r.id), ['pay1'])
+  assert.equal(plan.repeats, 1)
+})
