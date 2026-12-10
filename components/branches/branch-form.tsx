@@ -12,6 +12,7 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import type { BranchListRow } from '@/components/branches/branches-table'
+import { useSuccessToast } from '@/hooks/use-success-toast'
 
 export function BranchForm({
   branch,
@@ -24,6 +25,7 @@ export function BranchForm({
     branch ? updateBranchAction : createBranchAction,
     {}
   )
+  useSuccessToast(state)
 
   useEffect(() => {
     if (state.success) onSaved?.()
@@ -33,7 +35,7 @@ export function BranchForm({
     <form action={formAction} className="flex flex-col gap-4">
       {branch ? <input type="hidden" name="branchId" value={branch.id} /> : null}
 
-      <AuthFormMessage error={state.error} notice={state.success} />
+      <AuthFormMessage error={state.error} />
 
       <div className="flex flex-col gap-2">
         <Label htmlFor="name">Name</Label>

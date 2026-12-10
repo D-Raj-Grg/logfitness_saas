@@ -1,6 +1,7 @@
 'use client'
 
 import { useActionState, useState } from 'react'
+import { toast } from 'sonner'
 
 import { quickUpdateMember, type MemberFormState } from '@/app/(app)/members/actions'
 import { AuthFormMessage, FieldError } from '@/components/auth/auth-form-message'
@@ -78,7 +79,11 @@ function QuickEditForm({
   const [state, formAction, pending] = useActionState<MemberFormState, FormData>(
     async (prev, formData) => {
       const result = await quickUpdateMember(prev, formData)
-      if (result.success) onDone()
+      if (result.success) {
+        // Toasted here: closing the dialog unmounts this form.
+        toast.success(result.success)
+        onDone()
+      }
       return result
     },
     {}

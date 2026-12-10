@@ -1,6 +1,7 @@
 'use client'
 
 import { useActionState, useState } from 'react'
+import { toast } from 'sonner'
 
 import { setPlanActive, type PlanFormState } from '@/app/(app)/plans/actions'
 import { PlanDialog, type PlanFormContext } from '@/components/plans/plan-dialog'
@@ -28,7 +29,14 @@ function planLength(plan: PlanRow) {
 
 function ActiveToggle({ plan }: { plan: PlanRow }) {
   const [state, formAction, pending] = useActionState<PlanFormState, FormData>(
-    setPlanActive,
+    async (prev, formData) => {
+      const result = await setPlanActive(prev, formData)
+      if (result.success) {
+        const on = formData.get('isActive') === 'true'
+        toast.success(`${plan.name} ${on ? 'activated' : 'deactivated'}.`)
+      }
+      return result
+    },
     {}
   )
 

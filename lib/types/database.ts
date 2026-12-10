@@ -1336,6 +1336,37 @@ export type Database = {
           },
         ]
       }
+      member_notes: {
+        Row: {
+          body: string
+          created_at: string
+          created_by: string | null
+          done_at: string | null
+          done_by: string | null
+          follow_up_on: string | null
+          id: string
+          member_id: string
+          org_id: string
+        }
+        Insert: { body: string; follow_up_on?: string | null; member_id: string }
+        Update: { done_at?: string | null }
+        Relationships: [
+          {
+            foreignKeyName: "member_notes_created_by_fkey"
+            columns: ["created_by"]
+            isOneToOne: false
+            referencedRelation: "staff"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "member_notes_member_id_org_id_fkey"
+            columns: ["member_id", "org_id"]
+            isOneToOne: false
+            referencedRelation: "members"
+            referencedColumns: ["id", "org_id"]
+          },
+        ]
+      }
       member_pins: {
         Row: {
           failed_attempts: number
@@ -3591,8 +3622,10 @@ export type Database = {
           converted_member_id: string | null
           created_at: string
           created_by: string | null
+          follow_up_on: string | null
           full_name: string
           id: string
+          last_contacted_at: string | null
           interested_plan_id: string | null
           kind: Database["public"]["Enums"]["visitor_kind"]
           note: string | null
@@ -3611,6 +3644,8 @@ export type Database = {
           created_at?: string
           created_by?: string | null
           full_name: string
+          follow_up_on?: string | null
+          last_contacted_at?: string | null
           id?: string
           interested_plan_id?: string | null
           kind?: Database["public"]["Enums"]["visitor_kind"]
@@ -3630,6 +3665,8 @@ export type Database = {
           created_at?: string
           created_by?: string | null
           full_name?: string
+          follow_up_on?: string | null
+          last_contacted_at?: string | null
           id?: string
           interested_plan_id?: string | null
           kind?: Database["public"]["Enums"]["visitor_kind"]
@@ -5340,6 +5377,19 @@ export type Database = {
         }[]
       }
       try_jsonb: { Args: { p_text: string }; Returns: Json }
+      visitor_member_matches: {
+        Args: { p_branch_ids?: string[] }
+        Returns: {
+          joined_on: string
+          member_code: string
+          member_id: string
+          member_name: string
+          phone: string
+          visitor_id: string
+          visitor_name: string
+        }[]
+      }
+      undo_check_in: { Args: { p_attendance_id: string }; Returns: Json }
       unfreeze_membership: { Args: { p_membership_id: string }; Returns: Json }
       update_device: {
         Args: {

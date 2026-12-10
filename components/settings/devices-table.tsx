@@ -56,7 +56,10 @@ function RenameDeviceDialog({ device }: { device: DeviceListRow }) {
   const [state, formAction, pending, dismiss] = useDismissibleActionState<DeviceFormState>(
     async (prev, formData) => {
       const result = await renameDevice(prev, formData)
-      if (result.success) setOpen(false)
+      if (result.success) {
+        toast.success('Reader renamed.')
+        setOpen(false)
+      }
       return result
     },
     {}
@@ -179,7 +182,10 @@ function StatusToggle({ device }: { device: DeviceListRow }) {
   const [state, formAction, pending, dismiss] = useDismissibleActionState<DeviceFormState>(
     async (prev, formData) => {
       const result = await setDeviceStatus(prev, formData)
-      if (result.success) setOpen(false)
+      if (result.success) {
+        toast.success(`${device.name}: ${result.success}`)
+        setOpen(false)
+      }
       return result
     },
     {}

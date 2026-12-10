@@ -20,6 +20,7 @@ import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Textarea } from '@/components/ui/textarea'
 import type { OrgRow } from '@/lib/db/orgs'
+import { useSuccessToast } from '@/hooks/use-success-toast'
 
 export function OrgLetterheadForm({
   org,
@@ -33,6 +34,7 @@ export function OrgLetterheadForm({
     updateOrgLetterhead,
     {}
   )
+  useSuccessToast(state)
 
   const [pickedUrl, setPickedUrl] = useState<string | null>(null)
   const [removeLogo, setRemoveLogo] = useState(false)
@@ -41,7 +43,7 @@ export function OrgLetterheadForm({
 
   return (
     <form action={formAction} className="flex flex-col gap-4">
-      <AuthFormMessage error={state.error} notice={state.success} />
+      <AuthFormMessage error={state.error} />
 
       <Card>
         <CardHeader>

@@ -18,6 +18,7 @@ import { Label } from '@/components/ui/label'
 import type { RoleChoice } from '@/components/staff/role-types'
 import { RoleSelect, branchHint } from '@/components/staff/role-select'
 import type { StaffRole } from '@/lib/roles'
+import { useSuccessToast } from '@/hooks/use-success-toast'
 
 type Branch = { id: string; name: string }
 
@@ -33,6 +34,9 @@ export function InviteStaffForm({
     inviteStaff,
     {}
   )
+  useSuccessToast(state)
+  // "They can sign up with <email>" is an instruction to pass on, so it stays.
+  const instruction = state.success?.includes('sign up') ? state.success : undefined
   const [picked, setPicked] = useState<RoleChoice | null>(
     () =>
       roles.find((r) => r.is_system && r.base_role === 'front_desk') ?? roles[0] ?? null
@@ -71,7 +75,7 @@ export function InviteStaffForm({
       </CardHeader>
       <CardContent>
         <form action={formAction} className="flex flex-col gap-4">
-          <AuthFormMessage error={state.error} notice={state.success} />
+          <AuthFormMessage notice={instruction} error={state.error} />
 
           <div className="grid gap-4 sm:grid-cols-2">
             <div className="flex flex-col gap-2">

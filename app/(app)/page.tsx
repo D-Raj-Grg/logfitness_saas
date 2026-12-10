@@ -9,10 +9,13 @@ import { TodayHoursCard } from '@/components/dashboard/today-hours-card'
 import { TodayTiles } from '@/components/dashboard/today-tiles'
 import { requireStaff } from '@/lib/auth'
 import { dashboardToday } from '@/lib/db/dashboard-today'
+import { listDueFollowUps } from '@/lib/db/member-activity'
 import { listPendingPinResetRequests } from '@/lib/db/pin-reset-requests'
 import { listPendingRenewalRequests } from '@/lib/db/renewal-requests'
 import { orgSnapshot } from '@/lib/db/reports'
 import { reportsOverview } from '@/lib/db/reports-overview'
+import { listDueVisitorFollowUps } from '@/lib/db/visitors'
+import { todayInTimezone } from '@/lib/format'
 import { getMyPermissions, type Permissions } from '@/lib/permissions'
 import { canViewMembers, canViewReports } from '@/lib/roles'
 import { resolveBranchScope } from '@/lib/scope'
@@ -31,13 +34,18 @@ async function Today({
   perms: Permissions
 }) {
   const members = canViewMembers(perms)
-  const [rows, today, overview, renewals, pinResets] = await Promise.all([
-    orgSnapshot(branchIds),
-    dashboardToday(branchIds),
-    reportsOverview(branchIds),
-    members ? listPendingRenewalRequests(branchIds) : [],
-    members ? listPendingPinResetRequests(branchIds) : [],
-  ])
+  const [rows, today, overview, followUps, visitorFollowUps, renewals, pinResets] =
+    await Promise.all([
+      orgSnapshot(branchIds),
+      dashboardToday(branchIds),
+      reportsOverview(branchIds),
+      members ? listDueFollowUps(branchIds) : [],
+      perms.includes('visitors.view')
+        ? listDueVisitorFollowUps(branchIds, todayInTimezone())
+        : [],
+      members ? listPendingRenewalRequests(branchIds) : [],
+      members ? listPendingPinResetRequests(branchIds) : [],
+    ])
 
   // Both come back empty for a session with no organisation on it.
   if (!today || !overview) return null
@@ -60,7 +68,14 @@ async function Today({
         />
       ) : null}
 
-      <DoToday overview={overview} renewals={renewals} pinResets={pinResets} perms={perms} />
+      <DoToday
+        overview={overview}
+        followUps={followUps}
+        visitorFollowUps={visitorFollowUps}
+        renewals={renewals}
+        pinResets={pinResets}
+        perms={perms}
+      />
 
       {/* Money and trends: the same line the reports are behind. */}
       {canViewReports(perms) ? (

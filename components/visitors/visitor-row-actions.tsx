@@ -2,7 +2,8 @@
 
 import Link from 'next/link'
 import { useActionState, useState } from 'react'
-import { MoreHorizontal } from 'lucide-react'
+import { MessageCircle, MoreHorizontal, Phone } from 'lucide-react'
+import { toast } from 'sonner'
 
 import {
   deleteVisitor,
@@ -24,7 +25,7 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from '@/components/ui/alert-dialog'
-import { Button } from '@/components/ui/button'
+import { Button, buttonVariants } from '@/components/ui/button'
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -32,16 +33,19 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
+import { VisitorCallButton } from '@/components/visitors/visitor-call-dialog'
+import { VisitorEditDialog } from '@/components/visitors/visitor-edit-dialog'
 import { VisitorMessageDialog } from '@/components/visitors/visitor-message-dialog'
 import type { VisitorRow, VisitorStatus } from '@/lib/db/visitors'
+import { normaliseMsisdn, telHref } from '@/lib/phone/format'
 import { isPendingAppBooking } from '@/lib/visitor-booking'
 
 type StatusChoice = Exclude<VisitorStatus, 'converted'>
 
 const STATUS_ACTIONS: { status: StatusChoice; label: string }[] = [
   { status: 'contacted', label: 'Mark contacted' },
-  { status: 'new', label: 'Back to new' },
-  { status: 'lost', label: 'Not joining' },
+  { status: 'new', label: 'Back to To call' },
+  { status: 'lost', label: 'Not coming' },
 ]
 
 /**
@@ -51,6 +55,8 @@ const STATUS_ACTIONS: { status: StatusChoice; label: string }[] = [
  */
 export function VisitorRowActions({
   visitor,
+  today,
+  plans,
   canDelete,
   canMessage,
   canMarkArrived,
@@ -58,8 +64,14 @@ export function VisitorRowActions({
   canRegister = true,
 }: {
   visitor: VisitorRow
+  today: string
+  /** Plans the edit dialog offers. */
+  plans: { id: string; name: string }[]
   canDelete: boolean
-  /** Owner, manager and front desk. A trainer logs walk-ins but does not text them. */
+  /**
+   * Owner, manager and front desk (visitors.manage): texting, logging a call and
+   * editing. A trainer logs walk-ins and stops there.
+   */
   canMessage: boolean
   /** Same three roles: `mark_visitor_arrived` refuses a trainer. */
   canMarkArrived: boolean
@@ -70,23 +82,41 @@ export function VisitorRowActions({
 }) {
   const [confirmingDelete, setConfirmingDelete] = useState(false)
   const [messaging, setMessaging] = useState(false)
+  const [editing, setEditing] = useState(false)
 
   const [statusState, statusAction, statusPending] = useActionState<
     VisitorFormState,
     FormData
-  >(setVisitorStatus, {})
+  >(async (prev, formData) => {
+    // All four toast inside the action: the list's filters can drop this row.
+    const result = await setVisitorStatus(prev, formData)
+    if (result.success) toast.success('Visitor updated.')
+    return result
+  }, {})
   const [deleteState, deleteAction, deletePending] = useActionState<
     VisitorFormState,
     FormData
-  >(deleteVisitor, {})
+  >(async (prev, formData) => {
+    const result = await deleteVisitor(prev, formData)
+    if (result.success) toast.success(result.success)
+    return result
+  }, {})
   const [welcomeState, welcomeAction, welcomePending] = useActionState<
     VisitorMessageState,
     FormData
-  >(sendVisitorWelcome, {})
+  >(async (prev, formData) => {
+    const result = await sendVisitorWelcome(prev, formData)
+    if (result.success) toast.success(result.success)
+    return result
+  }, {})
   const [arrivedState, arrivedAction, arrivedPending] = useActionState<
     VisitorFormState,
     FormData
-  >(markVisitorArrived, {})
+  >(async (prev, formData) => {
+    const result = await markVisitorArrived(prev, formData)
+    if (result.success) toast.success(result.success)
+    return result
+  }, {})
 
   const converted = visitor.status === 'converted'
   // Booked in the app and not here yet: no text of any kind until the desk
@@ -94,16 +124,16 @@ export function VisitorRowActions({
   // visitor and every action below applies.
   const awaitingArrival = isPendingAppBooking(visitor)
 
+  const mobile = normaliseMsisdn(visitor.phone)
+  const dialable = visitor.phone.replace(/[^\d+]/g, '')
+  const open = visitor.status === 'new' || visitor.status === 'contacted'
+
   return (
-    <div className="inline-flex items-center justify-end gap-1">
+    <div className="flex min-w-0 flex-wrap items-center gap-1 @3xl:justify-end">
       {statusState.error ?? welcomeState.error ?? arrivedState.error ? (
-        <span className="text-xs text-destructive">
+        <span role="alert" className="basis-full text-xs text-destructive @3xl:text-right">
           {statusState.error ?? welcomeState.error ?? arrivedState.error}
         </span>
-      ) : null}
-
-      {welcomeState.success ? (
-        <span className="text-xs text-muted-foreground">{welcomeState.success}</span>
       ) : null}
 
       {awaitingArrival && canMarkArrived ? (
@@ -118,11 +148,38 @@ export function VisitorRowActions({
         </form>
       ) : null}
 
+      {dialable ? (
+        <a
+          href={mobile ? telHref(mobile) : `tel:${dialable}`}
+          className={buttonVariants({ variant: 'ghost', size: 'icon-sm' })}
+          aria-label={`Call ${visitor.full_name}`}
+          title="Call"
+        >
+          <Phone />
+        </a>
+      ) : null}
+      {/* WhatsApp is a text too: not before an app booking has arrived. */}
+      {canMessage && mobile && !awaitingArrival ? (
+        <a
+          href={`https://wa.me/977${mobile}`}
+          target="_blank"
+          rel="noopener noreferrer"
+          className={buttonVariants({ variant: 'ghost', size: 'icon-sm' })}
+          aria-label={`WhatsApp ${visitor.full_name}`}
+          title="WhatsApp"
+        >
+          <MessageCircle />
+        </a>
+      ) : null}
+
+      {canMessage && open ? <VisitorCallButton visitor={visitor} today={today} /> : null}
+
       {converted ? (
         visitor.converted_member_id && canOpenMember ? (
           <Button
             variant="ghost"
             size="sm"
+            nativeButton={false}
             render={<Link href={`/members/${visitor.converted_member_id}`} />}
           >
             Open member
@@ -132,6 +189,7 @@ export function VisitorRowActions({
         <Button
           variant="outline"
           size="sm"
+          nativeButton={false}
           render={<Link href={`/members/new?visitor=${visitor.id}`} />}
         >
           Register
@@ -145,6 +203,13 @@ export function VisitorRowActions({
           <MoreHorizontal />
         </DropdownMenuTrigger>
         <DropdownMenuContent align="end" className="w-56">
+          {canMessage ? (
+            <>
+              <DropdownMenuItem onClick={() => setEditing(true)}>Edit</DropdownMenuItem>
+              <DropdownMenuSeparator />
+            </>
+          ) : null}
+
           {/* A walk-in who has joined is a member now, with a member's history
               and a member's opt-out; the database refuses this and the menu
               points at the profile instead. */}
@@ -200,6 +265,16 @@ export function VisitorRowActions({
         </DropdownMenuContent>
       </DropdownMenu>
 
+      {/* The dialogs sit outside the menu: inside it they would unmount with it. */}
+      {canMessage ? (
+        <VisitorEditDialog
+          visitor={visitor}
+          plans={plans}
+          open={editing}
+          onOpenChange={setEditing}
+        />
+      ) : null}
+
       <VisitorMessageDialog
         visitorId={visitor.id}
         fullName={visitor.full_name}
@@ -215,7 +290,7 @@ export function VisitorRowActions({
               <AlertDialogTitle>Delete {visitor.full_name}?</AlertDialogTitle>
               <AlertDialogDescription>
                 The visit and the note go for good. Mark them &ldquo;not
-                joining&rdquo; instead if you only want them out of the callback
+                coming&rdquo; instead if you only want them out of the callback
                 list.
               </AlertDialogDescription>
             </AlertDialogHeader>

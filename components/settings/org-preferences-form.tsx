@@ -18,6 +18,7 @@ import {
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import type { Json } from '@/lib/types/database'
+import { useSuccessToast } from '@/hooks/use-success-toast'
 
 const DEFAULT_CANCELLATION_WINDOW_MINUTES = 120
 
@@ -56,11 +57,12 @@ export function OrgPreferencesForm({
     updateOrgPreferences,
     {}
   )
+  useSuccessToast(state)
   const current = readSettings(settings)
 
   return (
     <form action={formAction} className="flex flex-col gap-4">
-      <AuthFormMessage error={state.error} notice={state.success} />
+      <AuthFormMessage error={state.error} />
 
       <Card>
         <CardHeader>

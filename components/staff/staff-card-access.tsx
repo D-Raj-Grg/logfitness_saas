@@ -1,6 +1,7 @@
 'use client'
 
 import { useState, useTransition } from 'react'
+import { toast } from 'sonner'
 import { useRouter } from 'next/navigation'
 import { RefreshCw } from 'lucide-react'
 
@@ -65,7 +66,10 @@ function AssignCardDialog({
   const [state, formAction, pending, dismiss] = useDismissibleActionState<StaffFormState>(
     async (prev, formData) => {
       const result = await assignStaffCard(prev, formData)
-      if (result.success) setOpen(false)
+      if (result.success) {
+        toast.success(result.success)
+        setOpen(false)
+      }
       return result
     },
     {}
@@ -201,7 +205,10 @@ function RevokeCardDialog({ staffId, cardUid }: { staffId: string; cardUid: stri
   const [state, formAction, pending, dismiss] = useDismissibleActionState<StaffFormState>(
     async (prev, formData) => {
       const result = await revokeStaffCard(prev, formData)
-      if (result.success) setOpen(false)
+      if (result.success) {
+        toast.success(result.success)
+        setOpen(false)
+      }
       return result
     },
     {}

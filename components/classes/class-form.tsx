@@ -15,6 +15,7 @@ import { Label } from '@/components/ui/label'
 import { Textarea } from '@/components/ui/textarea'
 import { recurrenceOf, type ClassRow } from '@/lib/validation/classes'
 import type { RecurrenceSlot } from '@/lib/validation/classes'
+import { useSuccessToast } from '@/hooks/use-success-toast'
 
 export const DAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday']
 
@@ -36,6 +37,7 @@ export function ClassForm({
     cls ? updateClass : createClass,
     {}
   )
+  useSuccessToast(state)
   const [slots, setSlots] = useState<RecurrenceSlot[]>(cls ? recurrenceOf(cls) : [])
   const [branchId, setBranchId] = useState(cls?.branch_id ?? branches[0]?.id ?? '')
   const [isActive, setIsActive] = useState(cls?.is_active ?? true)
@@ -55,7 +57,7 @@ export function ClassForm({
 
   return (
     <form action={formAction} className="flex flex-col gap-4">
-      <AuthFormMessage error={state.error} notice={state.success} />
+      <AuthFormMessage error={state.error} />
       {cls ? <input type="hidden" name="classId" value={cls.id} /> : null}
       <input type="hidden" name="recurrence" value={JSON.stringify(slots)} />
 

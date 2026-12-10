@@ -5,21 +5,22 @@ import { Printer } from 'lucide-react'
 import { MemberAppAccess } from '@/components/members/member-app-access'
 import { MemberAppLog } from '@/components/members/member-app-log'
 import { MemberCardAccess } from '@/components/members/member-card-access'
+import { historyTabFor } from '@/components/members/history-tab'
 import { MemberHistoryTabs } from '@/components/members/member-history-tabs'
-import { MemberMessageActions } from '@/components/members/member-message-actions'
-import { MemberRecordActions } from '@/components/members/member-record-actions'
+import { loadMemberActivity, MemberActivity } from '@/components/members/profile/activity'
+import { MemberHeader } from '@/components/members/profile/header'
+import { MemberVitals } from '@/components/members/profile/vitals'
+import { VisitStrip } from '@/components/members/profile/visit-strip'
 import { MemberRenewalRequests } from '@/components/members/member-renewal-requests'
-import { MemberStatusActions } from '@/components/members/member-status-actions'
 import { MemberPinControls } from '@/components/members/member-pin-controls'
-import { MemberPhoto } from '@/components/members/member-photo'
-import { MemberStatusBadge } from '@/components/members/member-status-badge'
 import { MemberActionPanel } from '@/components/memberships/member-action-panel'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
-import { cn } from '@/lib/utils'
+import { resolveBranchScope } from '@/lib/scope'
 import { requirePermission } from '@/lib/auth'
-import { listAttendance, listAttendanceForMember } from '@/lib/db/attendance'
+import { latestVisitOn, listAttendance, listAttendanceForMember } from '@/lib/db/attendance'
 import { listBranches } from '@/lib/db/branches'
+import { listVisitDays } from '@/lib/db/member-activity'
 import { countAttendanceForMember } from '@/lib/db/member-attendance'
 import { listMemberCards, listUnassignedCardScans } from '@/lib/db/member-cards'
 import { getMember, getMemberOverview } from '@/lib/db/members'
@@ -34,8 +35,7 @@ import { listPaymentsForMember } from '@/lib/db/payments'
 import { listRenewalRequestsForMember } from '@/lib/db/renewal-requests'
 import { memberPhotoUrl } from '@/lib/db/photos'
 import { getFreezeEnabled, getTrackCheckOut } from '@/lib/db/orgs'
-import { formatDate, formatMoney, isRealIsoDate, todayInTimezone } from '@/lib/format'
-import { lastVisitLabel } from '@/lib/last-visit'
+import { addDays, formatDate, formatMoney, isRealIsoDate, todayInTimezone } from '@/lib/format'
 import { GENDER_LABELS } from '@/lib/members'
 import { getMyPermissions } from '@/lib/permissions'
 
@@ -51,79 +51,6 @@ function Detail({ label, value }: { label: string; value: React.ReactNode }) {
         {value ?? <span className="text-muted-foreground">--</span>}
       </dd>
     </div>
-  )
-}
-
-function Dot() {
-  return (
-    <span aria-hidden className="text-muted-foreground/50">
-      ·
-    </span>
-  )
-}
-
-/**
- * One cell of the at-a-glance strip under the header. Three of these share one
- * card, divided by hairlines, so the strip reads as a single instrument panel
- * instead of one lone tile with two thirds of the row empty beside it.
- */
-function Vital({
-  label,
-  value,
-  hint,
-  href,
-  tone = 'default',
-}: {
-  label: string
-  value: React.ReactNode
-  hint?: React.ReactNode
-  href?: string
-  tone?: 'default' | 'danger'
-}) {
-  const body = (
-    <>
-      <span
-        className={cn(
-          'text-xs font-medium tracking-wide uppercase',
-          tone === 'danger' ? 'text-destructive/80' : 'text-muted-foreground'
-        )}
-      >
-        {label}
-      </span>
-      <span
-        className={cn(
-          'text-xl font-semibold tabular-nums break-words',
-          tone === 'danger' && 'text-destructive'
-        )}
-      >
-        {value}
-      </span>
-      {hint ? (
-        <span
-          className={cn(
-            'text-xs',
-            tone === 'danger' ? 'text-destructive/80' : 'text-muted-foreground'
-          )}
-        >
-          {hint}
-        </span>
-      ) : null}
-    </>
-  )
-  const cell = cn('flex min-w-0 flex-col gap-1 px-5 py-4', tone === 'danger' && 'bg-destructive/5')
-
-  return href ? (
-    <Link
-      href={href}
-      className={cn(
-        cell,
-        'transition-colors hover:bg-muted/50 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring'
-      )}
-    >
-      {body}
-    </Link>
-  ) : (
-    <div className={cell}>{body}</div>
   )
 }
 
@@ -167,11 +94,7 @@ export default async function MemberProfilePage({
 
   // Opens on the tab a link asked for. Any date or page in the URL means the
   // reader is in the middle of looking at attendance, so stay there.
-  const TABS = ['profile', 'memberships', 'payments', 'invoices', 'attendance', 'freezes', 'messages'] as const
-  type HistoryTab = (typeof TABS)[number]
-  const defaultTab: HistoryTab =
-    TABS.find((value) => value === tab) ??
-    (attendanceFiltered || rawPage ? 'attendance' : 'profile')
+  const defaultTab = historyTabFor(tab, attendanceFiltered || Boolean(rawPage))
 
   // The member list's row menu links here for the membership forms. Anything
   // else in the parameter is ignored, and the panel re-checks the one that is
@@ -183,7 +106,6 @@ export default async function MemberProfilePage({
 
   // Each control shows with the key its Server Action checks.
   const canManage = perms.includes('members.edit')
-  const canMessage = perms.includes('members.message')
   const canCards = perms.includes('cards.view')
   const canPin = perms.includes('members.pin')
   const canInvite = perms.includes('members.app_invite')
@@ -282,7 +204,44 @@ export default async function MemberProfilePage({
   const left = overview.status === 'left'
   const archived = Boolean(member.archived_at)
   const today = todayInTimezone()
-  const lastVisit = lastVisitLabel(overview.last_visit_on, today)
+  const [visitDays, activityExtras] = await Promise.all([
+    // Twelve weeks, for the visit calendar and the weekly habit.
+    listVisitDays(id, addDays(today, -83)).catch(() => []),
+    loadMemberActivity(id, member.phone),
+  ])
+  // The SIM's inbox and call log stay behind the Phone permission.
+  const seesPhone = perms.includes('phone.view')
+  const todayVisit = await latestVisitOn(id, today).catch(() => null)
+  const scope = await resolveBranchScope({}, staff)
+  // Payments are branch-scoped below owner, so another branch's member would
+  // show a partial total.
+  const seesAllPayments =
+    staff.role === 'owner' || staff.branchIds.includes(overview.home_branch_id)
+
+  const activity = (
+    <div className="flex flex-col gap-4 pt-2">
+      <VisitStrip
+        today={today}
+        visitDays={visitDays}
+        lastVisitOn={overview.last_visit_on}
+        active={overview.status === 'active' && !archived}
+        joinedOn={overview.joined_on}
+      />
+      <MemberActivity
+        {...activityExtras}
+        inbound={seesPhone ? activityExtras.inbound : []}
+        calls={seesPhone ? activityExtras.calls : []}
+        walkins={perms.includes('visitors.view') ? activityExtras.walkins : []}
+        memberId={id}
+        canEdit={canManage}
+        today={today}
+        payments={payments}
+        memberships={memberships}
+        freezes={freezes}
+        messages={messages}
+      />
+    </div>
+  )
 
   // Who they are and how they get in. It lives in the first tab rather than
   // above the history: it is reference, read when something needs checking, and
@@ -379,123 +338,28 @@ export default async function MemberProfilePage({
 
   return (
     <div className="flex flex-col gap-6">
-      {/* On a phone the identity block owns the full width and the actions sit
-          under it; side by side only once there is room for both. */}
-      <div className="flex flex-col gap-4 sm:flex-row sm:flex-wrap sm:items-start sm:justify-between">
-        <div className="flex min-w-0 items-start gap-3 sm:gap-4">
-          <MemberPhoto
-            url={photoUrl}
-            name={overview.full_name}
-            className="size-12 shrink-0 text-sm sm:size-14"
-          />
-          <div className="flex min-w-0 flex-col gap-2">
-            <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-              <h1 className="text-xl font-semibold break-words sm:text-2xl">
-                {overview.full_name}
-              </h1>
-              <MemberStatusBadge
-                status={overview.status}
-                daysToExpiry={overview.days_to_expiry}
-                membershipStatus={overview.membership_status}
-                hasMembershipHistory={overview.has_membership_history ?? true}
-              />
-            </div>
-            <p className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-sm text-muted-foreground">
-              <span className="font-mono text-foreground/80">{overview.member_code}</span>
-              <Dot />
-              <span className="tabular-nums">{overview.phone}</span>
-              <Dot />
-              <span>{overview.home_branch_name}</span>
-              <Dot />
-              <span>Joined {formatDate(overview.joined_on)}</span>
-              {left && overview.left_on ? (
-                <>
-                  <Dot />
-                  <span>Left {formatDate(overview.left_on)}</span>
-                </>
-              ) : null}
-            </p>
-          </div>
-        </div>
+      <MemberHeader
+        overview={overview}
+        member={member}
+        photoUrl={photoUrl}
+        staff={staff}
+        selectedBranchId={scope.options.length === 1 ? scope.options[0].id : scope.selectedId}
+        perms={perms}
+        todayVisit={todayVisit}
+        initialSmsOpen={action === 'sms'}
+      />
 
-        {canManage || canMessage ? (
-          // Small buttons are a desk-and-mouse size. On a touch screen the same
-          // controls get the taller default height so they can be hit with a
-          // thumb without a second try.
-          <div className="flex flex-wrap items-center gap-2 [&_button]:h-9 sm:[&_button]:h-8">
-            {canManage ? (
-              <Button variant="outline" size="sm" render={<Link href={`/members/${id}/edit`} />}>
-                Edit
-              </Button>
-            ) : null}
-            {canMessage ? (
-              <MemberMessageActions
-                memberId={id}
-                fullName={overview.full_name}
-                initialOpen={action === 'sms'}
-              />
-            ) : null}
-            {canManage ? (
-              <>
-                <MemberStatusActions memberId={id} fullName={overview.full_name} left={left} />
-                <MemberRecordActions
-                  memberId={id}
-                  fullName={overview.full_name}
-                  archived={archived}
-                  isOwner={perms.includes('members.delete')}
-                />
-              </>
-            ) : null}
-          </div>
-        ) : null}
-      </div>
-
-      <Card className="py-0 [--card-spacing:0px]">
-        <div className="grid divide-y sm:grid-cols-3 sm:divide-x sm:divide-y-0">
-          <Vital
-            label="Last visit"
-            value={lastVisit.label}
-            href={`/members/${id}?tab=attendance`}
-            hint={
-              lastVisit.never
-                ? 'Never checked in'
-                : `${formatDate(overview.last_visit_on as string)} · see all visits`
-            }
-          />
-          <Vital
-            label="Plan"
-            value={overview.current_plan_name ?? 'No plan'}
-            hint={
-              overview.current_plan_name
-                ? [
-                    overview.membership_end_date
-                      ? `Ends ${formatDate(overview.membership_end_date)}`
-                      : null,
-                    overview.days_to_expiry !== null && overview.days_to_expiry >= 0
-                      ? `${overview.days_to_expiry} day${overview.days_to_expiry === 1 ? '' : 's'} left`
-                      : null,
-                  ]
-                    .filter(Boolean)
-                    .join(' · ')
-                : (overview.has_membership_history ?? true)
-                  ? 'The last plan has ended'
-                  : 'Nothing sold yet'
-            }
-          />
-          <Vital
-            label="Dues"
-            tone={overview.due_paisa > 0 ? 'danger' : 'default'}
-            value={formatMoney(overview.due_paisa)}
-            hint={
-              overview.due_paisa > 0
-                ? overview.oldest_due_on
-                  ? `Oldest unpaid invoice from ${formatDate(overview.oldest_due_on)}`
-                  : 'Outstanding'
-                : 'Nothing owed'
-            }
-          />
-        </div>
-      </Card>
+      <MemberVitals
+        memberId={id}
+        today={today}
+        lastVisitOn={overview.last_visit_on}
+        visitDays={visitDays}
+        joinedOn={overview.joined_on}
+        duePaisa={overview.due_paisa}
+        oldestDueOn={overview.oldest_due_on}
+        payments={perms.includes('payments.view') && seesAllPayments ? payments : undefined}
+        membershipCount={memberships.filter((row) => !row.cancelled_at).length}
+      />
 
       {archived ? (
         <div
@@ -563,6 +427,7 @@ export default async function MemberProfilePage({
             // ?tab= or the window must remount it or the old tab stays open.
             key={`${defaultTab}:${attFrom ?? ''}:${attTo ?? ''}:${attendancePage.page}`}
             defaultTab={defaultTab}
+            activity={activity}
             profile={profile}
             messages={messages}
             branchNames={branchNames}

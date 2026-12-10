@@ -20,6 +20,7 @@ import { Textarea } from '@/components/ui/textarea'
 import type { PlanRow } from '@/lib/db/plans'
 import { PLAN_TYPE_LABELS, type PlanType } from '@/lib/members'
 import type { StaffRole } from '@/lib/roles'
+import { useSuccessToast } from '@/hooks/use-success-toast'
 
 export type PlanBranch = { id: string; name: string }
 
@@ -59,6 +60,7 @@ export function PlanForm({
     plan ? updatePlan : createPlan,
     {}
   )
+  useSuccessToast(state)
   const [planType, setPlanType] = useState<PlanType>(plan?.plan_type ?? 'time')
   const [selected, setSelected] = useState<string[]>(
     fixedBranchIds ?? plan?.branch_ids ?? []
@@ -90,7 +92,7 @@ export function PlanForm({
 
   return (
     <form action={formAction} className="flex flex-col gap-4">
-      <AuthFormMessage error={state.error} notice={state.success} />
+      <AuthFormMessage error={state.error} />
       {plan ? <input type="hidden" name="planId" value={plan.id} /> : null}
 
       <div className="flex flex-col gap-2">

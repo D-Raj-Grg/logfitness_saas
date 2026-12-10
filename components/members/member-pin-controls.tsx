@@ -1,7 +1,7 @@
 'use client'
 
 import { useState, useTransition } from 'react'
-import { Check, Copy, KeyRound, MessageSquare } from 'lucide-react'
+import { Check, ChevronDown, Copy, KeyRound, MessageSquare } from 'lucide-react'
 import { toast } from 'sonner'
 
 import {
@@ -23,6 +23,13 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog'
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { formatDate, formatDateTime } from '@/lib/format'
@@ -192,48 +199,50 @@ export function MemberPinControls({
       >
         {pending && (view === null || view === 'menu') ? 'Working...' : 'Generate new PIN'}
       </Button>
-      <Button
-        type="button"
-        variant="outline"
-        size="sm"
-        disabled={pending || noPhone}
-        title={noPhone ? NO_PHONE_HINT : undefined}
-        onClick={() => {
-          setError(null)
-          setView('sms')
-        }}
-      >
-        <MessageSquare />
-        Send new PIN by SMS
-      </Button>
-      <Button
-        type="button"
-        variant="outline"
-        size="sm"
-        disabled={pending}
-        onClick={() => {
-          setError(null)
-          setCustom('')
-          setView('custom')
-        }}
-      >
-        Set custom PIN
-      </Button>
-      {hasPin ? (
-        <Button
-          type="button"
-          variant="ghost"
-          size="sm"
-          className="text-destructive hover:text-destructive"
-          disabled={pending}
-          onClick={() => {
-            setError(null)
-            setView('remove')
-          }}
+      <DropdownMenu>
+        <DropdownMenuTrigger
+          render={<Button type="button" variant="ghost" size="sm" disabled={pending} />}
         >
-          Remove PIN
-        </Button>
-      ) : null}
+          More
+          <ChevronDown />
+        </DropdownMenuTrigger>
+        <DropdownMenuContent align="end" className="w-56">
+          <DropdownMenuItem
+            disabled={noPhone}
+            title={noPhone ? NO_PHONE_HINT : undefined}
+            onClick={() => {
+              setError(null)
+              setView('sms')
+            }}
+          >
+            <MessageSquare />
+            Send new PIN by SMS
+          </DropdownMenuItem>
+          <DropdownMenuItem
+            onClick={() => {
+              setError(null)
+              setCustom('')
+              setView('custom')
+            }}
+          >
+            Set custom PIN
+          </DropdownMenuItem>
+          {hasPin ? (
+            <>
+              <DropdownMenuSeparator />
+              <DropdownMenuItem
+                variant="destructive"
+                onClick={() => {
+                  setError(null)
+                  setView('remove')
+                }}
+              >
+                Remove PIN
+              </DropdownMenuItem>
+            </>
+          ) : null}
+        </DropdownMenuContent>
+      </DropdownMenu>
     </>
   )
 
@@ -246,7 +255,7 @@ export function MemberPinControls({
             title="Member app PIN"
             tone={shown?.locked_until ? 'bad' : hasPin ? 'ok' : 'idle'}
             status={pinStatusLabel(shown)}
-            note={noPhone ? `${HELPER} ${NO_PHONE_HINT}` : HELPER}
+            note={noPhone ? NO_PHONE_HINT : undefined}
           >
             {actions}
           </AccessRow>

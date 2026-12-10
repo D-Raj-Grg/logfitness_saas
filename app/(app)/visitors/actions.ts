@@ -3,6 +3,7 @@
 import { revalidatePath } from 'next/cache'
 import { z } from 'zod'
 
+import { addDays, formatDate, todayInTimezone } from '@/lib/format'
 import { requirePermission } from '@/lib/auth'
 import {
   deleteVisitor as deleteVisitorRow,
@@ -11,11 +12,15 @@ import {
   insertVisitor,
   markVisitorArrived as markVisitorArrivedRow,
   updateVisitor,
+  convertVisitor,
+  listVisitorMemberMatches,
 } from '@/lib/db/visitors'
 import type { CurrentStaff } from '@/lib/roles'
 import {
   visitorIdSchema,
   visitorSchema,
+  visitorEditSchema,
+  visitorCallSchema,
   visitorStatusSchema,
 } from '@/lib/validation/visitors'
 
@@ -160,7 +165,13 @@ export async function setVisitorStatus(
   }
 
   try {
-    await updateVisitor(parsed.data.visitorId, { status: parsed.data.status })
+    await updateVisitor(parsed.data.visitorId, {
+      status: parsed.data.status,
+      // A fresh date for someone now being followed up; none otherwise, so an
+      // old date cannot come back as "overdue".
+      follow_up_on:
+        parsed.data.status === 'contacted' ? addDays(todayInTimezone(), 3) : null,
+    })
   } catch (error) {
     return { error: dbErrorMessage(error) }
   }
@@ -226,3 +237,136 @@ export async function deleteVisitor(
   revalidatePath('/visitors')
   return { success: 'The visitor record was deleted.' }
 }
+
+const CALL_OUTCOMES = {
+  no_answer: 'No answer',
+  coming: 'Will visit',
+  call_later: 'Asked to call later',
+  not_interested: 'Not interested',
+} as const
+
+/** What happened on a call-back: moves the visitor on and keeps a line of it. */
+export async function logVisitorCall(
+  _prevState: VisitorFormState,
+  formData: FormData
+): Promise<VisitorFormState> {
+  await requirePermission('visitors.manage')
+
+  const parsed = visitorCallSchema.safeParse({
+    visitorId: formData.get('visitorId'),
+    outcome: formData.get('outcome'),
+    note: formData.get('note') ?? undefined,
+    followUpOn: formData.get('followUpOn') ?? undefined,
+  })
+  if (!parsed.success) {
+    return { fieldErrors: z.flattenError(parsed.error).fieldErrors }
+  }
+  const { visitorId, outcome, note, followUpOn } = parsed.data
+
+  try {
+    const visitor = await getVisitor(visitorId)
+    if (!visitor) return { error: 'That visitor could not be found.' }
+    if (visitor.status === 'converted') {
+      return { error: 'That visitor is already registered as a member.' }
+    }
+
+    const today = todayInTimezone()
+    const line = `${formatDate(today)}: ${CALL_OUTCOMES[outcome]}${note ? `, ${note}` : ''}`
+    const lost = outcome === 'not_interested'
+
+    await updateVisitor(visitorId, {
+      status: lost ? 'lost' : 'contacted',
+      last_contacted_at: new Date().toISOString(),
+      // With no day picked: tomorrow if unanswered, else in three days, so
+      // nobody drops out of the list for want of a date.
+      follow_up_on: lost
+        ? null
+        : (followUpOn ?? addDays(today, outcome === 'no_answer' ? 1 : 3)),
+      // Newest first, so the 1000-character ceiling drops the oldest words.
+      note: [line, visitor.note].filter(Boolean).join('\n').slice(0, 1000),
+    })
+  } catch (error) {
+    return { error: dbErrorMessage(error) }
+  }
+
+  revalidatePath('/visitors')
+  revalidatePath('/')
+  return { success: 'Call saved.' }
+}
+
+/** Fixes a mistyped name or number, and what they asked about. */
+export async function editVisitor(
+  _prevState: VisitorFormState,
+  formData: FormData
+): Promise<VisitorFormState> {
+  await requirePermission('visitors.manage')
+
+  const parsed = visitorEditSchema.safeParse({
+    ...readVisitorFields(formData),
+    visitorId: formData.get('visitorId'),
+  })
+  if (!parsed.success) {
+    return { fieldErrors: z.flattenError(parsed.error).fieldErrors }
+  }
+
+  try {
+    // One log entry per number, as when the visitor was first added. Only a
+    // changed number is checked: older duplicates must stay editable.
+    const before = await getVisitor(parsed.data.visitorId)
+    if (before && before.phone !== parsed.data.phone) {
+      const other = await findVisitorByPhone(parsed.data.phone)
+      if (other && other.id !== parsed.data.visitorId) {
+        return {
+          fieldErrors: {
+            phone: [`${other.full_name} is already in the visitor log with this number.`],
+          },
+        }
+      }
+    }
+    await updateVisitor(parsed.data.visitorId, {
+      full_name: parsed.data.fullName,
+      phone: parsed.data.phone,
+      kind: parsed.data.kind,
+      note: parsed.data.note,
+      interested_plan_id: parsed.data.interestedPlanId,
+    })
+  } catch (error) {
+    return { error: dbErrorMessage(error) }
+  }
+
+  revalidatePath('/visitors')
+  return { success: 'Visitor saved.' }
+}
+
+/**
+ * Marks visitors who are already members as joined. Each `pair` is
+ * "visitorId:memberId", and must still be a current phone match.
+ */
+export async function linkVisitorMembers(
+  _prevState: VisitorFormState,
+  formData: FormData
+): Promise<VisitorFormState> {
+  await requirePermission('visitors.manage')
+
+  const asked = new Set(formData.getAll('pair').map(String))
+  if (asked.size === 0) return { error: 'Pick at least one person.' }
+
+  let linked = 0
+  try {
+    const matches = await listVisitorMemberMatches(null)
+    for (const match of matches) {
+      if (!asked.has(`${match.visitor_id}:${match.member_id}`)) continue
+      await convertVisitor(match.visitor_id, match.member_id)
+      linked += 1
+    }
+  } catch (error) {
+    revalidatePath('/visitors')
+    return { error: dbErrorMessage(error) }
+  }
+
+  revalidatePath('/visitors')
+  revalidatePath('/')
+  if (linked === 0) return { error: 'Those matches have changed. Close and review again.' }
+  return { success: `${linked} marked as joined.` }
+}
+

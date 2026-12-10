@@ -335,8 +335,8 @@ async function createMemberImpl(
   // row itself, so a hand-edited URL cannot put words on the page.
   redirect(
     result.invoice_id
-      ? `/members/${result.member_id}?invoice=${result.invoice_id}`
-      : `/members/${result.member_id}`
+      ? `/members/${result.member_id}?invoice=${result.invoice_id}&done=registered`
+      : `/members/${result.member_id}?done=registered`
   )
 }
 
@@ -641,7 +641,7 @@ export async function deleteMember(
   revalidatePath('/members')
   revalidatePath('/')
 
-  redirect('/members')
+  redirect('/members?done=member-deleted')
 }
 
 /**

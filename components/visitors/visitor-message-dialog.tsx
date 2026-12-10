@@ -26,6 +26,7 @@ import {
   SelectValue,
 } from '@/components/ui/select'
 import { Textarea } from '@/components/ui/textarea'
+import { useSuccessToast } from '@/hooks/use-success-toast'
 import {
   smsSegments,
   VISITOR_EVENT_LABELS,
@@ -86,6 +87,8 @@ function VisitorMessageForm({
   const [blocker, setBlocker] = useState<string | null>(null)
   const [loadError, setLoadError] = useState<string | null>(null)
   const [loading, startLoading] = useTransition()
+
+  useSuccessToast(state)
 
   useEffect(() => {
     if (state.success) onSent()

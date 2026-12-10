@@ -1,6 +1,7 @@
 'use client'
 
 import { useActionState } from 'react'
+import { toast } from 'sonner'
 
 import { checkOut, type CheckOutActionState } from '@/app/(app)/check-in/actions'
 import { Button } from '@/components/ui/button'
@@ -11,7 +12,12 @@ import { Button } from '@/components/ui/button'
  */
 export function CheckOutButton({ attendanceId }: { attendanceId: string }) {
   const [state, formAction, pending] = useActionState<CheckOutActionState, FormData>(
-    checkOut,
+    async (prev, formData) => {
+      const result = await checkOut(prev, formData)
+      // Toasted here: the row leaves the roster, and this button with it.
+      if (result.success) toast.success(result.success)
+      return result
+    },
     {}
   )
 

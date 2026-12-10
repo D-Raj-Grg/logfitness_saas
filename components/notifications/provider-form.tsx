@@ -205,8 +205,8 @@ export function ProviderForm({
   )
 
   // Every one of these forms is a button that fires and then says nothing
-  // unless it is told to. A toast says it out loud; the banner keeps it on
-  // screen for as long as the owner wants to read it.
+  // unless it is told to, so each result is toasted. Errors also stay inline,
+  // as does the test send's answer, which is worth reading twice.
   useOutcomeToast(state, CHANNEL_LABELS[channel])
   useOutcomeToast(forgetState, CHANNEL_LABELS[channel])
   useOutcomeToast(removeState, CHANNEL_LABELS[channel])
@@ -274,10 +274,7 @@ export function ProviderForm({
       ) : null}
 
       <div className="flex flex-col gap-4">
-        <AuthFormMessage
-          error={state.error ?? forgetState.error ?? removeState.error}
-          notice={state.success ?? forgetState.success ?? removeState.success}
-        />
+        <AuthFormMessage error={state.error ?? forgetState.error ?? removeState.error} />
 
         <form action={formAction} className="flex flex-col gap-4">
           <input type="hidden" name="channel" value={channel} />
@@ -470,9 +467,6 @@ export function ProviderForm({
             </Button>
             {state.error ? (
               <span className="text-sm text-destructive">{state.error}</span>
-            ) : null}
-            {!state.error && state.success ? (
-              <span className="text-sm text-emerald-600">{state.success}</span>
             ) : null}
           </div>
         </form>

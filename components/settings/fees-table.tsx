@@ -1,6 +1,7 @@
 'use client'
 
 import { useActionState, useState } from 'react'
+import { toast } from 'sonner'
 
 import { setFeeActive, type FeeFormState } from '@/app/(app)/settings/fees/actions'
 import { FeeDialog } from '@/components/settings/fee-dialog'
@@ -21,7 +22,14 @@ import { FEE_CHARGE_RULE_LABELS } from '@/lib/validation/fees'
 
 function ActiveToggle({ fee }: { fee: FeeRow }) {
   const [state, formAction, pending] = useActionState<FeeFormState, FormData>(
-    setFeeActive,
+    async (prev, formData) => {
+      const result = await setFeeActive(prev, formData)
+      if (result.success) {
+        const on = formData.get('isActive') === 'true'
+        toast.success(`${fee.name} ${on ? 'activated' : 'deactivated'}.`)
+      }
+      return result
+    },
     {}
   )
 

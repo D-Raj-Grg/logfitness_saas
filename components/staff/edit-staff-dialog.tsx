@@ -1,6 +1,7 @@
 'use client'
 
 import { useActionState, useEffect, useState } from 'react'
+import { toast } from 'sonner'
 
 import { updateStaffAssignment, type StaffFormState } from '@/app/(app)/staff/actions'
 import { AuthFormMessage, FieldError } from '@/components/auth/auth-form-message'
@@ -34,7 +35,12 @@ function EditStaffForm({
   onSaved: () => void
 }) {
   const [state, formAction, pending] = useActionState<StaffFormState, FormData>(
-    updateStaffAssignment,
+    // Toasted here: an edit can take this row, and the form with it, off the list.
+    async (prev, formData) => {
+      const result = await updateStaffAssignment(prev, formData)
+      if (result.success) toast.success(result.success)
+      return result
+    },
     {}
   )
   // Their current role; a row with no role_id sits on the built-in one.
@@ -76,7 +82,7 @@ function EditStaffForm({
     <form action={formAction} className="flex flex-col gap-4">
       <input type="hidden" name="staffId" value={row.id} />
 
-      <AuthFormMessage error={state.error} notice={state.success} />
+      <AuthFormMessage error={state.error} />
 
       <div className="flex flex-col gap-2">
         <Label htmlFor={`role-${row.id}`}>Role</Label>

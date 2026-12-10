@@ -15,6 +15,23 @@ import type { NotificationStatus } from '@/lib/db/notifications'
 const RESENDABLE: NotificationStatus[] = ['failed', 'cancelled', 'skipped']
 
 /**
+ * Success is toasted inside the action: under a status filter the row leaves
+ * the list in the same render the answer arrives, taking its effects with it.
+ */
+function toasted(
+  action: (
+    previous: NotificationActionState,
+    formData: FormData
+  ) => Promise<NotificationActionState>
+) {
+  return async (previous: NotificationActionState, formData: FormData) => {
+    const result = await action(previous, formData)
+    if (result.success) toast.success(result.success)
+    return result
+  }
+}
+
+/**
  * A row's own actions. These were plain forms posting a void action, which
  * meant a refusal -- a manager resending a message raised at a branch they do
  * not cover -- looked identical to success: the page simply did not change.
@@ -33,20 +50,18 @@ export function NotificationRowActions({
   const [resendState, resendAction, resending] = useActionState<
     NotificationActionState,
     FormData
-  >(pinKind ? sendNewPinMessage : resendNotification, {})
+  >(toasted(pinKind ? sendNewPinMessage : resendNotification), {})
   const [cancelState, cancelAction, cancelling] = useActionState<
     NotificationActionState,
     FormData
-  >(stopNotification, {})
+  >(toasted(stopNotification), {})
 
   useEffect(() => {
     if (resendState.error) toast.error(resendState.error)
-    if (resendState.success) toast.success(resendState.success)
   }, [resendState])
 
   useEffect(() => {
     if (cancelState.error) toast.error(cancelState.error)
-    if (cancelState.success) toast.success(cancelState.success)
   }, [cancelState])
 
   return (

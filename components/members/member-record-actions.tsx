@@ -2,6 +2,7 @@
 
 import { useActionState, useState } from 'react'
 import { MoreHorizontal } from 'lucide-react'
+import { toast } from 'sonner'
 
 import {
   archiveMember,
@@ -150,7 +151,11 @@ export function MemberRecordDialogs({
     FormData
   >(async (prev, formData) => {
     const result = await archiveMember(prev, formData)
-    if (result.success) onDialogChange(null)
+    if (result.success) {
+      // Toasted here: the list drops the row, and this dialog with it.
+      toast.success(result.success)
+      onDialogChange(null)
+    }
     return result
   }, {})
 
@@ -159,7 +164,10 @@ export function MemberRecordDialogs({
     FormData
   >(async (prev, formData) => {
     const result = await restoreMember(prev, formData)
-    if (result.success) onDialogChange(null)
+    if (result.success) {
+      toast.success(result.success)
+      onDialogChange(null)
+    }
     return result
   }, {})
 

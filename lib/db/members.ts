@@ -292,9 +292,16 @@ export async function insertMember(values: MemberInsert) {
 export async function updateMember(memberId: string, values: MemberUpdate) {
   const supabase = await createClient()
 
-  const { error } = await supabase.from('members').update(values).eq('id', memberId)
+  // RLS turns a refused update into "no rows", not an error. Callers delete the
+  // old photo after this returns, so silence here would lose it.
+  const { data, error } = await supabase
+    .from('members')
+    .update(values)
+    .eq('id', memberId)
+    .select('id')
 
   if (error) throw error
+  if (data.length === 0) throw new Error('Member not updated: no access to their branch.')
 }
 
 /**

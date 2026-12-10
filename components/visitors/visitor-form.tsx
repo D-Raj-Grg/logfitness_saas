@@ -15,6 +15,7 @@ import {
   SelectValue,
 } from '@/components/ui/select'
 import { Textarea } from '@/components/ui/textarea'
+import { useSuccessToast } from '@/hooks/use-success-toast'
 import type { VisitorKind } from '@/lib/db/visitors'
 
 export type VisitorBranch = { id: string; name: string }
@@ -56,6 +57,8 @@ export function VisitorForm({
     (plan) => plan.branch_ids.length === 0 || plan.branch_ids.includes(branchId)
   )
 
+  useSuccessToast(state)
+
   useEffect(() => {
     if (state.success) onSaved?.()
   }, [state, onSaved])
@@ -68,7 +71,7 @@ export function VisitorForm({
 
   return (
     <form action={formAction} className="flex flex-col gap-4">
-      <AuthFormMessage error={state.error} notice={state.success} />
+      <AuthFormMessage error={state.error} />
 
       <div className="flex flex-col gap-2">
         <Label htmlFor="fullName">Name</Label>
