@@ -319,6 +319,7 @@ export function DevicesTable({
             <TableHead>Branch</TableHead>
             <TableHead>Key</TableHead>
             <TableHead>Last seen</TableHead>
+            <TableHead>IP address</TableHead>
             <TableHead>Status</TableHead>
             <TableHead>SIM modem</TableHead>
             <TableHead className="text-right">Actions</TableHead>
@@ -348,6 +349,26 @@ export function DevicesTable({
               </TableCell>
               <TableCell className="whitespace-nowrap text-muted-foreground tabular-nums">
                 {row.last_seen_at ? formatDateTime(row.last_seen_at) : 'Never'}
+              </TableCell>
+              <TableCell className="whitespace-nowrap">
+                {row.lan_ip ? (
+                  <div className="flex flex-col">
+                    <span className="font-mono text-xs text-muted-foreground">{row.lan_ip}</span>
+                    {/* The reader's own page, served over plain HTTP: it opens
+                        only from a computer or phone on the gym WiFi. */}
+                    <a
+                      href={`http://${row.lan_ip}/`}
+                      target="_blank"
+                      rel="noreferrer"
+                      title="Works only on the gym WiFi"
+                      className="text-xs font-medium underline underline-offset-4"
+                    >
+                      Open settings
+                    </a>
+                  </div>
+                ) : (
+                  <span className="text-muted-foreground">—</span>
+                )}
               </TableCell>
               <TableCell>
                 <Badge variant={row.status === 'active' ? 'default' : 'secondary'}>

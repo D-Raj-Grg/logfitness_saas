@@ -62,6 +62,14 @@ export const callForwardingSchema = z.object({
     .refine((value) => [5, 10, 15, 20, 25, 30].includes(value), 'Pick 5 to 30 seconds'),
 })
 
+export const smscSchema = z.object({
+  deviceId: z.uuid(),
+  number: z
+    .string()
+    .transform((value) => value.replace(/[\s-]/g, ''))
+    .pipe(z.string().regex(/^\+977\d{9,10}$/, 'Enter it with +977, like +9779800009000')),
+})
+
 export const deviceIdOnlySchema = z.object({ deviceId: z.uuid() })
 
 export const deliveryReportsSchema = z.object({

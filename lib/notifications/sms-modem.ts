@@ -29,6 +29,9 @@ export type SmsModemStatus = {
   forward_state: CallForwardState
   forward_checked_at: string | null
   delivery_reports: boolean
+  /** The SIM's SMS centre number as it last reported it. */
+  smsc: string | null
+  smsc_checked_at: string | null
   /** Seconds the SIM waits between SMS (and between the parts of a long one). 5..300. */
   send_gap_sec: number
   /** Minutes the SIM stops sending after the network refuses one (CMS 38 etc.). 0 = off. */
@@ -45,6 +48,8 @@ export type DeviceCommandKind =
   | 'set_call_forward'
   | 'clear_call_forward'
   | 'check_call_forward'
+  | 'check_smsc'
+  | 'set_smsc'
 export type DeviceCommandStatus = 'queued' | 'picked' | 'done' | 'failed' | 'expired'
 
 export type DeviceCommandView = {
@@ -126,6 +131,8 @@ export const DEVICE_COMMAND_LABELS: Record<DeviceCommandKind, string> = {
   set_call_forward: 'Turn on call forwarding',
   clear_call_forward: 'Turn off call forwarding',
   check_call_forward: 'Check forwarding with the operator',
+  check_smsc: 'Read the SMS centre number',
+  set_smsc: 'Change the SMS centre number',
 }
 
 export const DEVICE_COMMAND_STATUS_LABELS: Record<DeviceCommandStatus, string> = {

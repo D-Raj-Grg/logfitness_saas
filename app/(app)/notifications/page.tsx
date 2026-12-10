@@ -1,6 +1,7 @@
 import Link from 'next/link'
 
 import { Pagination } from '@/components/app/pagination'
+import { BulkRetryBar, BulkRetryProvider } from '@/components/notifications/bulk-retry'
 import { NotificationFilters } from '@/components/notifications/notification-filters'
 import { LiveRefresh } from '@/components/notifications/live-refresh'
 import { NotificationsTable } from '@/components/notifications/notifications-table'
@@ -111,6 +112,24 @@ export default async function NotificationsPage({
     (a, b) => b.created_at.localeCompare(a.created_at) || b.id.localeCompare(a.id)
   )
 
+  // "Select all failed" follows the filters, so it needs its own count.
+  const filter = { event: query.event, channel: query.channel, via: query.via, q: query.q }
+  const failedTotal =
+    query.status === 'all' || query.status === 'failed'
+      ? (
+          await listNotifications({
+            branchIds: scope.branchIds,
+            status: 'failed',
+            event: query.event === 'all' ? undefined : query.event,
+            channel: query.channel === 'all' ? undefined : query.channel,
+            via: query.via === 'all' ? undefined : query.via,
+            q: query.q,
+            page: 1,
+            pageSize: 1,
+          })
+        ).total
+      : 0
+
   const branchNames = Object.fromEntries(branches.map((branch) => [branch.id, branch.name]))
   const staffNames = Object.fromEntries(staffList.map((member) => [member.id, member.full_name]))
   const deviceNames = Object.fromEntries(devices.map((device) => [device.id, device.name]))
@@ -168,13 +187,22 @@ export default async function NotificationsPage({
         q={query.q}
       />
 
-      <NotificationsTable
-        rows={rows}
-        branchNames={branchNames}
-        staffNames={staffNames}
-        deviceNames={deviceNames}
-        canAct
-      />
+      {/* Keyed on what is on screen, so a tick never survives onto rows the
+          reader can no longer see. */}
+      <BulkRetryProvider key={JSON.stringify([query, first(raw.branch)])}>
+        <BulkRetryBar
+          failedTotal={Math.min(failedTotal, 1000)}
+          filter={{ filter, branch: first(raw.branch) }}
+        />
+
+        <NotificationsTable
+          rows={rows}
+          branchNames={branchNames}
+          staffNames={staffNames}
+          deviceNames={deviceNames}
+          canAct
+        />
+      </BulkRetryProvider>
 
       <Pagination
         basePath="/notifications"

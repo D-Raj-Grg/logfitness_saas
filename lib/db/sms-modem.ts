@@ -27,6 +27,7 @@ const MODEM_COLUMNS =
   'device_id, enabled, paused, daily_limit, balance_ussd, ' +
   'last_seen_at, fw, csq, operator, sim_state, reg_state, balance_text, balance_at, sent_today, ' +
   'sent_day, last_error, updated_at, forward_number, forward_after_sec, forward_state, ' +
+  'smsc, smsc_checked_at, ' +
   'forward_checked_at, delivery_reports, send_gap_sec, network_pause_min'
 
 /**
@@ -151,4 +152,28 @@ export async function readDeviceCommand(commandId: string): Promise<DeviceComman
     return { ...row, status: 'expired' }
   }
   return row
+}
+
+/**
+ * The latest SMS centre command per device, so a failure (old firmware, SIM not
+ * ready) is shown instead of leaving "not read yet" with no reason.
+ */
+export async function lastSmscTries(deviceIds: string[]) {
+  const supabase = await createClient()
+  const tries: Record<string, { status: string; result: string | null }> = {}
+  await Promise.all(
+    deviceIds.map(async (deviceId) => {
+      const { data, error } = await supabase
+        .from('device_commands')
+        .select('status, result')
+        .eq('device_id', deviceId)
+        .in('command', ['check_smsc', 'set_smsc'])
+        .order('created_at', { ascending: false })
+        .limit(1)
+        .maybeSingle()
+      if (error) throw error
+      if (data) tries[deviceId] = data
+    })
+  )
+  return tries
 }

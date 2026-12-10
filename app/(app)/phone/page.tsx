@@ -11,6 +11,7 @@ import { MarkCallsSeen } from '@/components/phone/phone-effects'
 import {
   CallForwardingCard,
   DeliveryReportsCard,
+  SmsCentreCard,
   OptOutsCard,
 } from '@/components/phone/phone-settings'
 import { ThreadView } from '@/components/phone/thread-view'
@@ -23,7 +24,7 @@ import {
   phoneUnreadCounts,
   type PhoneThread,
 } from '@/lib/db/phone'
-import { listSmsModemDevices } from '@/lib/db/sms-modem'
+import { lastSmscTries, listSmsModemDevices } from '@/lib/db/sms-modem'
 import { getMyPermissions } from '@/lib/permissions'
 import { rpcErrorMessage } from '@/lib/rpc-error'
 import { cn } from '@/lib/utils'
@@ -199,6 +200,7 @@ async function CallsTab({
 
 async function SettingsTab({ isOwner }: { isOwner: boolean }) {
   const [devices, optOuts] = await Promise.all([listSmsModemDevices(), listSmsOptOuts()])
+  const smscTries = await lastSmscTries(devices.map((device) => device.id))
   const forwardPending = devices.filter((device) => device.modem?.forward_state === 'pending').length
 
   return (
@@ -225,6 +227,7 @@ async function SettingsTab({ isOwner }: { isOwner: boolean }) {
           {forwardPending > 0 ? <LiveRefresh pending={forwardPending} /> : null}
           <CallForwardingCard devices={devices} isOwner={isOwner} />
           <DeliveryReportsCard devices={devices} isOwner={isOwner} />
+          <SmsCentreCard devices={devices} isOwner={isOwner} tries={smscTries} />
         </>
       )}
 

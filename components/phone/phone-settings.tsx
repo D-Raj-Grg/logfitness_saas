@@ -6,9 +6,11 @@ import { toast } from 'sonner'
 import {
   addOptOut,
   checkCallForwarding,
+  checkSmsCentre,
   removeOptOut,
   saveCallForwarding,
   saveDeliveryReports,
+  saveSmsCentre,
   turnOffCallForwarding,
   type PhoneActionState,
 } from '@/app/(app)/phone/actions'
@@ -285,6 +287,113 @@ export function DeliveryReportsCard({
           <DeliveryReportsToggle key={device.id} device={device} isOwner={isOwner} />
         ))}
         {!isOwner ? <OwnerOnlyNote /> : null}
+      </CardContent>
+    </Card>
+  )
+}
+
+// --------------------------------------------------------------------------
+// SMS centre number
+// --------------------------------------------------------------------------
+
+type SmscTry = { status: string; result: string | null }
+
+function SmsCentreForm({
+  device,
+  isOwner,
+  last,
+}: {
+  device: SmsModemDevice
+  isOwner: boolean
+  last?: SmscTry
+}) {
+  const modem = device.modem
+  const [result, formAction, pending] = useActionState<PhoneActionState, FormData>(saveSmsCentre, {})
+  const [busy, startTransition] = useTransition()
+  useResultToast(result)
+
+  const id = `smsc-${device.id}`
+  const disabled = !isOwner || device.status !== 'active'
+
+  return (
+    <form action={formAction} className="flex flex-col gap-3">
+      <input type="hidden" name="deviceId" value={device.id} />
+      <p className="text-sm">
+        <span className="font-medium">{device.name}</span>
+        <span className="text-muted-foreground">
+          {modem?.smsc
+            ? ` · on the SIM: ${modem.smsc}${modem.smsc_checked_at ? ` (read ${formatDateTime(modem.smsc_checked_at)})` : ''}`
+            : ' · not read yet'}
+        </span>
+      </p>
+      {last && last.status !== 'done' ? (
+        <p className="text-xs text-muted-foreground">
+          {last.status === 'failed'
+            ? `Last try failed: ${last.result ?? 'no reason given'}`
+            : last.status === 'expired'
+              ? 'Last try timed out: the device did not answer.'
+              : 'Waiting for the device. Reload in a minute.'}
+        </p>
+      ) : null}
+      <div className="flex flex-col gap-2">
+        <Label htmlFor={id}>New number</Label>
+        <Input
+          id={id}
+          name="number"
+          type="tel"
+          inputMode="tel"
+          placeholder="+977XXXXXXXXXX"
+          className="max-w-64"
+          disabled={disabled}
+          aria-invalid={result.fieldErrors?.number ? true : undefined}
+          required
+        />
+        <FieldError messages={result.fieldErrors?.number} />
+      </div>
+      {isOwner ? (
+        <div className="flex flex-wrap gap-2">
+          <Button type="submit" disabled={disabled || pending || busy}>
+            {pending ? 'Saving…' : 'Change number'}
+          </Button>
+          <Button
+            type="button"
+            variant="ghost"
+            disabled={disabled || pending || busy}
+            onClick={() => startTransition(async () => showResult(await checkSmsCentre(device.id)))}
+          >
+            Read from SIM
+          </Button>
+        </div>
+      ) : (
+        <OwnerOnlyNote />
+      )}
+    </form>
+  )
+}
+
+export function SmsCentreCard({
+  devices,
+  isOwner,
+  tries,
+}: {
+  devices: SmsModemDevice[]
+  isOwner: boolean
+  tries: Record<string, SmscTry>
+}) {
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle>SMS centre number</CardTitle>
+        <CardDescription>
+          The operator&apos;s number every SMS passes through. It is already on the SIM: change it
+          only if messages never send, because a wrong number stops all of them. Ask your operator
+          for the right one.
+        </CardDescription>
+      </CardHeader>
+      <CardContent className="flex flex-col gap-6">
+        {devices.map((device) => (
+          <SmsCentreForm key={device.id} device={device} isOwner={isOwner} last={tries[device.id]} />
+        ))}
       </CardContent>
     </Card>
   )

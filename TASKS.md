@@ -1894,6 +1894,19 @@ service_role-only grants):
       free card; an unlinked one also asks for the chip (tap picker) and the existing
       `assign_card_stock_to_member` RPC links and assigns in one step.
 
+## Ship: bulk retry, reader IP, SMS centre number (built 2026-12-11, branch `feat/bulk-retry`)
+
+Order matters: the web code reads new columns, so the database goes first.
+
+- [x] Apply migrations `20261211100000`, `100100`, `100200` (in that order, each on its own)
+- [x] Deploy Edge Function `rfid-sync` with `verify_jwt: false` (readers have no JWT)
+- [x] Commit, PR, merge. Leave out `components/staff/team-manager.tsx` (separate change) and `firmware/door-lock-8266/build/` (holds secrets)
+- [ ] Click through in a browser: bulk retry, Devices, Phone → Settings
+- [ ] Rebuild into `firmware/door-lock-8266/build/` before flashing: it holds old firmware
+- [ ] Flash front reader (1.4.3) and women gate (8266-1.3.1)
+- [ ] After flashing: IP shows on Devices; "Read from SIM" shows the SMS centre number
+- [ ] Note that number before ever changing it. Then restart the SIM and read again (not yet proven it survives a restart)
+
 ## Open questions (from the PRD)
 
 - [x] Which SMS/Viber gateway for Nepal, and cost per message at chain volume?

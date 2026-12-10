@@ -997,6 +997,7 @@ export type Database = {
           id: string
           key_hash: string
           key_prefix: string
+          lan_ip: string | null
           last_seen_at: string | null
           name: string
           org_id: string
@@ -1012,6 +1013,7 @@ export type Database = {
           id?: string
           key_hash: string
           key_prefix: string
+          lan_ip?: string | null
           last_seen_at?: string | null
           name: string
           org_id: string
@@ -1027,6 +1029,7 @@ export type Database = {
           id?: string
           key_hash?: string
           key_prefix?: string
+          lan_ip?: string | null
           last_seen_at?: string | null
           name?: string
           org_id?: string
@@ -3080,6 +3083,8 @@ export type Database = {
           sent_day: string | null
           sent_today: number
           sim_state: string | null
+          smsc: string | null
+          smsc_checked_at: string | null
           updated_at: string
         }
         Insert: {
@@ -3110,6 +3115,8 @@ export type Database = {
           sent_day?: string | null
           sent_today?: number
           sim_state?: string | null
+          smsc?: string | null
+          smsc_checked_at?: string | null
           updated_at?: string
         }
         Update: {
@@ -3140,6 +3147,8 @@ export type Database = {
           sent_day?: string | null
           sent_today?: number
           sim_state?: string | null
+          smsc?: string | null
+          smsc_checked_at?: string | null
           updated_at?: string
         }
         Relationships: [
@@ -5042,6 +5051,10 @@ export type Database = {
         }[]
       }
       restore_member: { Args: { p_member_id: string }; Returns: Json }
+      device_report_ip: {
+        Args: { p_ip: string; p_key_hash: string }
+        Returns: undefined
+      }
       retry_notification: { Args: { p_id: string }; Returns: undefined }
       revenue_report: {
         Args: {
@@ -5408,6 +5421,8 @@ export type Database = {
         | "set_call_forward"
         | "clear_call_forward"
         | "check_call_forward"
+        | "check_smsc"
+        | "set_smsc"
       device_command_status:
         | "queued"
         | "picked"
@@ -5627,6 +5642,8 @@ export const Constants = {
         "set_call_forward",
         "clear_call_forward",
         "check_call_forward",
+        "check_smsc",
+        "set_smsc",
       ],
       device_command_status: ["queued", "picked", "done", "failed", "expired"],
       device_platform: ["ios", "android"],
