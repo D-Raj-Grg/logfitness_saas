@@ -43,7 +43,7 @@ export function TeamManager({
   canEditStaff: boolean
   canManageRoles: boolean
 }) {
-  const [tab, setTab] = useState<string>(canManageRoles ? 'roles' : 'staff')
+  const [tab, setTab] = useState<string>('staff')
   const [editorOpen, setEditorOpen] = useState(false)
   const [editing, setEditing] = useState<TeamRole | null>(null)
   const [pending, startTransition] = useTransition()
@@ -81,8 +81,8 @@ export function TeamManager({
       <Tabs value={tab} onValueChange={(value) => setTab(String(value))}>
         <div className="flex flex-wrap items-center justify-between gap-2">
           <TabsList>
-            <TabsTrigger value="roles">Roles</TabsTrigger>
             <TabsTrigger value="staff">Staff</TabsTrigger>
+            <TabsTrigger value="roles">Roles</TabsTrigger>
           </TabsList>
           {tab === 'roles' && canManageRoles ? (
             <Button size="sm" onClick={() => openEditor(null)}>

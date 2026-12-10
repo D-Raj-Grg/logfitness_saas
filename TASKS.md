@@ -1931,6 +1931,9 @@ Order matters: the web code reads new columns, so the database goes first.
 - [ ] Owner checks Visitors signed in: log a call, edit, mark joined
 - [x] Commit, PR and merge (asked 2026-12-11)
 
+- [x] `member_notes` writes require branch access to the member's home branch (security review 2026-12-11)
+- [x] Users & Roles opens on the Staff tab first
+
 ## Open questions (from the PRD)
 
 - [x] Which SMS/Viber gateway for Nepal, and cost per message at chain volume?
