@@ -5,7 +5,8 @@
 -- inside their base role (and the guarded RPCs refuse them), the ceiling
 -- cannot be exceeded, only owners manage roles, roles never cross tenants,
 -- staff.role follows staff.role_id, owner-pinned keys survive, and a manager
--- on a custom role without staff.edit cannot add or edit staff, an owner can
+-- on a custom role without staff.edit cannot add or edit staff or link a
+-- colleague's login (link_staff_account_by_email), an owner can
 -- delete the custom role they hold, role names are unique per gym regardless
 -- of case, custom roles cannot be owner-based, a role without money keys
 -- cannot write the money tables directly, the phone / renewal-request / app
@@ -454,6 +455,15 @@ begin
   insert into public.staff (org_id, full_name, email, role, branch_ids, status)
   values (org_a, 'Phi New Trainer', 'new@phi.test', 'trainer', array[br_a1], 'active');
 
+  -- (p) ...and gets past the link guard (no login has the trainer's email, so
+  -- nothing is linked)
+  v_state := null;
+  begin
+    perform public.link_staff_account_by_email(st_tr);
+  exception when others then v_state := sqlstate;
+  end;
+  assert v_state is null, format('link_staff_account_by_email refused the built-in manager (%s)', v_state);
+
   -- persona: org A shift lead (manager base, no staff.edit) ------------------------------------
   execute 'reset role';
   perform set_config('request.jwt.claims', json_build_object(
@@ -465,6 +475,14 @@ begin
 
   assert not public.has_permission('staff.edit'), 'the shift lead has staff.edit';
   assert public.has_permission('staff.view'), 'the shift lead lost staff.view';
+
+  -- (p) no staff.edit: cannot link a colleague's login either
+  v_state := null;
+  begin
+    perform public.link_staff_account_by_email(st_tr);
+  exception when others then v_state := sqlstate;
+  end;
+  assert v_state = '42501', format('link_staff_account_by_email without staff.edit gave %s, not 42501', v_state);
 
   -- (m) phone.view without phone.reply: reads work, sending is refused
   perform public.phone_unread_counts();

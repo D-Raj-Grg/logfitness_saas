@@ -3292,10 +3292,12 @@ export type Database = {
       staff: {
         Row: {
           accepted_at: string | null
+          account_link: string | null
           auth_user_id: string | null
           branch_ids: string[]
           created_at: string
           email: string
+          email_attached_at: string
           full_name: string
           id: string
           invited_at: string
@@ -3309,10 +3311,12 @@ export type Database = {
         }
         Insert: {
           accepted_at?: string | null
+          account_link?: string | null
           auth_user_id?: string | null
           branch_ids?: string[]
           created_at?: string
           email: string
+          email_attached_at?: string
           full_name: string
           id?: string
           invited_at?: string
@@ -3326,10 +3330,12 @@ export type Database = {
         }
         Update: {
           accepted_at?: string | null
+          account_link?: string | null
           auth_user_id?: string | null
           branch_ids?: string[]
           created_at?: string
           email?: string
+          email_attached_at?: string
           full_name?: string
           id?: string
           invited_at?: string
