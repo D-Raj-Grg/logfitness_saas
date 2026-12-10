@@ -297,18 +297,24 @@ Context: `PLANNING.md` (architecture) · `docs/PRD.md` (product).
 Roles built on a base role (the ceiling); permission keys narrow inside it. Model in `PLANNING.md` §4.
 
 - [x] Schema: `permissions` catalogue, `staff_roles`, `staff_role_permissions`, `staff.role_id` (synced to `staff.role`), `has_permission`, `get_my_permissions`, `save_staff_role`. Migrations `20261210100000`, `100200` (phone.reply), `100300` (staff.edit guard on staff rows), `100400` (delete fallback, case-insensitive names), `100500` (org delete no longer blocked by built-in roles), `100600` (`role_id` column grant).
-- [ ] Guard swap: console pages and Server Actions check permission keys (`requirePermission`) instead of fixed role lists.
-- [ ] Users & Roles UI: Team → Roles (create/edit/delete, permission matrix by group), role picker on invite and staff edit.
-- [ ] RPC guards: `has_permission` checks in the money, membership, messaging, PIN and card-numbering RPCs (migration `20261210100100`).
-- [ ] Gate: `supabase/tests/staff_permissions.sql` in `db:test`.
+- [x] Guard swap: console pages and Server Actions check permission keys (`requirePermission`) instead of fixed role lists.
+- [x] Users & Roles UI: Team → Roles (create/edit/delete, permission matrix by group), role picker on invite and staff edit.
+- [x] RPC guards: `has_permission` checks in the money, membership, messaging, PIN and card-numbering RPCs (migration `20261210100100`).
+- [x] Gate: `supabase/tests/staff_permissions.sql` in `db:test`.
 
 Discovered follow-ups:
 
 - [ ] Flutter staff app: read `get_my_permissions` instead of `_capabilitiesByRole` (`lib/features/staff/staff_capabilities.dart`).
 - [ ] Per-person permission overrides — not wanted for now (decided 2026-12-10).
-- [ ] `register_member` sells through `renew_membership`, so a role without `payments.collect` cannot register a member either (refused with the permission error). Decide whether registration without a sale needs its own path.
-- [ ] Not yet permission-guarded in the DB (still base-role only): `invite_member_to_app` (members.app_invite), `handle_renewal_request`, `phone_send` / phone RPCs (phone.reply / phone.send), card designer RPCs (cards.designer), class/plan RPCs.
-- [ ] RLS policies on `staff_roles` / `staff_role_permissions` call `has_permission()` per row; wrap as `(select public.has_permission(...))` if role lists grow.
+- [x] `register_member` sells through `renew_membership`, so a role without `payments.collect` cannot register a member with a sale. Resolved 2026-12-10: /members/new hides the sale step without `payments.collect` and `createMember` refuses sale fields; registering without a sale still works.
+- [ ] Money writes are gated per key only through the RPCs. Direct PostgREST writes to `payments` / `memberships` / `invoices` need *any* money permission (restrictive policies, `has_money_permission()`, 20261210100800), not the specific one -- a role with only `memberships.freeze` could still insert a payment row by hand. Full fix: make record/renew/refund/reverse/freeze/cancel/adjust SECURITY DEFINER with their own org/branch/role checks and revoke direct insert/update on the three tables from `authenticated`. Re-run every money gate after.
+- [ ] Keys still enforced only in the app (RLS checks the base role): `members.edit`, `checkin.use`, `classes.book`, `visitors.manage`, `cards.*`, `announcements.send`, `settings.*`. Same RPC/restrictive-policy treatment when needed.
+- [ ] Flutter: custom-role staff see buttons for their full base role and get a generic 42501 from guarded RPCs until the app reads `get_my_permissions`.
+- [x] `invite_member_to_app`, `handle_renewal_request` and the phone RPCs are permission-guarded (20261210100700).
+- [ ] Not yet permission-guarded in the DB (still base-role only): card designer RPCs (cards.designer), class/plan RPCs.
+- [x] RLS policies on `staff_roles` / `staff_role_permissions` wrap `has_permission()` as an initplan (20261210100700).
+- [ ] Pre-existing broken gates: `front_desk.sql` calls `in_gym_now(uuid)` (now `uuid[]`); `member_pin_login.sql` expects no triggers on `member_pins` (Forgot PIN added `member_pins_close_reset`).
+- [ ] Browser check of Users & Roles as owner + a narrowed front-desk role (not done 2026-12-10: no browser session).
 
 ### App visit bookings: guest "Book a visit" in the members' app, console side (2026-12-07)
 
