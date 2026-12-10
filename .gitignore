@@ -54,3 +54,6 @@ firmware/**/config.h
 
 # Compiled firmware embeds the WiFi password and device key from config.h
 firmware/**/build/
+
+# local browser test output
+.playwright-mcp/

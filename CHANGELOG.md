@@ -19,6 +19,9 @@ Two conventions worth knowing while reading:
 
 ## 2026-12-11 — Member profile, visitors, toasts
 
+- Security: writing a member note now needs access to the member's branch.
+- Users & Roles opens on the Staff tab.
+
 - Header: check in, call, WhatsApp, SMS, photo from phone, what is missing from the record.
 - Key numbers, a 12-week visit calendar, and one activity timeline; six tabs instead of seven.
 - Visitors is now a call-back list: tabs with counts, waiting time, call / WhatsApp / log call, edit, mark already-members as joined. Database: `visitors.follow_up_on`, `last_contacted_at`, `visitor_member_matches`.
