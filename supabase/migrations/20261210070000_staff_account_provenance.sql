@@ -19,23 +19,48 @@
 --
 --   account_link   meaning                                      password write?
 --   'self'         the account holder linked themselves:        yes
---                  link_staff_account (claimed an invitation),
---                  create_org_with_owner (founded the org)
+--                  link_staff_account claimed an invitation
+--                  for an account CREATED AFTER the email was
+--                  put on the row (see below), or
+--                  create_org_with_owner founded the org
 --   'created'      the console / Edge Function created the     yes
 --                  account itself during a password reset,
 --                  for this very row, and it has never been
 --                  anyone else's
 --   'adopted'      link_staff_account_by_email attached a       NO -- a reset
 --                  PRE-EXISTING auth user to the row on a       sends a password
---                  manager's say-so                             reset EMAIL
+--                  manager's say-so, or link_staff_account      reset EMAIL
+--                  claimed an invitation for an account that
+--                  already existed when the email was put on
+--                  the row
 --   null           not linked (or unknown)                      NO
+--
+-- "Claimed an invitation" is not consent by itself. /auth/link calls
+-- link_staff_account() for ANY signed-in console user without a staff row, so a
+-- manager could invite (or retarget an unlinked row to) the email of a
+-- pre-existing login -- abandoned onboarding, an ex-colleague whose row was
+-- deleted -- and the next time that person opened the console the claim would be
+-- labelled 'self' and the manager could reset their password. So link_staff_account
+-- labels the claim 'self' only when the auth user was created AFTER the email was
+-- put on the row, i.e. the person signed up in answer to the invitation; an older
+-- account is linked as 'adopted' (reset email only). The clock is the new
+-- staff.email_attached_at, set by the database on insert and whenever the email
+-- changes. It is NOT staff.invited_at / created_at: managers can write those
+-- (they are in the authenticated grant list), so they would let a manager
+-- back-date a row and turn an adoption into a 'self'.
+--
+-- Member logins are never adopted as staff. link_staff_account_by_email refuses
+-- an auth user that a member row references, and any staff email ending in
+-- @members.invalid (the synthetic logins the members' app mints), including
+-- before such a login exists: pre-creating one under that address would make the
+-- member's own PIN login fail.
 --
 -- Not client-writable. The table-level INSERT/UPDATE grants on public.staff were
 -- revoked in 20261210060000 and only an explicit column list was granted back,
 -- so a column added now has NO insert/update grant for anon or authenticated;
 -- the DO block at the end asserts it. Only the SECURITY DEFINER writers below
 -- and the service role (which marks 'created') write it. Do NOT add
--- account_link to the authenticated grant list.
+-- account_link or email_attached_at to the authenticated grant list.
 --
 -- Backfill (existing linked rows). Provenance of old links can't be known for
 -- sure, so each row gets the safest label the data supports:
@@ -83,6 +108,17 @@ alter table public.staff
   constraint staff_account_link_check
   check (account_link is null or account_link in ('self', 'created', 'adopted'));
 
+-- When the CURRENT email was put on this row: insert, or the last change of the
+-- email (case and padding ignored). Server-maintained (default now() + the guard
+-- trigger below); not client-writable. Existing rows get the migration time,
+-- which errs on the safe side: anyone who already has an account when this ships
+-- is linked as 'adopted' through an old invitation, not 'self'.
+alter table public.staff
+  add column email_attached_at timestamptz not null default now();
+
+comment on column public.staff.email_attached_at is
+  'When the current email was put on this row (insert or last change of the email). Server-maintained, not client-writable. link_staff_account labels a claimed invitation self only for an auth user created after this moment.';
+
 comment on column public.staff.account_link is
   'How auth_user_id came to be linked: self (the account holder linked themselves), created (the password-reset flow created the account for this row), adopted (an owner/manager attached a pre-existing auth user by email). Password writes are allowed only for self/created; adopted rows get a reset email. Null when not linked or unknown. Not client-writable: set by link_staff_account, link_staff_account_by_email, create_org_with_owner and (created) the service role.';
 
@@ -106,9 +142,10 @@ alter table public.staff enable trigger staff_set_updated_at;
 -- 3. the writers set it -------------------------------------------------------------
 
 -- A signed-in person claims the invitation that was waiting for their email.
--- Only a NEW link is labelled 'self'; the early return for an already-linked
--- caller is left alone on purpose (it runs for whoever is linked, so it must not
--- be able to upgrade an 'adopted' row).
+-- 'self' only when they signed up AFTER the email was put on the row (an answer
+-- to the invitation); an account that already existed is 'adopted'. The
+-- early return for an already-linked caller is left alone on purpose (it runs for
+-- whoever is linked, so it must not be able to upgrade an 'adopted' row).
 create or replace function public.link_staff_account()
 returns uuid
 language plpgsql
@@ -118,6 +155,7 @@ as $$
 declare
   v_user_id uuid := auth.uid();
   v_email text;
+  v_user_created timestamptz;
   v_staff_id uuid;
 begin
   if v_user_id is null then
@@ -129,7 +167,8 @@ begin
     return v_staff_id;
   end if;
 
-  select lower(email) into v_email from auth.users where id = v_user_id;
+  select lower(email), created_at into v_email, v_user_created
+  from auth.users where id = v_user_id;
   if v_email is null then
     raise exception 'Account has no email address' using errcode = 'check_violation';
   end if;
@@ -140,7 +179,10 @@ begin
   -- requires `active`.
   update public.staff
   set auth_user_id = v_user_id,
-      account_link = 'self',
+      account_link = case
+        when v_user_created > email_attached_at then 'self'
+        else 'adopted'
+      end,
       status = case
         when status = 'inactive'::public.staff_status then status
         else 'active'::public.staff_status
@@ -160,7 +202,9 @@ end;
 $$;
 
 -- An owner / manager attaches the auth user that already exists for a staff
--- row's email. That auth user did not choose this row: 'adopted'.
+-- row's email. That auth user did not choose this row: 'adopted'. A member's
+-- login is never attached (and nor is an @members.invalid address, before or
+-- after such a login exists).
 create or replace function public.link_staff_account_by_email(p_staff_id uuid)
 returns uuid
 language plpgsql
@@ -195,6 +239,11 @@ begin
     return v_staff.auth_user_id;
   end if;
 
+  if lower(btrim(v_staff.email)) like '%@members.invalid' then
+    raise exception 'That email address cannot be used for a staff account.'
+      using errcode = 'check_violation';
+  end if;
+
   select id into v_user_id
   from auth.users
   where lower(email) = lower(v_staff.email)
@@ -203,6 +252,11 @@ begin
 
   if v_user_id is null then
     return null;
+  end if;
+
+  if exists (select 1 from public.members where auth_user_id = v_user_id) then
+    raise exception 'That email already signs in to the members'' app, so it cannot be linked as a staff login. Use a different email for this staff member.'
+      using errcode = 'check_violation';
   end if;
 
   if exists (select 1 from public.staff where auth_user_id = v_user_id) then
@@ -306,6 +360,12 @@ begin
     new.account_link := null;
   end if;
 
+  -- The clock link_staff_account judges an invitation by: restarted whenever the
+  -- email changes, whoever changes it (case and padding are not a change).
+  if lower(btrim(new.email)) is distinct from lower(btrim(old.email)) then
+    new.email_attached_at := now();
+  end if;
+
   -- Direct writes from a signed-in client (PostgREST runs as authenticated /
   -- anon). SECURITY DEFINER code (postgres) and the service role are not
   -- affected. The account holder may still edit their own email.
@@ -341,4 +401,13 @@ begin
     'anon can UPDATE staff.account_link';
   assert has_column_privilege('authenticated', 'public.staff', 'account_link', 'SELECT'),
     'authenticated cannot SELECT staff.account_link';
+
+  assert not has_column_privilege('authenticated', 'public.staff', 'email_attached_at', 'INSERT'),
+    'authenticated can INSERT staff.email_attached_at';
+  assert not has_column_privilege('authenticated', 'public.staff', 'email_attached_at', 'UPDATE'),
+    'authenticated can UPDATE staff.email_attached_at';
+  assert not has_column_privilege('anon', 'public.staff', 'email_attached_at', 'INSERT'),
+    'anon can INSERT staff.email_attached_at';
+  assert not has_column_privilege('anon', 'public.staff', 'email_attached_at', 'UPDATE'),
+    'anon can UPDATE staff.email_attached_at';
 end $$;

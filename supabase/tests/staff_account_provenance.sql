@@ -25,6 +25,14 @@
 --     marks 'created' (guarded by auth_user_id + 'adopted'),
 --     create_org_with_owner -> 'self'
 --   * deleting the auth user (FK set null) clears the label
+--   * an invitation claimed by a login that ALREADY EXISTED when the email was put
+--     on the row is 'adopted', not 'self' -- even after the manager back-dates
+--     invited_at / created_at (which they can write); only an account created
+--     after the email was attached claims it as 'self'. The clock,
+--     staff.email_attached_at, is not client-writable, starts at insert, restarts
+--     when the email changes (not for a case-only change)
+--   * link_staff_account_by_email refuses a member's login and any
+--     @members.invalid address
 --
 -- The one-off backfill of existing rows is data, not logic: its result is
 -- checked by hand against production (see the migration header).
@@ -45,12 +53,20 @@ declare
   st_free   uuid := 'f2000000-0000-0000-0000-00000000000e';
   st_typo   uuid := 'f2000000-0000-0000-0000-000000000010';
   st_invite uuid := 'f2000000-0000-0000-0000-000000000011';
+  st_late   uuid := 'f2000000-0000-0000-0000-000000000012';
+  st_back   uuid := 'f2000000-0000-0000-0000-000000000013';
+  st_memb1  uuid := 'f2000000-0000-0000-0000-000000000014';
+  st_memb2  uuid := 'f2000000-0000-0000-0000-000000000015';
   u_owner   uuid := 'f2a00000-0000-0000-0000-00000000000f';
   u_mgr     uuid := 'f2a00000-0000-0000-0000-00000000000a';
   u_victim  uuid := 'f2a00000-0000-0000-0000-00000000000b';
   u_free    uuid := 'f2a00000-0000-0000-0000-00000000000e';
   u_invite  uuid := 'f2a00000-0000-0000-0000-000000000011';
   u_founder uuid := 'f2a00000-0000-0000-0000-000000000012';
+  u_old     uuid := 'f2a00000-0000-0000-0000-000000000013';
+  u_old2    uuid := 'f2a00000-0000-0000-0000-000000000014';
+  u_member  uuid := 'f2a00000-0000-0000-0000-000000000015';
+  mem_id    uuid;
   failed boolean;
   n integer;
   v uuid;
@@ -65,10 +81,16 @@ begin
     (u_owner,   '00000000-0000-0000-0000-000000000000', 'authenticated', 'authenticated', 'owner@psi.test',   now(), now(), now()),
     (u_mgr,     '00000000-0000-0000-0000-000000000000', 'authenticated', 'authenticated', 'mgr@psi.test',     now(), now(), now()),
     -- an account nobody has linked to staff: a member-app login, a stray sign-up
-    (u_victim,  '00000000-0000-0000-0000-000000000000', 'authenticated', 'authenticated', 'victim@psi.test',  now(), now(), now()),
+    (u_victim,  '00000000-0000-0000-0000-000000000000', 'authenticated', 'authenticated', 'victim@psi.test',  now(), now() - interval '1 day', now()),
     (u_free,    '00000000-0000-0000-0000-000000000000', 'authenticated', 'authenticated', 'free@psi.test',    now(), now(), now()),
-    (u_invite,  '00000000-0000-0000-0000-000000000000', 'authenticated', 'authenticated', 'invitee@psi.test', now(), now(), now()),
-    (u_founder, '00000000-0000-0000-0000-000000000000', 'authenticated', 'authenticated', 'founder@psi.test', now(), now(), now());
+    -- signs up in answer to the invitation: created AFTER the staff row below
+    -- (a transaction's now() is one instant, so "after" is spelled out)
+    (u_invite,  '00000000-0000-0000-0000-000000000000', 'authenticated', 'authenticated', 'invitee@psi.test', now(), now() + interval '1 minute', now()),
+    (u_founder, '00000000-0000-0000-0000-000000000000', 'authenticated', 'authenticated', 'founder@psi.test', now(), now(), now()),
+    -- logins that existed long before any invitation to their email
+    (u_old,     '00000000-0000-0000-0000-000000000000', 'authenticated', 'authenticated', 'old@psi.test',     now(), now() - interval '1 day', now()),
+    (u_old2,    '00000000-0000-0000-0000-000000000000', 'authenticated', 'authenticated', 'old2@psi.test',    now(), now() - interval '1 day', now()),
+    (u_member,  '00000000-0000-0000-0000-000000000000', 'authenticated', 'authenticated', 'member@psi.test',  now(), now() - interval '1 day', now());
 
   insert into public.orgs (id, name, slug) values (org_a, 'Psi Fitness', 'psi-fitness-test');
   insert into public.branches (id, org_id, name) values
@@ -81,7 +103,17 @@ begin
     (st_desk,   org_a, null,    null,   'Psi Desk',    'desk@psi.test',    'front_desk', array[br_a1], 'invited'),
     (st_free,   org_a, null,    null,   'Psi Free',    'free@psi.test',    'front_desk', array[br_a1], 'invited'),
     (st_typo,   org_a, null,    null,   'Psi Typo',    'typo@psi.test',    'front_desk', array[br_a1], 'invited'),
-    (st_invite, org_a, null,    null,   'Psi Invitee', 'invitee@psi.test', 'trainer',    array[br_a1], 'invited');
+    (st_invite, org_a, null,    null,   'Psi Invitee', 'invitee@psi.test', 'trainer',    array[br_a1], 'invited'),
+    (st_late,   org_a, null,    null,   'Psi Late',    'late@psi.test',    'front_desk', array[br_a1], 'invited'),
+    (st_back,   org_a, null,    null,   'Psi Back',    'old2@psi.test',    'front_desk', array[br_a1], 'invited'),
+    (st_memb1,  org_a, null,    null,   'Psi Memb One','m-00000000-0000-4000-8000-000000000001@members.invalid', 'front_desk', array[br_a1], 'invited'),
+    (st_memb2,  org_a, null,    null,   'Psi Memb Two','member@psi.test',  'front_desk', array[br_a1], 'invited');
+
+  -- a member whose app login is u_member
+  insert into public.members (org_id, home_branch_id, member_code, full_name, phone, joined_on)
+  values (org_a, br_a1, 'M92001', 'Psi Member', '9800000099', public.org_today(org_a))
+  returning id into mem_id;
+  update public.members set auth_user_id = u_member where id = mem_id;
 
   owner_claims := json_build_object(
     'sub', u_owner::text, 'role', 'authenticated',
@@ -105,6 +137,16 @@ begin
     'anon can UPDATE staff.account_link';
   assert has_column_privilege('authenticated', 'public.staff', 'account_link', 'SELECT'),
     'authenticated lost SELECT on staff.account_link';
+  assert not has_column_privilege('authenticated', 'public.staff', 'email_attached_at', 'INSERT'),
+    'authenticated can INSERT staff.email_attached_at';
+  assert not has_column_privilege('authenticated', 'public.staff', 'email_attached_at', 'UPDATE'),
+    'authenticated can UPDATE staff.email_attached_at';
+  assert not has_column_privilege('anon', 'public.staff', 'email_attached_at', 'INSERT'),
+    'anon can INSERT staff.email_attached_at';
+  assert not has_column_privilege('anon', 'public.staff', 'email_attached_at', 'UPDATE'),
+    'anon can UPDATE staff.email_attached_at';
+  assert has_column_privilege('authenticated', 'public.staff', 'email_attached_at', 'SELECT'),
+    'authenticated lost SELECT on staff.email_attached_at';
   assert has_column_privilege('service_role', 'public.staff', 'account_link', 'UPDATE'),
     'service_role cannot UPDATE staff.account_link (it marks created accounts)';
 
@@ -296,6 +338,91 @@ begin
   where org_id = new_org and auth_user_id = u_founder and role = 'owner';
   assert s = 'self', 'create_org_with_owner did not label the founder self';
 
+  -- 4b. an invitation claimed by a login that already existed is not 'self' -------------
+  -- The manager retargets an unlinked row to the old account's email after
+  -- back-dating every timestamp they ARE allowed to write.
+  perform set_config('request.jwt.claims', mgr_claims, true);
+  execute 'set local role authenticated';
+
+  update public.staff
+  set invited_at = '2000-01-01', created_at = '2000-01-01', email = 'old@psi.test'
+  where id = st_late;
+  get diagnostics n = row_count;
+  assert n = 1, 'a manager could no longer retarget an unlinked row''s email';
+
+  -- ...but the clock that decides is not theirs to write
+  failed := false;
+  begin
+    update public.staff set email_attached_at = '2000-01-01' where id = st_late;
+  exception when insufficient_privilege then failed := true;
+  end;
+  assert failed, 'a manager wrote email_attached_at on an update';
+
+  failed := false;
+  begin
+    insert into public.staff (org_id, email_attached_at, full_name, email, role, branch_ids, status)
+    values (org_a, '2000-01-01', 'Psi Backdated', 'backdated@psi.test', 'front_desk', array[br_a1], 'invited');
+  exception when insufficient_privilege then failed := true;
+  end;
+  assert failed, 'a manager inserted a row with email_attached_at set';
+
+  -- the old account opens the console: /auth/link -> link_staff_account()
+  perform set_config('request.jwt.claims', json_build_object(
+    'sub', u_old::text, 'role', 'authenticated'
+  )::text, true);
+  v := public.link_staff_account();
+  assert v = st_late, 'link_staff_account did not claim the row retargeted to the old login';
+  execute 'reset role';
+  select account_link into s from public.staff where id = st_late and auth_user_id = u_old;
+  assert s = 'adopted',
+    'a claim by a login older than the email was labelled ' || coalesce(s, 'null') || ', not adopted';
+
+  -- same when the email was on the row from the start (the insert default)
+  perform set_config('request.jwt.claims', json_build_object(
+    'sub', u_old2::text, 'role', 'authenticated'
+  )::text, true);
+  execute 'set local role authenticated';
+  v := public.link_staff_account();
+  assert v = st_back, 'link_staff_account did not claim the row invited at insert';
+  execute 'reset role';
+  select account_link into s from public.staff where id = st_back and auth_user_id = u_old2;
+  assert s = 'adopted',
+    'an invitation claimed by an older login was labelled ' || coalesce(s, 'null') || ', not adopted';
+
+  -- the clock: restarts when the email changes, not for case or padding
+  update public.staff set email_attached_at = '2000-01-01' where id = st_typo;
+  update public.staff set email = '  ' || upper(email) || ' ' where id = st_typo;
+  select count(*) into n from public.staff
+  where id = st_typo and email_attached_at = '2000-01-01';
+  assert n = 1, 'a case / padding change of the email restarted email_attached_at';
+  update public.staff set email = 'typo-final@psi.test' where id = st_typo;
+  select count(*) into n from public.staff
+  where id = st_typo and email_attached_at > now() - interval '1 minute';
+  assert n = 1, 'changing the email did not restart email_attached_at';
+
+  -- 4c. member logins are never adopted as staff -------------------------------------
+  perform set_config('request.jwt.claims', mgr_claims, true);
+  execute 'set local role authenticated';
+
+  failed := false;
+  begin
+    perform public.link_staff_account_by_email(st_memb1);
+  exception when check_violation then failed := true;
+  end;
+  assert failed, 'an @members.invalid email was accepted for a staff account';
+
+  failed := false;
+  begin
+    perform public.link_staff_account_by_email(st_memb2);
+  exception when check_violation then failed := true;
+  end;
+  assert failed, 'a member''s login was adopted as a staff login';
+
+  execute 'reset role';
+  select count(*) into n from public.staff
+  where id in (st_memb1, st_memb2) and auth_user_id is not null;
+  assert n = 0, 'a refused adoption still linked a member login';
+
   -- 5. as the owner: same lock ---------------------------------------------------------
   perform set_config('request.jwt.claims', owner_claims, true);
   execute 'set local role authenticated';
@@ -344,7 +471,8 @@ begin
   execute 'reset role';
   perform set_config('request.jwt.claims', null, true);
   delete from public.orgs where id in (org_a, new_org);
-  delete from auth.users where id in (u_owner, u_mgr, u_victim, u_free, u_invite, u_founder);
+  delete from auth.users
+  where id in (u_owner, u_mgr, u_victim, u_free, u_invite, u_founder, u_old, u_old2, u_member);
 
   raise notice 'staff account provenance: all assertions passed';
 end $$;

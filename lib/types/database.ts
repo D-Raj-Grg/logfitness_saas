@@ -3196,6 +3196,7 @@ export type Database = {
           branch_ids: string[]
           created_at: string
           email: string
+          email_attached_at: string
           full_name: string
           id: string
           invited_at: string
@@ -3213,6 +3214,7 @@ export type Database = {
           branch_ids?: string[]
           created_at?: string
           email: string
+          email_attached_at?: string
           full_name: string
           id?: string
           invited_at?: string
@@ -3230,6 +3232,7 @@ export type Database = {
           branch_ids?: string[]
           created_at?: string
           email?: string
+          email_attached_at?: string
           full_name?: string
           id?: string
           invited_at?: string

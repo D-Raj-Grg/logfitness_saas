@@ -524,6 +524,24 @@ Deno.test('the link RPC refusals reach the app in the database own words', async
       },
       409,
     ],
+    // a member's login, or a synthetic members' app address, is never a staff login
+    [
+      {
+        message:
+          "That email already signs in to the members' app, so it cannot be linked as a staff login. Use a different email for this staff member.",
+        code: '23514',
+        status: 400,
+      },
+      409,
+    ],
+    [
+      {
+        message: 'That email address cannot be used for a staff account.',
+        code: '23514',
+        status: 400,
+      },
+      409,
+    ],
   ]
   for (const [error, status] of cases) {
     const { post, calls } = setup({ target: ok(target({ authUserId: null })), link: [err(error)] })
