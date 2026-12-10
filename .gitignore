@@ -43,6 +43,9 @@ next-env.d.ts
 # claude local settings
 .claude/settings.local.json
 
+# Isolated git worktrees for agent branches
+.claude/worktrees/
+
 # Agent skills are symlinked from the workspace root, not part of the app
 .agents/
 

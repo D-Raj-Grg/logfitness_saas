@@ -276,6 +276,11 @@ Context: `PLANNING.md` (architecture) · `docs/PRD.md` (product).
 
 ## Discovered
 
+- [x] **2026-12-10** `staff-password-reset` Edge Function for Gym Tross (Gym Tross parity Task 3.4, backend half; branch `feat/staff-password-reset`). Port of `resetStaffPassword`, `verify_jwt: true`, no migration; tests `supabase/functions/staff-password-reset/handler_test.ts`; contract in the function's `index.ts` header and `supabase/functions/README.md`.
+- [ ] Deploy `staff-password-reset` (MCP `deploy_edge_function`, `verify_jwt: true`, include `handler.ts` + `deno.json`; optional secret `CONSOLE_URL`), then smoke it with a real owner JWT against a throwaway staff row. Owner approval pending.
+- [ ] `resetStaffPassword` (console and the new function) checks the role ceiling only, not shared branches: a manager can reset any front-desk/trainer in the org (staff rows are org-wide readable under RLS). Decide whether managers should be limited to their own branches, then change both together.
+- [ ] The "linked, reset email sent" outcome of `resetStaffPassword` (console and function): the email's link goes to `/auth/callback`, which exchanges a PKCE code with a verifier cookie that lives in the *sender's* browser, so the target's click most likely lands on "link expired". Untested. Fix both together (e.g. send them to `/forgot-password`, or verify a `token_hash` in the callback).
+
 - [x] **2026-12-09** SIM send pacing: Ncell blocked the gym SIM (`+CMS ERROR: Network out of order` on every send from 16:25) after ~32 SMS in 10 min. Owner settings send gap (30 s) + pause after a network refusal (30 min); fw 8266-1.3.0; migration `20261210051000`; docs/sms-modem.md "Send pacing".
 - [x] **2026-12-09** Flashed fw 8266-1.3.0 to the women-gate board over USB: heartbeat gives gap 30 s / pause 30 min, the held SMS to 98xxxxx125 went out with a delivery report (Ncell block lifted by 20:47).
 - [ ] Women-gate first boot after the 1.3.0 USB flash printed `[sync] starting` hundreds of times with nothing between (seen once in a serial capture; the next boot was clean). Watch for a sync loop.

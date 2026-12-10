@@ -17,6 +17,15 @@ Two conventions worth knowing while reading:
 
 ---
 
+## 2026-12-10 — Staff password reset for Gym Tross (Edge Function, not deployed yet)
+
+- **Edge Function `staff-password-reset`** (`verify_jwt: true`): the Gym Tross app's twin of the console's *Reset password*. `POST {staff_id, password}` with the staff member's own session token. Same rules and the same sentences as `resetStaffPassword`: owner/manager only, not yourself, a manager only resets front desk and trainers, the target is read through the caller's RLS, a linked account gets the new password, an unlinked row with no account gets one created, and an existing account found by email is linked and sent a reset email instead of having its password overwritten. The caller comes from `current_staff()` on their own JWT, never from the body; the service-role key is used only for `auth.admin.createUser` / `updateUserById`, after every check. The password is never echoed or logged.
+- **Tests:** `supabase/functions/staff-password-reset/handler_test.ts` (28 `deno test` cases over the decision logic with fake ports; also checked case by case against the real zod schema). First function in the repo with automated tests: run `DENO_NO_PACKAGE_JSON=1 deno test --no-lock supabase/functions/staff-password-reset/`.
+- **Housekeeping:** `.claude/worktrees/` is git-ignored.
+- No migration. Deploy is pending the owner's go-ahead (`supabase/functions/README.md`).
+
+---
+
 ## 2026-12-10 — SIM send pacing
 
 - **SMS routing card:** two new SIM settings, *Gap between SMS* (default 30 s, shows "about N SMS an hour") and *Pause after network refusal* (default 30 min). A `Network out of order` error now carries a plain explanation (operator block for sending fast; call Ncell 9005 if it lasts).
