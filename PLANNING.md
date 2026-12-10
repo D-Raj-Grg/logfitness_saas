@@ -81,7 +81,16 @@ locked inside Next.js Server Actions, whenever the app will need it too.
 | `front_desk` | One branch | Check-in, member CRUD, record payment, renew, book class, add a plan for their own branch |
 | `trainer` | One branch | Own class sessions, own PT clients, mark attendance |
 
-Roles are fixed. No custom permission builder in v1.
+The four roles above are the **base roles**. Since 2026-12-10 an owner can make custom
+roles on top of them (Team → Roles): each role is built on one base role, which stays the
+ceiling -- RLS and the JWT keep checking `staff.role`, and a role can only carry permission
+keys whose `permissions.allowed_roles` include its base role. Permissions narrow access inside
+that ceiling (`requirePermission` in Server Actions, `has_permission(key)` in RPCs); they never
+widen it. Per role only, no per-person overrides. The four built-in roles start with every key
+their base role allows, so behaviour is unchanged until an owner edits a role. Schema:
+`supabase/migrations/20261210100000_staff_permissions.sql` (`permissions`, `staff_roles`,
+`staff_role_permissions`, `staff.role_id`, `get_my_permissions()`, `save_staff_role`); gate
+`supabase/tests/staff_permissions.sql`; keys mirrored in `lib/permissions.ts`.
 
 **Scope decision (2026-09-05): the front desk may create plans.** Registering a
 member and selling them a plan is one act at the desk, and a plan that does not

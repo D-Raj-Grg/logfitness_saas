@@ -292,6 +292,24 @@ Context: `PLANNING.md` (architecture) · `docs/PRD.md` (product).
 - [ ] Run `supabase/tests/sim_only_sms.sql` against a DB (not run yet; manual test passed).
 - [x] Settings: route-based tab bar (General, Notifications, Fees, Gym schedule, Devices) in a shared `settings/layout.tsx`, role-filtered; replaces the link cards and per-page back links.
 
+### Custom staff roles and permissions (2026-12-10)
+
+Roles built on a base role (the ceiling); permission keys narrow inside it. Model in `PLANNING.md` §4.
+
+- [x] Schema: `permissions` catalogue, `staff_roles`, `staff_role_permissions`, `staff.role_id` (synced to `staff.role`), `has_permission`, `get_my_permissions`, `save_staff_role`. Migrations `20261210100000`, `100200` (phone.reply), `100300` (staff.edit guard on staff rows), `100400` (delete fallback, case-insensitive names), `100500` (org delete no longer blocked by built-in roles), `100600` (`role_id` column grant).
+- [ ] Guard swap: console pages and Server Actions check permission keys (`requirePermission`) instead of fixed role lists.
+- [ ] Users & Roles UI: Team → Roles (create/edit/delete, permission matrix by group), role picker on invite and staff edit.
+- [ ] RPC guards: `has_permission` checks in the money, membership, messaging, PIN and card-numbering RPCs (migration `20261210100100`).
+- [ ] Gate: `supabase/tests/staff_permissions.sql` in `db:test`.
+
+Discovered follow-ups:
+
+- [ ] Flutter staff app: read `get_my_permissions` instead of `_capabilitiesByRole` (`lib/features/staff/staff_capabilities.dart`).
+- [ ] Per-person permission overrides — not wanted for now (decided 2026-12-10).
+- [ ] `register_member` sells through `renew_membership`, so a role without `payments.collect` cannot register a member either (refused with the permission error). Decide whether registration without a sale needs its own path.
+- [ ] Not yet permission-guarded in the DB (still base-role only): `invite_member_to_app` (members.app_invite), `handle_renewal_request`, `phone_send` / phone RPCs (phone.reply / phone.send), card designer RPCs (cards.designer), class/plan RPCs.
+- [ ] RLS policies on `staff_roles` / `staff_role_permissions` call `has_permission()` per row; wrap as `(select public.has_permission(...))` if role lists grow.
+
 ### App visit bookings: guest "Book a visit" in the members' app, console side (2026-12-07)
 
 A signed-out person books a visit from the app; it lands on the Visitors list as a row with

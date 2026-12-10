@@ -23,6 +23,7 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
 import type { MemberOverviewRow } from '@/lib/db/members'
+import type { Permissions } from '@/lib/permissions'
 
 /**
  * Everything the desk does to a member without opening their profile.
@@ -38,11 +39,14 @@ export function MemberRowActions({
   row,
   branches,
   isOwner,
+  perms,
 }: {
   row: MemberOverviewRow
   /** Branches this staff member may move someone into, plus the member's own. */
   branches: QuickEditBranch[]
   isOwner: boolean
+  /** The viewer's permission keys: each item shows only when its action would be allowed. */
+  perms: Permissions
 }) {
   const [quickEdit, setQuickEdit] = useState(false)
   const [message, setMessage] = useState(false)
@@ -51,6 +55,10 @@ export function MemberRowActions({
   const archived = Boolean(row.archived_at)
   const hasLeft = row.status === 'left'
   const profile = `/members/${row.id}`
+  const canEdit = perms.includes('members.edit')
+  const canMessage = perms.includes('members.message')
+  const canCollect = perms.includes('payments.collect')
+  const canFreeze = perms.includes('memberships.freeze')
 
   return (
     <>
@@ -64,34 +72,40 @@ export function MemberRowActions({
         </DropdownMenuTrigger>
         <DropdownMenuContent align="end" className="w-56">
           <DropdownMenuItem render={<Link href={profile} />}>View profile</DropdownMenuItem>
-          <DropdownMenuItem onClick={() => setQuickEdit(true)}>Quick edit</DropdownMenuItem>
-          <DropdownMenuItem render={<Link href={`${profile}/edit`} />}>
-            Full edit
-          </DropdownMenuItem>
+          {canEdit ? (
+            <>
+              <DropdownMenuItem onClick={() => setQuickEdit(true)}>Quick edit</DropdownMenuItem>
+              <DropdownMenuItem render={<Link href={`${profile}/edit`} />}>
+                Full edit
+              </DropdownMenuItem>
+            </>
+          ) : null}
 
           {/* An archived member is off the floor: nothing to sell, take or
               freeze until someone restores them. */}
           {archived ? null : (
             <>
               <DropdownMenuSeparator />
-              {hasLeft ? null : (
+              {hasLeft || !canCollect ? null : (
                 <DropdownMenuItem render={<Link href={`${profile}?action=renew`} />}>
                   {row.current_plan_name || row.has_membership_history ? 'Renew plan' : 'Sell plan'}
                 </DropdownMenuItem>
               )}
-              {row.due_paisa > 0 ? (
+              {canCollect && row.due_paisa > 0 ? (
                 <DropdownMenuItem render={<Link href={`${profile}?action=pay`} />}>
                   Record payment
                 </DropdownMenuItem>
               ) : null}
               {/* member_overview.freeze_available: setting on, plan includes it,
                   not frozen before. */}
-              {(row.freeze_available ?? 0) > 0 && row.membership_status === 'active' ? (
+              {canFreeze &&
+              (row.freeze_available ?? 0) > 0 &&
+              row.membership_status === 'active' ? (
                 <DropdownMenuItem render={<Link href={`${profile}?action=freeze`} />}>
                   Freeze membership
                 </DropdownMenuItem>
               ) : null}
-              {row.membership_status === 'frozen' ? (
+              {canFreeze && row.membership_status === 'frozen' ? (
                 <DropdownMenuItem render={<Link href={`${profile}?action=unfreeze`} />}>
                   Unfreeze membership
                 </DropdownMenuItem>
@@ -99,7 +113,9 @@ export function MemberRowActions({
               {/* A dialog rather than a link, unlike the membership forms
                   above: the wording costs one query when it opens, not four
                   per row while the list is being drawn. */}
-              <DropdownMenuItem onClick={() => setMessage(true)}>Send SMS</DropdownMenuItem>
+              {canMessage ? (
+                <DropdownMenuItem onClick={() => setMessage(true)}>Send SMS</DropdownMenuItem>
+              ) : null}
               <DropdownMenuItem
                 render={
                   <Link href={`/check-in?q=${encodeURIComponent(row.member_code)}`} />
@@ -110,35 +126,44 @@ export function MemberRowActions({
             </>
           )}
 
-          <DropdownMenuSeparator />
-          <MemberRecordMenuItems
-            archived={archived}
-            isOwner={isOwner}
-            onSelect={setRecordDialog}
-          />
+          {canEdit || isOwner ? (
+            <>
+              <DropdownMenuSeparator />
+              <MemberRecordMenuItems
+                archived={archived}
+                canArchive={canEdit}
+                isOwner={isOwner}
+                onSelect={setRecordDialog}
+              />
+            </>
+          ) : null}
         </DropdownMenuContent>
       </DropdownMenu>
 
-      <MemberQuickEdit
-        member={{
-          id: row.id,
-          member_code: row.member_code,
-          full_name: row.full_name,
-          phone: row.phone,
-          email: row.email,
-          home_branch_id: row.home_branch_id,
-        }}
-        branches={branches}
-        open={quickEdit}
-        onOpenChange={setQuickEdit}
-      />
+      {canEdit ? (
+        <MemberQuickEdit
+          member={{
+            id: row.id,
+            member_code: row.member_code,
+            full_name: row.full_name,
+            phone: row.phone,
+            email: row.email,
+            home_branch_id: row.home_branch_id,
+          }}
+          branches={branches}
+          open={quickEdit}
+          onOpenChange={setQuickEdit}
+        />
+      ) : null}
 
-      <MemberMessageDialog
-        memberId={row.id}
-        fullName={row.full_name}
-        open={message}
-        onOpenChange={setMessage}
-      />
+      {canMessage ? (
+        <MemberMessageDialog
+          memberId={row.id}
+          fullName={row.full_name}
+          open={message}
+          onOpenChange={setMessage}
+        />
+      ) : null}
 
       <MemberRecordDialogs
         memberId={row.id}

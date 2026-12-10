@@ -11,8 +11,9 @@ import { createClient } from '@/lib/supabase/server'
  * the RPCs that call public.has_permission().
  *
  * Adding a permission: insert the row in a migration (with allowed_roles),
- * add the key here, then guard with requirePermission(). supabase/tests/
- * staff_permissions.sql checks this list against the table.
+ * add the key here, then guard with requirePermission(). Keep this list in
+ * sync with public.permissions by hand; diff it with
+ * `select key from permissions order by key`.
  */
 export const PERMISSION_KEYS = [
   'checkin.view',
@@ -77,7 +78,8 @@ export function hasPermission(perms: Permissions, key: PermissionKey): boolean {
 export const getMyPermissions = cache(async function getMyPermissions(): Promise<PermissionKey[]> {
   const supabase = await createClient()
   const { data, error } = await supabase.rpc('get_my_permissions')
-  if (error || !data) return []
+  if (error) throw new Error(`get_my_permissions failed: ${error.message}`)
+  if (!data || data.length === 0) return []
   const known = new Set<string>(PERMISSION_KEYS)
   return data.filter((k): k is PermissionKey => known.has(k))
 })

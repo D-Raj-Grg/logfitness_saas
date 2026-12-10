@@ -54,6 +54,8 @@ export function VisitorRowActions({
   canDelete,
   canMessage,
   canMarkArrived,
+  canOpenMember = true,
+  canRegister = true,
 }: {
   visitor: VisitorRow
   canDelete: boolean
@@ -61,6 +63,10 @@ export function VisitorRowActions({
   canMessage: boolean
   /** Same three roles: `mark_visitor_arrived` refuses a trainer. */
   canMarkArrived: boolean
+  /** members.view: "Open member" on a converted visitor. */
+  canOpenMember?: boolean
+  /** members.edit: "Register" opens the new-member form. */
+  canRegister?: boolean
 }) {
   const [confirmingDelete, setConfirmingDelete] = useState(false)
   const [messaging, setMessaging] = useState(false)
@@ -113,7 +119,7 @@ export function VisitorRowActions({
       ) : null}
 
       {converted ? (
-        visitor.converted_member_id ? (
+        visitor.converted_member_id && canOpenMember ? (
           <Button
             variant="ghost"
             size="sm"
@@ -122,7 +128,7 @@ export function VisitorRowActions({
             Open member
           </Button>
         ) : null
-      ) : (
+      ) : canRegister ? (
         <Button
           variant="outline"
           size="sm"
@@ -130,7 +136,7 @@ export function VisitorRowActions({
         >
           Register
         </Button>
-      )}
+      ) : null}
 
       <DropdownMenu>
         <DropdownMenuTrigger

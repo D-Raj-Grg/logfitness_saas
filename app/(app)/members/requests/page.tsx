@@ -20,6 +20,7 @@ import {
 import { getPinResetAutoSms } from '@/lib/db/orgs'
 import { listPendingRenewalRequests, type PendingRenewalRequest } from '@/lib/db/renewal-requests'
 import { formatDate, formatDateTime } from '@/lib/format'
+import { getMyPermissions } from '@/lib/permissions'
 import { relativeTimeLabel } from '@/lib/relative-time'
 import { resolveBranchScope } from '@/lib/scope'
 
@@ -33,7 +34,17 @@ function expiryLabel(days: number | null) {
   return days === 1 ? '1 day left' : `${days} days left`
 }
 
-function RequestRow({ row }: { row: PendingRenewalRequest }) {
+function RequestRow({
+  row,
+  canRenew,
+  canHandle,
+}: {
+  row: PendingRenewalRequest
+  /** payments.collect: the Renew button opens the sale form. */
+  canRenew: boolean
+  /** members.edit: mark done / dismiss. */
+  canHandle: boolean
+}) {
   const member = row.member
   const name = member?.full_name ?? 'Member not readable'
   const expiry = expiryLabel(member?.days_to_expiry ?? null)
@@ -103,10 +114,12 @@ function RequestRow({ row }: { row: PendingRenewalRequest }) {
       </TableCell>
       <TableCell className="text-right">
         <div className="flex flex-wrap items-center justify-end gap-2">
-          <Button size="sm" render={<Link href={`/members/${row.member_id}?action=renew`} />}>
-            Renew
-          </Button>
-          <RenewalRequestActions requestId={row.id} fullName={name} />
+          {canRenew ? (
+            <Button size="sm" render={<Link href={`/members/${row.member_id}?action=renew`} />}>
+              Renew
+            </Button>
+          ) : null}
+          {canHandle ? <RenewalRequestActions requestId={row.id} fullName={name} /> : null}
         </div>
       </TableCell>
     </TableRow>
@@ -114,7 +127,14 @@ function RequestRow({ row }: { row: PendingRenewalRequest }) {
 }
 
 /** One member who asked the app for a new PIN. */
-function PinResetRow({ row }: { row: PendingPinResetRequest }) {
+function PinResetRow({
+  row,
+  canReset,
+}: {
+  row: PendingPinResetRequest
+  /** members.pin: send or dismiss a PIN reset. */
+  canReset: boolean
+}) {
   const member = row.member
   const name = member?.full_name ?? 'Member not readable'
 
@@ -154,12 +174,14 @@ function PinResetRow({ row }: { row: PendingPinResetRequest }) {
       </TableCell>
       <TableCell className="text-right">
         <div className="flex flex-wrap items-center justify-end gap-2">
-          <PinResetRequestActions
-            requestId={row.id}
-            memberId={row.member_id}
-            fullName={name}
-            phone={member?.phone || null}
-          />
+          {canReset ? (
+            <PinResetRequestActions
+              requestId={row.id}
+              memberId={row.member_id}
+              fullName={name}
+              phone={member?.phone || null}
+            />
+          ) : null}
         </div>
       </TableCell>
     </TableRow>
@@ -176,11 +198,15 @@ export default async function RenewalRequestsPage({
   // The header's branch switcher narrows this list the way it narrows the
   // member list; RLS already keeps it to branches the caller covers.
   const scope = await resolveBranchScope(raw, staff)
-  const [rows, pinRows, autoSms] = await Promise.all([
+  const [rows, pinRows, autoSms, perms] = await Promise.all([
     listPendingRenewalRequests(scope.branchIds),
     listPendingPinResetRequests(scope.branchIds),
     getPinResetAutoSms(staff.orgId).catch(() => false),
+    getMyPermissions(),
   ])
+  const canRenew = perms.includes('payments.collect')
+  const canHandle = perms.includes('members.edit')
+  const canReset = perms.includes('members.pin')
 
   return (
     <div className="flex flex-col gap-6">
@@ -227,7 +253,12 @@ export default async function RenewalRequestsPage({
               </TableHeader>
               <TableBody>
                 {rows.map((row) => (
-                  <RequestRow key={row.id} row={row} />
+                  <RequestRow
+                    key={row.id}
+                    row={row}
+                    canRenew={canRenew}
+                    canHandle={canHandle}
+                  />
                 ))}
               </TableBody>
             </Table>
@@ -265,7 +296,7 @@ export default async function RenewalRequestsPage({
               </TableHeader>
               <TableBody>
                 {pinRows.map((row) => (
-                  <PinResetRow key={row.id} row={row} />
+                  <PinResetRow key={row.id} row={row} canReset={canReset} />
                 ))}
               </TableBody>
             </Table>

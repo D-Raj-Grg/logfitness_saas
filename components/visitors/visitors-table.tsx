@@ -46,6 +46,8 @@ export function VisitorsTable({
   canMarkArrived,
   hints,
   today,
+  canOpenMember = true,
+  canRegister = true,
 }: {
   rows: VisitorRow[]
   branchNames: Record<string, string>
@@ -61,6 +63,10 @@ export function VisitorsTable({
   hints: Record<string, AppBookingHint>
   /** The gym's today (YYYY-MM-DD): a booked day before it was a no-show. */
   today: string
+  /** members.view: member links render as plain text without it. */
+  canOpenMember?: boolean
+  /** members.edit: the Register button on each visitor. */
+  canRegister?: boolean
 }) {
   if (rows.length === 0) {
     return (
@@ -110,12 +116,18 @@ export function VisitorsTable({
                   </span>
                 ) : null}
                 {hint?.member ? (
-                  <Link
-                    href={`/members/${hint.member.id}`}
-                    className="block text-xs text-muted-foreground hover:underline"
-                  >
-                    Matches member {hint.member.memberCode}
-                  </Link>
+                  canOpenMember ? (
+                    <Link
+                      href={`/members/${hint.member.id}`}
+                      className="block text-xs text-muted-foreground hover:underline"
+                    >
+                      Matches member {hint.member.memberCode}
+                    </Link>
+                  ) : (
+                    <span className="block text-xs text-muted-foreground">
+                      Matches member {hint.member.memberCode}
+                    </span>
+                  )
                 ) : null}
                 {hint?.visitedBefore ? (
                   <span className="block text-xs text-muted-foreground">
@@ -166,6 +178,8 @@ export function VisitorsTable({
                   canDelete={canDelete}
                   canMessage={canMessage}
                   canMarkArrived={canMarkArrived}
+                  canOpenMember={canOpenMember}
+                  canRegister={canRegister}
                 />
               </TableCell>
             </TableRow>

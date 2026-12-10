@@ -42,6 +42,7 @@ export default async function CheckInPage({
   const scope = await resolveBranchScope(params, staff)
 
   const canCheckIn = perms.includes('checkin.use')
+  const canOpenMember = perms.includes('members.view')
 
   const branchIds = scope.branchIds
 
@@ -130,6 +131,7 @@ export default async function CheckInPage({
               branchId={branchId ?? null}
               branchName={branchName}
               initialTerm={typeof params.q === 'string' ? params.q : undefined}
+              canOpenMember={canOpenMember}
             />
           ) : (
             <div className="flex flex-col items-center gap-2 rounded-lg border border-dashed p-10 text-center">
@@ -144,7 +146,12 @@ export default async function CheckInPage({
         {trackCheckOut ? (
           <div className="flex flex-col gap-3 lg:col-span-1">
             <h2 className="text-sm font-medium">In the gym now</h2>
-            <InGymNow rows={inGym} photoUrls={photoUrls} canCheckOut={canCheckIn} />
+            <InGymNow
+              rows={inGym}
+              photoUrls={photoUrls}
+              canCheckOut={canCheckIn}
+              canOpenMember={canOpenMember}
+            />
           </div>
         ) : null}
       </div>
@@ -164,7 +171,12 @@ export default async function CheckInPage({
             See who came on another day →
           </Link>
         </div>
-        <AttendanceLogTable rows={log.rows} showBranch={!branchId} showOut={trackCheckOut} />
+        <AttendanceLogTable
+          rows={log.rows}
+          showBranch={!branchId}
+          showOut={trackCheckOut}
+          canOpenMember={canOpenMember}
+        />
       </div>
     </div>
   )

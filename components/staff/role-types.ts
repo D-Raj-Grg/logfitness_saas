@@ -22,6 +22,8 @@ export type TeamRole = {
   permissions: string[]
   /** Active staff on this role. */
   userCount: number
+  /** Everyone holding this role_id, whatever their status: what a delete moves. */
+  holderCount: number
 }
 
 /** What a role picker needs to show and submit a role. */

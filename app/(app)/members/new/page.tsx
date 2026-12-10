@@ -3,6 +3,7 @@ import type { PlanFormContext } from '@/components/plans/plan-dialog'
 import { requirePermission } from '@/lib/auth'
 import { listBranches } from '@/lib/db/branches'
 import { getFeeContext } from '@/lib/db/fees'
+import { getMyPermissions } from '@/lib/permissions'
 import { getVisitor } from '@/lib/db/visitors'
 import { visitorIdSchema } from '@/lib/validation/visitors'
 
@@ -17,6 +18,7 @@ export default async function NewMemberPage({
 }) {
   const staff = await requirePermission('members.edit')
   const params = await searchParams
+  const canSell = (await getMyPermissions()).includes('payments.collect')
 
   const allBranches = await listBranches()
   const branches =
@@ -57,11 +59,18 @@ export default async function NewMemberPage({
         <p className="text-sm text-muted-foreground">
           {prefill
             ? `${prefill.fullName} walked in before. Their details are filled in, and the visitor log is marked once they are registered.`
-            : 'Name, phone and branch are enough. Sell them a plan in the same step, or leave it for their profile.'}
+            : canSell
+              ? 'Name, phone and branch are enough. Sell them a plan in the same step, or leave it for their profile.'
+              : 'Name, phone and branch are enough. A plan can be sold from their profile by someone who takes payments.'}
         </p>
       </div>
 
-      <MemberForm branches={branches} planContext={planContext} prefill={prefill} />
+      <MemberForm
+        branches={branches}
+        planContext={planContext}
+        canSell={canSell}
+        prefill={prefill}
+      />
     </div>
   )
 }

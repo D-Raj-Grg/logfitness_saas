@@ -183,8 +183,8 @@ function DeleteRoleButton({
         <AlertDialogHeader>
           <AlertDialogTitle>Delete the {role.name} role?</AlertDialogTitle>
           <AlertDialogDescription>
-            {role.userCount > 0
-              ? `${role.userCount} ${role.userCount === 1 ? 'person is' : 'people are'} on this role. They keep their account and branches, and move to the built-in ${fallback} role with its permissions. This cannot be undone.`
+            {role.holderCount > 0
+              ? `${role.holderCount} ${role.holderCount === 1 ? 'person is' : 'people are'} on this role, counting invited and inactive staff. They keep their account and branches, and move to the built-in ${fallback} role with its permissions. This cannot be undone.`
               : `Nobody is on this role, so no one's access changes. This cannot be undone.`}
           </AlertDialogDescription>
         </AlertDialogHeader>

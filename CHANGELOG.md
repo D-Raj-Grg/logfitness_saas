@@ -17,6 +17,16 @@ Two conventions worth knowing while reading:
 
 ---
 
+## 2026-12-10 — Custom staff roles and permissions
+
+- **Roles:** an owner can make roles beyond owner / manager / front desk / trainer. Each is built on one of those four base roles, which stays the ceiling; a role can only switch permissions off inside it. The four built-in roles start with everything their base role allowed, so nothing changes until a role is edited. An owner always keeps Team and Roles.
+- **Database:** `permissions` (43 keys), `staff_roles`, `staff_role_permissions`, `staff.role_id` kept in step with `staff.role` by trigger; `get_my_permissions()`, `has_permission(key)`, `save_staff_role(...)`. Staff rows: inviting, role / status / branch changes need `staff.edit`; nobody changes their own role (migrations `20261210100000`..`100600`).
+- **Database:** permission checks inside `record_payment`, `renew_membership` (payments.collect), `refund_payment`, `reverse_payment`, `freeze_membership` / `unfreeze_membership`, `cancel_membership`, `adjust_membership_dates` / `adjust_membership_discount`, `send_member_notification`, `invite_members_to_app_bulk`, the four PIN RPCs and `create_card_stock_range`; service and cron callers are unaffected (migration `20261210100100`).
+- **Fix:** deleting an org was refused by the built-in-role guard; `staff.role_id` was not writable by signed-in staff.
+- **Gate:** `supabase/tests/staff_permissions.sql`.
+
+---
+
 ## 2026-12-10 — SIM send pacing
 
 - **SMS routing card:** two new SIM settings, *Gap between SMS* (default 30 s, shows "about N SMS an hour") and *Pause after network refusal* (default 30 min). A `Network out of order` error now carries a plain explanation (operator block for sending fast; call Ncell 9005 if it lasts).

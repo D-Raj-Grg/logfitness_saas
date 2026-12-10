@@ -5,6 +5,7 @@ import { redirect } from 'next/navigation'
 import { z } from 'zod'
 
 import { requirePermission } from '@/lib/auth'
+import { getMyPermissions } from '@/lib/permissions'
 import {
   archiveMember as archiveMemberRpc,
   deleteMember as deleteMemberRow,
@@ -258,6 +259,16 @@ async function createMemberImpl(
   }
 
   const selling = sale.data.sell
+
+  // register_member() hands a sale to renew_membership(), which needs
+  // payments.collect. Refuse here so the desk gets a plain answer instead of a
+  // database error, and nobody is half-registered.
+  if (selling && !(await getMyPermissions()).includes('payments.collect')) {
+    return {
+      error:
+        'You do not have permission to take payments. Register the member without a plan, and ask someone who can to sell it from their profile.',
+    }
+  }
 
   let result: RegisterMemberResult
   try {

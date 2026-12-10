@@ -79,7 +79,8 @@ begin
   failed := false;
   begin
     update public.staff set role = 'owner' where id = st_a_desk;
-  exception when insufficient_privilege then failed := true;
+  -- refused by a_staff_guard_edit ("You cannot change your own role", 23514)
+  exception when insufficient_privilege or check_violation then failed := true;
   end;
   assert failed, 'front_desk escalated its own role';
 

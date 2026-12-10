@@ -37,6 +37,8 @@ import { ROLE_LABELS, type StaffRole } from '@/lib/roles'
 import { cn } from '@/lib/utils'
 
 const BASE_ROLES: StaffRole[] = ['owner', 'manager', 'front_desk', 'trainer']
+/** Only the built-in Owner role is based on Owner; a new role cannot be. */
+const NEW_ROLE_BASES: StaffRole[] = BASE_ROLES.filter((value) => value !== 'owner')
 
 /**
  * Create, edit or (without roles.manage) inspect a role. A Sheet, so focus
@@ -165,14 +167,10 @@ function RoleForm({
 
   function changeBase(value: StaffRole) {
     setBaseRole(value)
-    // Keys outside the new base role's ceiling would be refused on save.
+    // Start over from the new base role's full reach, as a fresh role does,
+    // rather than keeping the overlap with the old one.
     setSelected(
-      (current) =>
-        new Set(
-          [...current].filter((key) =>
-            permissions.find((p) => p.key === key)?.allowed_roles.includes(value)
-          )
-        )
+      new Set(permissions.filter((p) => p.allowed_roles.includes(value)).map((p) => p.key))
     )
   }
 
@@ -234,7 +232,7 @@ function RoleForm({
               <SelectValue>{ROLE_LABELS[baseRole]}</SelectValue>
             </SelectTrigger>
             <SelectContent>
-              {BASE_ROLES.map((value) => (
+              {(role ? BASE_ROLES : NEW_ROLE_BASES).map((value) => (
                 <SelectItem key={value} value={value}>
                   {ROLE_LABELS[value]}
                 </SelectItem>

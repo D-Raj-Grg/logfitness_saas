@@ -60,6 +60,14 @@ export default async function StaffPage() {
     countByRole.set(row.role_id, (countByRole.get(row.role_id) ?? 0) + 1)
   }
 
+  // Everyone whose staff row points at the role -- active, invited or
+  // inactive. Deleting the role moves all of them, so its warning counts all.
+  const holdersByRole = new Map<string, number>()
+  for (const row of roleIdsRes.data) {
+    if (!row.role_id) continue
+    holdersByRole.set(row.role_id, (holdersByRole.get(row.role_id) ?? 0) + 1)
+  }
+
   // Built-in roles in rank order, then custom roles by name.
   const rank = { owner: 0, manager: 1, front_desk: 2, trainer: 3 } as const
   const roles: TeamRole[] = rolesRes.data
@@ -67,6 +75,7 @@ export default async function StaffPage() {
       ...role,
       permissions: permsByRole.get(role.id) ?? [],
       userCount: countByRole.get(role.id) ?? 0,
+      holderCount: holdersByRole.get(role.id) ?? 0,
     }))
     .sort((a, b) =>
       a.is_system !== b.is_system

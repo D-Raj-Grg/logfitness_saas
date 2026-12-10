@@ -70,15 +70,16 @@ async function MembersList({
   ])
 
   // The quick-edit dialog's branch picker. One query for the page, shared by
-  // every row. requirePermission('members.view') above has already kept trainers off this screen,
-  // so everyone who gets here may edit.
+  // every row. Whether the viewer may edit at all is the row menu's call
+  // (members.edit), from the perms passed below.
   const branches =
     staff.role === 'owner'
       ? allBranches
       : allBranches.filter((branch) => staff.branchIds.includes(branch.id))
 
   const filtered = Boolean(query.q || query.status)
-  const canDelete = (await getMyPermissions()).includes('members.delete')
+  const perms = await getMyPermissions()
+  const canDelete = perms.includes('members.delete')
 
   return (
     <>
@@ -94,6 +95,7 @@ async function MembersList({
         startIndex={(result.page - 1) * result.pageSize}
         branches={branches}
         isOwner={canDelete}
+        perms={perms}
       />
 
       <Pagination
@@ -165,7 +167,9 @@ export default async function MembersPage({
             <RenewalRequestsBadge branchIds={scope.branchIds} />
           </Suspense>
           {perms.includes('members.app_invite_bulk') ? <BulkAppInvite /> : null}
-          <Button render={<Link href="/members/new" />}>Register member</Button>
+          {perms.includes('members.edit') ? (
+            <Button render={<Link href="/members/new" />}>Register member</Button>
+          ) : null}
         </div>
       </div>
 

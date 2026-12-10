@@ -99,7 +99,12 @@ export const saveRoleSchema = z.object({
   color: roleColorSchema,
   baseRole: staffRoleSchema,
   permissionKeys: z.array(z.string().min(1).max(64)).max(200),
-})
+}).refine(
+  // Only the built-in Owner role is based on Owner. A new role may not be
+  // (the database refuses it too); editing that built-in role still works.
+  (value) => value.id !== null || value.baseRole !== 'owner',
+  { message: 'A new role cannot be based on Owner.', path: ['baseRole'] }
+)
 
 export const deleteRoleSchema = z.object({ id: z.uuid() })
 

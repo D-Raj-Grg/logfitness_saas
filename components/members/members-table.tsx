@@ -18,6 +18,7 @@ import {
 import { cardLabel } from '@/lib/cards/card-no'
 import type { MemberAppState, MemberOverviewRow } from '@/lib/db/members'
 import type { LastPayment } from '@/lib/db/payments'
+import type { Permissions } from '@/lib/permissions'
 import { formatDate, formatMoney, todayInTimezone } from '@/lib/format'
 import { lastVisitLabel } from '@/lib/last-visit'
 import { cn } from '@/lib/utils'
@@ -97,6 +98,7 @@ export function MembersTable({
   startIndex,
   branches,
   isOwner,
+  perms,
 }: {
   rows: MemberOverviewRow[]
   /** True when a search term or filter is applied, so the empty copy fits. */
@@ -115,6 +117,8 @@ export function MembersTable({
   /** Branches the viewer may move a member into; the row adds the member's own. */
   branches: QuickEditBranch[]
   isOwner: boolean
+  /** The viewer's permission keys, for the row menus and the empty-state button. */
+  perms: Permissions
 }) {
   if (rows.length === 0) {
     return (
@@ -134,9 +138,11 @@ export function MembersTable({
             </p>
           </>
         )}
-        <Button variant="outline" size="sm" render={<Link href="/members/new" />}>
-          Register a member
-        </Button>
+        {perms.includes('members.edit') ? (
+          <Button variant="outline" size="sm" render={<Link href="/members/new" />}>
+            Register a member
+          </Button>
+        ) : null}
       </div>
     )
   }
@@ -296,6 +302,7 @@ export function MembersTable({
                         ]
                   }
                   isOwner={isOwner}
+                  perms={perms}
                 />
               </TableCell>
             </TableRow>

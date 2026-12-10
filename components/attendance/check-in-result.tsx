@@ -64,12 +64,15 @@ export function CheckInResultBanner({
   pending,
   fieldErrors,
   onOverride,
+  canOpenMember = true,
 }: {
   result: CheckInResult
   pending: boolean
   fieldErrors?: Record<string, string[]>
   /** Re-submits the same member with `override='on'` and this reason. */
   onOverride: (reason: string) => void
+  /** members.view: without it the name is plain text and the profile buttons are hidden. */
+  canOpenMember?: boolean
 }) {
   const banner: CheckInBanner = result.banner
   const tone = bannerTone(banner)
@@ -95,12 +98,16 @@ export function CheckInResultBanner({
       <div className="flex flex-wrap items-start justify-between gap-4">
         <div className="min-w-0">
           <div className="flex flex-wrap items-center gap-2">
-            <Link
-              href={memberHref}
-              className="text-2xl font-semibold underline-offset-4 hover:underline"
-            >
-              {result.member.full_name}
-            </Link>
+            {canOpenMember ? (
+              <Link
+                href={memberHref}
+                className="text-2xl font-semibold underline-offset-4 hover:underline"
+              >
+                {result.member.full_name}
+              </Link>
+            ) : (
+              <span className="text-2xl font-semibold">{result.member.full_name}</span>
+            )}
             <Badge variant={bannerBadgeVariant(banner)}>{BANNER_LABELS[banner]}</Badge>
             {result.attendance?.is_override ? (
               <Badge variant="outline">Override</Badge>
@@ -191,19 +198,21 @@ export function CheckInResultBanner({
         </div>
       ) : null}
 
-      <div className="mt-4 flex flex-wrap gap-2">
-        {dues > 0 || banner !== 'active' ? (
-          <Button
-            variant={tone === 'stop' ? 'default' : 'outline'}
-            render={<Link href={memberHref} />}
-          >
-            {dues > 0 ? 'Renew / take payment' : 'Renew membership'}
+      {canOpenMember ? (
+        <div className="mt-4 flex flex-wrap gap-2">
+          {dues > 0 || banner !== 'active' ? (
+            <Button
+              variant={tone === 'stop' ? 'default' : 'outline'}
+              render={<Link href={memberHref} />}
+            >
+              {dues > 0 ? 'Renew / take payment' : 'Renew membership'}
+            </Button>
+          ) : null}
+          <Button variant="ghost" render={<Link href={memberHref} />}>
+            Open profile
           </Button>
-        ) : null}
-        <Button variant="ghost" render={<Link href={memberHref} />}>
-          Open profile
-        </Button>
-      </div>
+        </div>
+      ) : null}
     </div>
   )
 }

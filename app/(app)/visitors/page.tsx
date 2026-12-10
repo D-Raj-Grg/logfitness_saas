@@ -126,6 +126,8 @@ export default async function VisitorsPage({
         canMarkArrived={canWorkCallbacks}
         hints={hints}
         today={context.today}
+        canOpenMember={perms.includes('members.view')}
+        canRegister={perms.includes('members.edit')}
       />
 
       <Pagination

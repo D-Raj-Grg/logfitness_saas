@@ -350,6 +350,12 @@ export async function updateStaffAssignment(
 
   revalidatePath('/staff')
   revalidatePath(`/staff/${parsed.data.staffId}`)
+  // The base role lives in their session claims, so a change there waits for
+  // a fresh sign-in. A different role on the same base only changes the
+  // permission set, which get_my_permissions() reads on every request.
+  if (picked.base_role === target.role) {
+    return { success: 'Saved. Their new permissions apply on their next page load.' }
+  }
   return { success: 'Saved. It takes effect the next time they sign in.' }
 }
 
@@ -590,6 +596,10 @@ async function saveRole(input: SaveRoleInput): Promise<RoleActionResult> {
 }
 
 export async function createRole(input: Omit<SaveRoleInput, 'id'>): Promise<RoleActionResult> {
+  // Also refused by saveRoleSchema; stated here so the rule is visible at the door.
+  if (input.baseRole === 'owner') {
+    return { error: 'A new role cannot be based on Owner.' }
+  }
   return saveRole({ ...input, id: null })
 }
 
