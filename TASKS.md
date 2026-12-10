@@ -1907,6 +1907,12 @@ Order matters: the web code reads new columns, so the database goes first.
 - [ ] After flashing: IP shows on Devices; "Read from SIM" shows the SMS centre number
 - [ ] Note that number before ever changing it. Then restart the SIM and read again (not yet proven it survives a restart)
 
+## Ship: Reports redesign (built 2026-12-11, branch `feat/reports-insights`)
+
+- [ ] Click through `/reports` and each report in a browser, light and dark, phone width, print
+- [ ] Later, if the front desk works the lists: "called" ticks
+- [ ] Later, once there is enough history: renewal rate and retention by join month
+
 ## Open questions (from the PRD)
 
 - [x] Which SMS/Viber gateway for Nepal, and cost per message at chain volume?

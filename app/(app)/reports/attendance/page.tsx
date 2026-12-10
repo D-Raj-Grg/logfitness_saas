@@ -2,6 +2,7 @@ import Link from 'next/link'
 import { Suspense } from 'react'
 
 import { ChartSkeleton, TableSkeleton } from '@/components/app/skeletons'
+import { AttendanceInsights } from '@/components/reports/attendance-insights'
 import { AttendanceTrendChart } from '@/components/reports/attendance-trend-chart-lazy'
 import { CsvLink } from '@/components/reports/csv-link'
 import { PeriodPicker } from '@/components/reports/period-picker'
@@ -14,6 +15,7 @@ import {
   TableRow,
 } from '@/components/ui/table'
 import { requirePermission } from '@/lib/auth'
+import { visitsInPeriod } from '@/lib/db/attendance-visits'
 import { attendanceTrend } from '@/lib/db/reports'
 import { addDays, formatDate } from '@/lib/format'
 import { resolvePeriod, type ResolvedPeriod } from '@/lib/reports/period'
@@ -105,12 +107,11 @@ async function AttendanceBody({
   period: ResolvedPeriod
   label: string
 }) {
-  const rows = await attendanceTrend({
-    branchIds,
-    from: period.from,
-    to: period.to,
-    groupBy: period.groupBy,
-  })
+  const range = { branchIds, from: period.from, to: period.to }
+  const [rows, visits] = await Promise.all([
+    attendanceTrend({ ...range, groupBy: period.groupBy }),
+    visitsInPeriod(range),
+  ])
 
   if (rows.length === 0) {
     return (
@@ -121,19 +122,18 @@ async function AttendanceBody({
     )
   }
 
-  const totalCheckIns = rows.reduce((sum, row) => sum + row.check_ins, 0)
-  const periodsWithVisits = new Set(rows.map((row) => row.period)).size
-
   return (
     <>
-      <p className="text-sm text-muted-foreground">
-        <span className="font-medium text-foreground tabular-nums">{totalCheckIns}</span>{' '}
-        check-ins across {periodsWithVisits} {period.groupBy}
-        {periodsWithVisits === 1 ? '' : 's'} with visits. A {period.groupBy} with no
-        check-ins is not listed. Click a date to see who came.
-      </p>
+      <AttendanceInsights visits={visits} from={period.from} to={period.to} />
 
-      <AttendanceTrendChart points={rows} />
+      <section className="flex break-inside-avoid flex-col gap-2">
+        <h2 className="text-base font-semibold">Visits over time</h2>
+        <AttendanceTrendChart points={rows} />
+      </section>
+
+      <p className="text-sm text-muted-foreground print:hidden">
+        A {period.groupBy} with no check-ins is not listed. Click a date to see who came.
+      </p>
 
       <Table>
         <TableHeader>

@@ -20,7 +20,7 @@ export type AttendanceTrendPoint = {
 
 const chartConfig = {
   check_ins: { label: 'Check-ins', color: 'var(--chart-1)' },
-  distinct_members: { label: 'Distinct members', color: 'var(--chart-2)' },
+  distinct_members: { label: 'Distinct members', color: 'var(--chart-3)' },
 } satisfies ChartConfig
 
 /**

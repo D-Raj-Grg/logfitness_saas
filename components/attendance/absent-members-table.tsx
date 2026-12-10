@@ -1,5 +1,6 @@
 import Link from 'next/link'
 
+import { AbsentInsights } from '@/components/reports/absent-insights'
 import { Badge } from '@/components/ui/badge'
 import { Card, CardContent } from '@/components/ui/card'
 import {
@@ -92,7 +93,7 @@ export function AbsentMembersTable({
     <div className="flex flex-col gap-4">
       <div className="grid gap-3 break-inside-avoid sm:grid-cols-2 lg:grid-cols-5">
         <Tile
-          label="Away 14+ days"
+          label={`Away ${minDays}+ days`}
           value={allRows.length}
           href={href(null)}
           active={band === null}
@@ -117,6 +118,8 @@ export function AbsentMembersTable({
           </CardContent>
         </Card>
       </div>
+
+      {allRows.length > 0 ? <AbsentInsights rows={allRows} /> : null}
 
       {rows.length === 0 ? (
         <p className="rounded-lg border border-dashed p-8 text-center text-sm text-muted-foreground">

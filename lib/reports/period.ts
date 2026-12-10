@@ -1,4 +1,5 @@
 import type { ReportPeriod } from '@/lib/db/reports'
+import { todayInTimezone } from '@/lib/format'
 
 export type PeriodPreset = 'today' | '7d' | '30d' | 'month' | 'custom'
 
@@ -66,8 +67,9 @@ function isValidIsoDate(value: string): boolean {
 export function resolvePeriod(
   searchParams: Record<string, string | string[] | undefined>
 ): ResolvedPeriod {
-  const today = new Date()
-  const todayIso = iso(today)
+  // The gym's calendar day: UTC is still on yesterday until 05:45 in Nepal.
+  const todayIso = todayInTimezone()
+  const today = new Date(`${todayIso}T00:00:00Z`)
 
   const rawPreset = first(searchParams.period)
   const preset: PeriodPreset =
@@ -94,7 +96,7 @@ export function resolvePeriod(
   } else if (preset === '7d') {
     from = back(6)
   } else if (preset === 'month') {
-    from = iso(new Date(today.getFullYear(), today.getMonth(), 1))
+    from = `${todayIso.slice(0, 8)}01`
   } else {
     from = back(29)
   }

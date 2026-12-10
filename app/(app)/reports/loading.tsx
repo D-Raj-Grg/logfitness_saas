@@ -1,19 +1,12 @@
-import {
-  FiltersSkeleton,
-  PageHeadingSkeleton,
-  TableSkeleton,
-} from '@/components/app/skeletons'
+import { PageHeadingSkeleton } from '@/components/app/skeletons'
+import { OverviewSkeleton } from '@/components/reports/overview/overview-skeleton'
 
-/**
- * Covers the reports index and any report without a closer fallback. Every
- * report screen opens with the same period/branch controls above one table.
- */
+/** Covers the reports dashboard and any report without a closer fallback. */
 export default function Loading() {
   return (
     <div className="flex flex-col gap-6">
       <PageHeadingSkeleton />
-      <FiltersSkeleton controls={3} />
-      <TableSkeleton rows={8} columns={6} />
+      <OverviewSkeleton />
     </div>
   )
 }
