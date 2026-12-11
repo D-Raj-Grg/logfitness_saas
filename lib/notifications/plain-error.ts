@@ -14,7 +14,7 @@ const RULES: [RegExp, string][] = [
   ],
   [/barred|\+CMS ERROR:\s*21(?!\d)/i, 'The network refused this number.'],
   [
-    /\+CMS ERROR:\s*(38|41|42|47)(?!\d)|network out of order|temporary failure|congestion/i,
+    /\+CMS ERROR:\s*(38|41|42|47)(?!\d)|network out of order|temporary failure|congestion|SIM paused/i,
     'The mobile network refused it. Try again later.',
   ],
   [

@@ -128,7 +128,7 @@ in the same way `rfid_sync_cards` does. Every call also bumps `devices.last_seen
 - `sms_modem_claim(p_key_hash, p_limit int) returns jsonb`. `p_limit` is 1..10.
   It claims due rows (`status='queued'`, `next_attempt_at <= now()`, channel `sms`,
   same org, org route `sim`, `attempts < sms_retry_max`, inside the give-up window, valid
-  number) oldest first, `FOR UPDATE SKIP LOCKED`, and caps them by the remaining `daily_limit`.
+  number) moved-up rows (`priority_at`, latest first) then oldest, `FOR UPDATE SKIP LOCKED`, and caps them by the remaining `daily_limit`.
   Claimed rows get `status='sending'`, `provider='device_sim'`, `route='sim'`,
   `device_id`, `sim_attempts+1`, `attempts+1`, `sent_at=now()`.
   Returns `{"decision":"ok","messages":[{"id","to","body"}]}`. `to` is E.164 without `+`, as

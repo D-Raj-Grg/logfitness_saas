@@ -1939,6 +1939,7 @@ export type Database = {
           member_id: string | null
           next_attempt_at: string
           org_id: string
+          priority_at: string | null
           provider: Database["public"]["Enums"]["notification_provider"] | null
           provider_message_id: string | null
           provider_status: number | null
@@ -1975,6 +1976,7 @@ export type Database = {
           member_id?: string | null
           next_attempt_at?: string
           org_id: string
+          priority_at?: string | null
           provider?: Database["public"]["Enums"]["notification_provider"] | null
           provider_message_id?: string | null
           provider_status?: number | null
@@ -2011,6 +2013,7 @@ export type Database = {
           member_id?: string | null
           next_attempt_at?: string
           org_id?: string
+          priority_at?: string | null
           provider?: Database["public"]["Enums"]["notification_provider"] | null
           provider_message_id?: string | null
           provider_status?: number | null
@@ -4281,6 +4284,7 @@ export type Database = {
         Returns: Json
       }
       cancel_notification: { Args: { p_id: string }; Returns: undefined }
+      prioritise_notification: { Args: { p_id: string }; Returns: undefined }
       cancel_pt_session: {
         Args: { p_pt_session_id: string; p_reason?: string }
         Returns: Json
@@ -4582,6 +4586,11 @@ export type Database = {
           created_by: string | null
           event: Database["public"]["Enums"]["notification_event"]
           id: string
+          next_attempt_at: string
+          priority_at: string
+          retry_window_started_at: string
+          scheduled_for: string
+          sent_at: string
           last_error: string | null
           member_id: string | null
           route: string | null
