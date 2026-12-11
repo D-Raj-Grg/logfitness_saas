@@ -5,7 +5,11 @@ import { revalidatePath } from 'next/cache'
 import { requirePermission } from '@/lib/auth'
 import { inviteMemberToApp } from '@/lib/db/app-invite'
 import { planNotificationRetry, retryItems, runNotificationRetry } from '@/lib/db/bulk-retry'
-import { cancelNotification, retryNotification } from '@/lib/db/notifications'
+import {
+  cancelNotification,
+  prioritiseNotification,
+  retryNotification,
+} from '@/lib/db/notifications'
 import { sendMemberPinSms } from '@/lib/db/pin-reset-requests'
 import { getMyPermissions } from '@/lib/permissions'
 import { resolveBranchScope } from '@/lib/scope'
@@ -68,6 +72,27 @@ export async function resendNotification(
 
   revalidatePath('/notifications')
   return { success: 'Queued again. It goes out within a minute.' }
+}
+
+export async function sendNotificationNext(
+  _prevState: NotificationActionState,
+  formData: FormData
+): Promise<NotificationActionState> {
+  await requirePermission('notifications.view')
+
+  const parsed = notificationIdSchema.safeParse({
+    notificationId: formData.get('notificationId'),
+  })
+  if (!parsed.success) return { error: 'That message does not exist.' }
+
+  try {
+    await prioritiseNotification(parsed.data.notificationId)
+  } catch (error) {
+    return { error: dbErrorMessage(error) }
+  }
+
+  revalidatePath('/notifications')
+  return { success: 'Moved to the front of the queue.' }
 }
 
 export async function stopNotification(

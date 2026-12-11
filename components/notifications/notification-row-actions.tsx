@@ -5,6 +5,7 @@ import { toast } from 'sonner'
 
 import {
   resendNotification,
+  sendNotificationNext,
   sendNewPinMessage,
   stopNotification,
   type NotificationActionState,
@@ -40,12 +41,15 @@ export function NotificationRowActions({
   notificationId,
   status,
   pinKind = null,
+  canSendNext = false,
 }: {
   notificationId: string
   status: NotificationStatus
   /** App invite / Forgot PIN: the body has its PIN blanked once final, so it
    *  cannot be re-queued; the button makes a new PIN and a new message. */
   pinKind?: 'invite' | 'reset' | null
+  /** A waiting SMS on the SIM, not already first in line. */
+  canSendNext?: boolean
 }) {
   const [resendState, resendAction, resending] = useActionState<
     NotificationActionState,
@@ -55,6 +59,15 @@ export function NotificationRowActions({
     NotificationActionState,
     FormData
   >(toasted(stopNotification), {})
+
+  const [nextState, nextAction, moving] = useActionState<NotificationActionState, FormData>(
+    toasted(sendNotificationNext),
+    {}
+  )
+
+  useEffect(() => {
+    if (nextState.error) toast.error(nextState.error)
+  }, [nextState])
 
   useEffect(() => {
     if (resendState.error) toast.error(resendState.error)
@@ -77,6 +90,15 @@ export function NotificationRowActions({
                 : pinKind === 'reset'
                   ? 'Send new PIN'
                   : 'Send again'}
+          </Button>
+        </form>
+      ) : null}
+
+      {status === 'queued' && canSendNext ? (
+        <form action={nextAction}>
+          <input type="hidden" name="notificationId" value={notificationId} />
+          <Button type="submit" variant="outline" size="sm" disabled={moving}>
+            {moving ? 'Moving...' : 'Send next'}
           </Button>
         </form>
       ) : null}

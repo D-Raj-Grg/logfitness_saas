@@ -1,5 +1,3 @@
-import { CheckCheck, X } from 'lucide-react'
-
 import { NotificationRowActions } from '@/components/notifications/notification-row-actions'
 import { Badge } from '@/components/ui/badge'
 import {
@@ -10,40 +8,82 @@ import {
   TableHeader,
   TableRow,
 } from '@/components/ui/table'
-import type { NotificationMessageRow, NotificationStatus } from '@/lib/db/notifications'
-import { NOTIFICATION_PROVIDERS, NOTIFICATION_STATUS_SHORT } from '@/lib/notifications/labels'
+import type { NotificationMessageRow } from '@/lib/db/notifications'
+import { deliveryState, type DeliveryState, type SendQueue } from '@/lib/notifications/delivery-state'
+import { NOTIFICATION_PROVIDERS } from '@/lib/notifications/labels'
+import { plainSendError } from '@/lib/notifications/plain-error'
 import { PIN_EVENTS } from '@/lib/notifications/bulk-retry'
-import { formatDateTime } from '@/lib/format'
-
-const STATUS_LABELS = NOTIFICATION_STATUS_SHORT
+import { formatDate, formatDateTime, formatTime } from '@/lib/format'
 
 /**
  * Colour carries the meaning here, because the status column is scanned rather
  * than read. Green for arrived, blue for moving, amber for waiting, red only
- * for a real failure.
- *
- * `skipped` is not a failure and must not look like one -- it is the gym
- * choosing not to send, or a number nobody can deliver to. Reading it as red
- * would send someone hunting for a gateway problem that does not exist, so it
- * stays grey alongside `cancelled`.
+ * for a real failure. Skipped and cancelled stay grey: the gym chose not to
+ * send. The dot repeats the state without relying on colour alone.
  */
-const STATUS_STYLES: Record<NotificationStatus, string> = {
-  queued: 'border-amber-500/30 bg-amber-500/10 text-amber-700 dark:text-amber-400',
-  sending: 'border-sky-500/30 bg-sky-500/10 text-sky-700 dark:text-sky-400',
-  sent: 'border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-400',
-  failed: 'border-destructive/30 bg-destructive/10 text-destructive',
-  cancelled: 'border-border bg-muted text-muted-foreground',
-  skipped: 'border-border bg-muted text-muted-foreground',
+const TONES: Record<DeliveryState['tone'], { badge: string; dot: string }> = {
+  queued: {
+    badge: 'border-amber-500/30 bg-amber-500/10 text-amber-700 dark:text-amber-400',
+    dot: 'bg-amber-500',
+  },
+  held: {
+    badge: 'border-orange-500/40 bg-orange-500/10 text-orange-700 dark:text-orange-400',
+    dot: 'bg-orange-500',
+  },
+  sending: {
+    badge: 'border-sky-500/30 bg-sky-500/10 text-sky-700 dark:text-sky-400',
+    dot: 'bg-sky-500 animate-pulse',
+  },
+  sent: {
+    badge: 'border-teal-500/30 bg-teal-500/10 text-teal-700 dark:text-teal-400',
+    dot: 'bg-teal-500',
+  },
+  delivered: {
+    badge: 'border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-400',
+    dot: 'bg-emerald-500',
+  },
+  failed: {
+    badge: 'border-destructive/30 bg-destructive/10 text-destructive',
+    dot: 'bg-destructive',
+  },
+  cancelled: { badge: 'border-border bg-muted text-muted-foreground', dot: 'bg-muted-foreground/40' },
+  skipped: { badge: 'border-border bg-muted text-muted-foreground', dot: 'bg-muted-foreground/40' },
 }
 
-/** The dot repeats the status without relying on colour alone. */
-const STATUS_DOTS: Record<NotificationStatus, string> = {
-  queued: 'bg-amber-500',
-  sending: 'bg-sky-500 animate-pulse',
-  sent: 'bg-emerald-500',
-  failed: 'bg-destructive',
-  cancelled: 'bg-muted-foreground/40',
-  skipped: 'bg-muted-foreground/40',
+/** Time alone for today, with the date for any other day. */
+function moment(value: string) {
+  return formatDate(value) === formatDate(new Date()) ? formatTime(value) : formatDateTime(value)
+}
+
+function StatusCell({ row, queue }: { row: NotificationMessageRow; queue: SendQueue }) {
+  const state = deliveryState(row, queue, moment)
+  // A held row's pill already says why; anything else keeps its error in words.
+  const error = state.tone === 'held' ? null : plainSendError(row.last_error)
+
+  return (
+    <>
+      <Badge variant="outline" className={`gap-1.5 whitespace-nowrap ${TONES[state.tone].badge}`}>
+        <span aria-hidden className={`size-1.5 rounded-full ${TONES[state.tone].dot}`} />
+        {state.label}
+      </Badge>
+      {state.lines.map((line) => (
+        <div key={line} className="mt-1 text-xs text-muted-foreground tabular-nums">
+          {line}
+        </div>
+      ))}
+      {error ? (
+        <div
+          className="mt-1 line-clamp-2 break-words text-xs text-muted-foreground"
+          title={row.last_error ?? undefined}
+        >
+          {error}
+        </div>
+      ) : null}
+      {row.status === 'failed' && row.attempts > 1 ? (
+        <div className="mt-1 text-xs text-muted-foreground">{row.attempts} tries</div>
+      ) : null}
+    </>
+  )
 }
 
 const EVENT_LABELS: Record<NotificationMessageRow['event'], string> = {
@@ -97,9 +137,6 @@ function ViaCell({
             {deviceNames[row.device_id]}
           </span>
         ) : null}
-        {row.sim_attempts > 1 ? (
-          <span className="text-xs text-muted-foreground">{row.sim_attempts} SIM tries</span>
-        ) : null}
       </div>
     )
   }
@@ -122,6 +159,7 @@ export function NotificationsTable({
   staffNames,
   deviceNames,
   canAct,
+  queue,
 }: {
   rows: NotificationMessageRow[]
   branchNames: Record<string, string>
@@ -131,6 +169,7 @@ export function NotificationsTable({
   deviceNames: Record<string, string>
   /** Owner or the branch's manager. The desk reads the log and cannot resend. */
   canAct: boolean
+  queue: SendQueue
 }) {
   if (rows.length === 0) {
     return (
@@ -157,8 +196,8 @@ export function NotificationsTable({
             <TableHead className="w-32">Reason</TableHead>
             <TableHead>Message</TableHead>
             <TableHead className="w-36">Via</TableHead>
-            <TableHead className="w-40">Status</TableHead>
-            <TableHead className="w-32 text-right">Actions</TableHead>
+            <TableHead className="w-52">Status</TableHead>
+            <TableHead className="w-48 text-right">Actions</TableHead>
           </TableRow>
         </TableHeader>
         <TableBody>
@@ -206,51 +245,18 @@ export function NotificationsTable({
                 <ViaCell row={row} deviceNames={deviceNames} />
               </TableCell>
               <TableCell className="align-top whitespace-normal">
-                <Badge
-                  variant="outline"
-                  className={`gap-1.5 whitespace-nowrap ${STATUS_STYLES[row.status]}`}
-                >
-                  <span
-                    aria-hidden
-                    className={`size-1.5 rounded-full ${STATUS_DOTS[row.status]}`}
-                  />
-                  {STATUS_LABELS[row.status]}
-                </Badge>
-                {/* The network's delivery report, for SIM messages sent with one
-                    asked for: "sent" only means the SIM handed it over. */}
-                {row.status === 'sent' && row.delivery_status === 'delivered' ? (
-                  <div
-                    className="mt-1 inline-flex items-center gap-1 text-xs text-emerald-700 dark:text-emerald-400"
-                    title={row.delivered_at ? `Delivered ${formatDateTime(row.delivered_at)}` : undefined}
-                  >
-                    <CheckCheck className="size-3.5" aria-hidden />
-                    Delivered
-                  </div>
-                ) : null}
-                {row.status === 'sent' && row.delivery_status === 'failed' ? (
-                  <div className="mt-1 inline-flex items-center gap-1 text-xs text-destructive">
-                    <X className="size-3.5" aria-hidden />
-                    Not delivered
-                  </div>
-                ) : null}
-                {row.last_error ? (
-                  <div
-                    className="mt-1 line-clamp-2 break-words text-xs text-muted-foreground"
-                    title={row.last_error}
-                  >
-                    {row.last_error}
-                  </div>
-                ) : null}
-                {row.attempts > 1 ? (
-                  <div className="mt-1 text-xs text-muted-foreground">
-                    {row.attempts} attempts
-                  </div>
-                ) : null}
+                <StatusCell row={row} queue={queue} />
               </TableCell>
               <TableCell className="align-top text-right">
                 {canAct ? (
                   <NotificationRowActions
                     notificationId={row.id}
+                    canSendNext={
+                      row.channel === 'sms' &&
+                      queue.route === 'sim' &&
+                      // Never on a scheduled one: a click would send it early.
+                      deliveryState(row, queue, moment).label !== 'Scheduled'
+                    }
                     status={row.status}
                     pinKind={
                       row.event === 'pin_reset' ? 'reset' : PIN_EVENTS.includes(row.event) ? 'invite' : null

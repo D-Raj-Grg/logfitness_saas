@@ -1951,6 +1951,15 @@ Order matters: the web code reads new columns, so the database goes first.
 - [ ] Owner checks the popup signed in on the live site
 - [ ] Owner calls Ncell about the SMS block and raises "pause after refusal" to 60 min
 
+## Ship: When each message goes (built 2026-12-11, branch `feat/queue-timing`)
+
+- [x] Queue states and times in the log; queue line above the table
+- [x] `20261213010000_pin_messages_waiting_times` applied
+- [x] "Send next" button; `20261213020000_send_next` applied, `send_next.sql` passed (rolled back)
+- [x] Commit, PR, merge (asked 2026-12-11)
+- [ ] More than 500 waiting PIN texts would skew queue places (`pin_messages_waiting` returns the newest 500)
+- [ ] Owner checks the log signed in on the live site
+
 ## Open questions (from the PRD)
 
 - [x] Which SMS/Viber gateway for Nepal, and cost per message at chain volume?

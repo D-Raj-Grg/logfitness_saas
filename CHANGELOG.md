@@ -17,6 +17,12 @@ Two conventions worth knowing while reading:
 
 ---
 
+## 2026-12-11 — When each message goes
+
+- Notifications: "Waiting" is now Queued (place and rough wait), Sending, Retrying, Scheduled or On hold; sent rows show sent and delivered times. A line above the table says how long the queue takes.
+- "Send next" moves a waiting SMS to the front of the SIM's queue. Database: `priority_at`, `prioritise_notification`.
+- "Sent" and "Delivered" are separate: Delivered only once the network confirms. Database: `pin_messages_waiting` returns the times.
+
 ## 2026-12-11 — Retry from the Failed pill
 
 - Notifications: the "Failed" pill opens a list of what can be sent again, one tick per person, newest 25 ticked. The table's checkboxes are gone; bulk retry covers failed messages only.

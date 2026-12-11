@@ -22,7 +22,7 @@ export const NOTIFICATION_STATUSES = {
 export const NOTIFICATION_STATUS_SHORT = {
   queued: 'Waiting',
   sending: 'Going out',
-  sent: 'Delivered',
+  sent: 'Sent',
   failed: 'Failed',
   skipped: 'Not sent',
   cancelled: 'Cancelled',

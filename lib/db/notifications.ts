@@ -144,26 +144,89 @@ export async function notificationStatusCounts(
   return Object.fromEntries(results) as Partial<Record<NotificationStatus, number>>
 }
 
-/**
- * Queued SMS whose own last try the network refused: proof the refusal is still
- * going on (the modem keeps its last error long after it recovers).
- */
-const REFUSED_ERRORS = ['SIM paused', 'Network out of order']
+/** What the modem or server wrote when the network refused a try. */
+const REFUSAL = /SIM paused|network out of order/i
+const REFUSAL_FILTER = 'last_error.ilike."*SIM paused*",last_error.ilike."*Network out of order*"'
 
-export async function countRefusedWaiting(branchIds: string[] | null) {
+/**
+ * The SIM's queue as it stands: each due SMS's place in line (the modem takes
+ * the oldest first), and whether the network is refusing right now -- a queued
+ * row was refused more recently than anything got through.
+ */
+export async function getSmsQueue(waitingPins: PinMessageWaiting[]) {
   const supabase = await createClient()
-  let request = supabase
-    .from('notification_messages')
-    .select('id', { count: 'exact', head: true })
-    .eq('status', 'queued')
-    .eq('channel', 'sms')
-    .or(REFUSED_ERRORS.map((text) => `last_error.ilike."*${text}*"`).join(','))
-  if (branchIds) {
-    request = request.or(`branch_id.is.null,branch_id.in.(${branchIds.join(',')})`)
+  // A minute ahead: a message the SIM handed back untried returns that soon.
+  const soon = new Date(Date.now() + 60_000).toISOString()
+  const [due, refused, sent, claimed] = await Promise.all([
+    supabase
+      .from('notification_messages')
+      .select('id, created_at, priority_at')
+      .eq('status', 'queued')
+      .eq('channel', 'sms')
+      .lte('next_attempt_at', soon)
+      .order('priority_at', { ascending: false, nullsFirst: false })
+      .order('created_at')
+      .order('id')
+      .limit(1000),
+    supabase
+      .from('notification_messages')
+      // updated_at is when the refusal was reported; a queued row's sent_at
+      // is when it was claimed, which is before the batch's successes.
+      .select('updated_at')
+      .eq('status', 'queued')
+      .eq('channel', 'sms')
+      .not('sent_at', 'is', null)
+      .or(REFUSAL_FILTER)
+      .order('updated_at', { ascending: false })
+      .limit(1),
+    supabase
+      .from('notification_messages')
+      .select('sent_at')
+      .eq('status', 'sent')
+      .eq('route', 'sim')
+      .not('sent_at', 'is', null)
+      .order('sent_at', { ascending: false })
+      .limit(1),
+    // Claimed by the SIM and not reported yet: these still go first.
+    supabase
+      .from('notification_messages')
+      .select('id', { count: 'exact', head: true })
+      .eq('status', 'sending')
+      .eq('channel', 'sms')
+      .eq('route', 'sim'),
+  ])
+  if (due.error) throw due.error
+  if (refused.error) throw refused.error
+  if (sent.error) throw sent.error
+  if (claimed.error) throw claimed.error
+  const ahead =
+    (claimed.count ?? 0) +
+    waitingPins.filter((row) => row.status === 'sending' && row.route === 'sim').length
+
+  // PIN texts are hidden from the table reads above, but they are in the line.
+  const pins = waitingPins.filter((row) => row.status === 'queued' && row.channel === 'sms')
+  const line = [...(due.data ?? []), ...pins.filter((row) => new Date(row.next_attempt_at).getTime() <= new Date(soon).getTime())].sort(
+    // The modem's own order: moved-up first, then oldest.
+    (a, b) =>
+      (b.priority_at ?? '').localeCompare(a.priority_at ?? '') ||
+      a.created_at.localeCompare(b.created_at) ||
+      a.id.localeCompare(b.id)
+  )
+
+  const time = (value: string | null | undefined) => (value ? new Date(value).getTime() : 0)
+  const refusedAt = Math.max(
+    time(refused.data?.[0]?.updated_at),
+    ...pins
+      .filter((row) => row.last_error && REFUSAL.test(row.last_error))
+      // No updated_at here: handed back means "due a minute after the report".
+      .map((row) => Math.max(time(row.sent_at), time(row.next_attempt_at) - 60_000))
+  )
+
+  return {
+    positions: Object.fromEntries(line.map((row, index) => [row.id, ahead + index + 1])),
+    waiting: ahead + line.length,
+    refusing: refusedAt > time(sent.data?.[0]?.sent_at),
   }
-  const { count, error } = await request
-  if (error) throw error
-  return count ?? 0
 }
 
 // --------------------------------------------------------------------------
@@ -425,6 +488,13 @@ export async function retryNotification(notificationId: string) {
   if (error) throw error
 }
 
+/** Moves a waiting message to the front of the SIM's queue. */
+export async function prioritiseNotification(notificationId: string) {
+  const supabase = await createClient()
+  const { error } = await supabase.rpc('prioritise_notification', { p_id: notificationId })
+  if (error) throw error
+}
+
 export async function cancelNotification(notificationId: string) {
   const supabase = await createClient()
   const { error } = await supabase.rpc('cancel_notification', { p_id: notificationId })
@@ -640,6 +710,14 @@ type UntypedRpc = (
   args: Record<string, unknown>
 ) => PromiseLike<{ data: unknown; error: { message: string; code?: string } | null }>
 
+/** The org's route; the SIM when the database will not say. */
+export async function getSmsRoute(orgId: string): Promise<SmsRoute> {
+  const supabase = await createClient()
+  const rpc = supabase.rpc.bind(supabase) as unknown as UntypedRpc
+  const { data } = await rpc('sms_route', { p_org_id: orgId })
+  return data === 'gateway' ? 'gateway' : 'sim'
+}
+
 /**
  * Which route SMS takes for this org and whether it can send at all. Asks the
  * database (`sms_route`, `org_can_send`) and, if either RPC is not callable by
@@ -735,6 +813,11 @@ export type PinMessageWaiting = {
   attempts: number
   last_error: string | null
   body: string
+  next_attempt_at: string
+  scheduled_for: string
+  sent_at: string | null
+  retry_window_started_at: string
+  priority_at: string | null
 }
 
 /** Queued / sending app invites and Forgot PIN texts, PIN masked. */
@@ -769,16 +852,17 @@ export function pinWaitingAsRow(r: PinMessageWaiting, orgId: string): Notificati
     id: r.id,
     last_error: r.last_error,
     member_id: r.member_id,
-    next_attempt_at: r.created_at,
+    next_attempt_at: r.next_attempt_at,
+    priority_at: r.priority_at,
     org_id: orgId,
     provider: null,
     provider_message_id: null,
     provider_status: null,
     request_id: null,
-    retry_window_started_at: r.created_at,
+    retry_window_started_at: r.retry_window_started_at,
     route: r.route,
-    scheduled_for: r.created_at,
-    sent_at: null,
+    scheduled_for: r.scheduled_for,
+    sent_at: r.sent_at,
     sim_attempts: 0,
     sim_refs: null,
     status: r.status as NotificationMessageRow['status'],

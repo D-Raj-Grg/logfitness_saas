@@ -12,13 +12,16 @@ import { Badge } from '@/components/ui/badge'
 import { requirePermission } from '@/lib/auth'
 import { listBranches } from '@/lib/db/branches'
 import { listDevices } from '@/lib/db/devices'
+import { getOrgProfile } from '@/lib/db/orgs'
+import { listSmsModemDevices } from '@/lib/db/sms-modem'
 import { listStaff } from '@/lib/db/staff'
 import {
-  countRefusedWaiting,
+  getSmsQueue,
   listNotifications,
   listPinMessagesWaiting,
   pinWaitingAsRow,
   notificationStatusCounts,
+  getSmsRoute,
 } from '@/lib/db/notifications'
 import {
   NOTIFICATION_CHANNELS,
@@ -27,6 +30,8 @@ import {
   NOTIFICATION_STATUSES,
   NOTIFICATION_STATUS_SHORT,
 } from '@/lib/notifications/labels'
+import { roughly } from '@/lib/notifications/delivery-state'
+import { sendQueue } from '@/lib/notifications/send-queue'
 import { getMyPermissions } from '@/lib/permissions'
 import { resolveBranchScope } from '@/lib/scope'
 import { notificationListQuerySchema } from '@/lib/validation/notifications'
@@ -69,7 +74,7 @@ export default async function NotificationsPage({
   })
   const query = parsed.success ? parsed.data : notificationListQuerySchema.parse({})
 
-  const [result, counts, branches, staffList, devices, pinWaiting, refusedWaiting] = await Promise.all([
+  const [result, counts, branches, staffList, devices, pinWaiting, modems, org, route] = await Promise.all([
     listNotifications({
       branchIds: scope.branchIds,
       status: query.status === 'all' ? undefined : query.status,
@@ -88,8 +93,15 @@ export default async function NotificationsPage({
     listDevices(),
     // App invites / Forgot PIN texts still queued: hidden from the log (PIN).
     listPinMessagesWaiting(scope.branchIds),
-    countRefusedWaiting(scope.branchIds),
+    listSmsModemDevices().catch(() => []),
+    getOrgProfile(staff.orgId),
+    getSmsRoute(staff.orgId),
   ])
+  // The line is org-wide: the SIM does not send one branch at a time.
+  const line = await getSmsQueue(
+    scope.branchIds ? await listPinMessagesWaiting(null) : pinWaiting
+  )
+  const queue = sendQueue({ route, settings: org?.settings, modems, line })
   // The Waiting tally counts them too, or a bulk invite looks like nothing happened.
   counts.queued = (counts.queued ?? 0) + pinWaiting.filter((r) => r.status === 'queued').length
 
@@ -153,7 +165,7 @@ export default async function NotificationsPage({
         <SmsRouteBanner
           orgId={staff.orgId}
           idle="Reminders are worked out every night but nothing goes out until it can."
-          refused={refusedWaiting > 0 ? (counts.queued ?? 0) : 0}
+          refused={line.refusing ? (counts.queued ?? 0) : 0}
         />
       ) : null}
 
@@ -184,6 +196,15 @@ export default async function NotificationsPage({
       </div>
 
 
+      {queue.route === 'sim' && line.waiting > 0 ? (
+        <p className="text-sm text-muted-foreground">
+          <span className="font-medium text-foreground">{line.waiting} ready to send</span>
+          {queue.hold
+            ? ` · on hold: ${queue.hold}. No time estimate.`
+            : ` · one every ${queue.gapSec} s · ${roughly(line.waiting * queue.gapSec)} to clear`}
+        </p>
+      ) : null}
+
       <SearchScope>
         <NotificationFilters
           status={query.status as keyof typeof NOTIFICATION_STATUSES}
@@ -205,6 +226,7 @@ export default async function NotificationsPage({
               staffNames={staffNames}
               deviceNames={deviceNames}
               canAct
+              queue={queue}
             />
           )}
 
