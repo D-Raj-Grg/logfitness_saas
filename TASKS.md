@@ -1943,6 +1943,14 @@ Order matters: the web code reads new columns, so the database goes first.
 - [x] Security review: braces could carry a typed link; fixed in `20261212040000_app_invite_link_check` (applied)
 - [ ] Owner checks both boxes signed in on the live site
 
+## Ship: Retry from the Failed pill (built 2026-12-11, branch `feat/retry-popup`)
+
+- [x] Popup with one tick per message; table checkboxes removed
+- [x] `20261213000000_sms_unsent_not_a_try` applied, `sms_unsent_not_a_try.sql` passed (rolled back)
+- [x] Commit, PR, merge (asked 2026-12-11)
+- [ ] Owner checks the popup signed in on the live site
+- [ ] Owner calls Ncell about the SMS block and raises "pause after refusal" to 60 min
+
 ## Open questions (from the PRD)
 
 - [x] Which SMS/Viber gateway for Nepal, and cost per message at chain volume?

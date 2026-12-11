@@ -348,25 +348,13 @@ export const notificationListQuerySchema = z.object({
 })
 
 /** "Retry selected" (ticked rows) or "all failed" under the log's filters. */
-export const bulkRetrySchema = z.union([
-  z.object({ ids: z.array(z.uuid()).min(1).max(500) }),
-  z.object({
-    filter: notificationListQuerySchema.pick({ event: true, channel: true, via: true, q: true }),
-    branch: z.string().max(64).optional(),
-  }),
-])
+/** Every failed message in the branch being looked at. */
+export const bulkRetrySchema = z.object({ branch: z.string().max(64).optional() })
 
 export type BulkRetryInput = z.infer<typeof bulkRetrySchema>
 
-export const retryShownSchema = z.array(z.uuid()).min(1).max(1000)
-
-export const retryOptionsSchema = z.object({
-  skipEvents: z.array(z.string().max(40)).max(40),
-  includeOld: z.boolean(),
-  includeSettled: z.boolean(),
-  includeLeft: z.boolean(),
-  limit: z.number().int().min(1).max(1000).nullable(),
-})
+export const retryIdsSchema = z.array(z.uuid()).min(1).max(1000)
+export const retryWarnedSchema = z.array(z.uuid()).max(1000)
 export type MemberMessageInput = z.infer<typeof memberMessageSchema>
 export type VisitorMessageInput = z.infer<typeof visitorMessageSchema>
 export type NotificationListQuery = z.infer<typeof notificationListQuerySchema>

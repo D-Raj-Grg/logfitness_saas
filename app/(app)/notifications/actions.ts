@@ -10,7 +10,12 @@ import { sendMemberPinSms } from '@/lib/db/pin-reset-requests'
 import { getMyPermissions } from '@/lib/permissions'
 import { resolveBranchScope } from '@/lib/scope'
 import { createClient } from '@/lib/supabase/server'
-import { bulkRetrySchema, notificationIdSchema, retryOptionsSchema, retryShownSchema } from '@/lib/validation/notifications'
+import {
+  bulkRetrySchema,
+  notificationIdSchema,
+  retryIdsSchema,
+  retryWarnedSchema,
+} from '@/lib/validation/notifications'
 
 export type NotificationActionState = {
   error?: string
@@ -141,11 +146,10 @@ async function bulkRetryRequest(input: unknown) {
   const staff = await requirePermission('notifications.view')
   const parsed = bulkRetrySchema.safeParse(input)
   if (!parsed.success) return null
-  const branch = 'filter' in parsed.data ? parsed.data.branch : undefined
-  const scope = await resolveBranchScope({ branch }, staff)
+  const scope = await resolveBranchScope(parsed.data, staff)
   // Resetting PINs in bulk is its own permission; the RPCs only check the single one.
   const allowPins = (await getMyPermissions()).includes('members.app_invite_bulk')
-  return { input: parsed.data, branchIds: scope.branchIds, allowPins }
+  return { branchIds: scope.branchIds, allowPins }
 }
 
 /** What the confirm box shows before anything is sent. */
@@ -154,14 +158,16 @@ export async function previewBulkRetry(input: unknown) {
   if (!request) return { error: 'Pick the messages again.' } as const
 
   try {
-    const plan = await planNotificationRetry(request.input, request.branchIds)
+    const plan = await planNotificationRetry(request.branchIds)
     const items = await retryItems(plan, request.allowPins)
     return {
-      // The rows themselves (text, number) stay on the server.
-      items: items.map(({ id, event, createdAt, old, pin, settled, left }) => ({
+      // The message text stays on the server.
+      items: items.map(({ id, event, createdAt, name, to, old, pin, settled, left }) => ({
         id,
         event,
         createdAt,
+        name,
+        to,
         old,
         pin,
         settled,
@@ -178,27 +184,27 @@ export async function previewBulkRetry(input: unknown) {
 
 export async function bulkRetryNotifications(
   input: unknown,
-  options: unknown,
-  shown: unknown
+  ids: unknown,
+  warned: unknown
 ): Promise<NotificationActionState> {
   const request = await bulkRetryRequest(input)
-  const chosen = retryOptionsSchema.safeParse(options)
-  const counted = retryShownSchema.safeParse(shown)
-  if (!request || !chosen.success || !counted.success) return { error: 'Pick the messages again.' }
+  const ticked = retryIdsSchema.safeParse(ids)
+  const accepted = retryWarnedSchema.safeParse(warned)
+  if (!request || !ticked.success || !accepted.success) return { error: 'Pick the messages again.' }
 
   try {
-    const { queued, failed, firstError } = await runNotificationRetry(
-      request.input,
+    const { queued, failed, firstError, skipped } = await runNotificationRetry(
       request.branchIds,
       request.allowPins,
-      chosen.data,
-      counted.data
+      ticked.data,
+      accepted.data
     )
     revalidatePath('/notifications')
     if (failed > 0) {
       return { error: `Queued ${queued}. ${failed} could not be sent: ${firstError ?? 'unknown error'}` }
     }
-    return { success: `Queued ${queued}. They go out one by one.` }
+    const dropped = skipped > 0 ? ` Skipped ${skipped}: paid or replaced since you opened the list.` : ''
+    return { success: `Queued ${queued}. They go out one by one.${dropped}` }
   } catch (error) {
     return { error: dbErrorMessage(error) }
   }

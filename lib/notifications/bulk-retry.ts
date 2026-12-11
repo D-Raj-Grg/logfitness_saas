@@ -109,15 +109,20 @@ export function planBulkRetry<T extends BulkRetryRow>(
 }
 
 // ---------------------------------------------------------------------------
-// The choices in the confirm box. The box counts with the same function the
-// server sends with, so the number on the button is the number queued.
+// The retry box: one tick per message.
 // ---------------------------------------------------------------------------
+
+/** Ticked to begin with: more than this at once is what gets a SIM blocked. */
+export const RETRY_BATCH = 25
 
 /** What the box needs to know about one message the plan would send. */
 export type RetryItem = {
   id: string
   event: string
   createdAt: string
+  /** Member name, when the message belongs to one. */
+  name: string | null
+  to: string
   old: boolean
   /** Sends a new PIN, and ends the old one. */
   pin: boolean
@@ -127,35 +132,29 @@ export type RetryItem = {
   left: boolean
 }
 
-export type RetryOptions = {
-  skipEvents: string[]
-  includeOld: boolean
-  includeSettled: boolean
-  includeLeft: boolean
-  /** Send at most this many now, newest first; null sends all. */
-  limit: number | null
+/** The newest batch of messages with nothing against them. */
+export function defaultTicks(items: RetryItem[]) {
+  return (
+    items
+      // A PIN text carries no stale amounts: age does not matter to it.
+      .filter((item) => !item.settled && !item.left && (item.pin || !item.old))
+      .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
+      .slice(0, RETRY_BATCH)
+      .map((item) => item.id)
+  )
 }
 
-export const DEFAULT_RETRY_OPTIONS: RetryOptions = {
-  skipEvents: [],
-  includeOld: false,
-  includeSettled: false,
-  includeLeft: false,
-  limit: null,
-}
-
-export function applyRetryOptions<T extends RetryItem>(items: T[], options: RetryOptions) {
-  const chosen = items
-    .filter(
-      (item) =>
-        !options.skipEvents.includes(item.event) &&
-        // A PIN text carries no stale amounts: age does not matter to it.
-        (options.includeOld || item.pin || !item.old) &&
-        (options.includeSettled || !item.settled) &&
-        (options.includeLeft || !item.left)
-    )
-    .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
-  return options.limit === null ? chosen : chosen.slice(0, options.limit)
+/**
+ * The server's second look. Only ticked messages go, and one that was paid or
+ * whose member left after the box opened is dropped: the box showed no warning
+ * on it (`warned` lists the ticks that did carry one).
+ */
+export function stillSendable<T extends RetryItem>(items: T[], ids: string[], warned: string[]) {
+  const ticked = new Set(ids)
+  const accepted = new Set(warned)
+  return items.filter(
+    (item) => ticked.has(item.id) && ((!item.settled && !item.left) || accepted.has(item.id))
+  )
 }
 
 /** Whether a reminder has been overtaken by what the member did since. */

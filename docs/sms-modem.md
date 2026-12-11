@@ -137,6 +137,8 @@ in the same way `rfid_sync_cards` does. Every call also bumps `devices.last_seen
 - `sms_modem_report(p_key_hash, p_results jsonb) returns jsonb`. `p_results` =
   `[{"id","ok":bool,"parts":int,"ref":text?,"error":text?}]`, max 20.
   - Only rows `sending` + `device_sim` + this device are touched.
+  - An error saying the message was never tried (`SIM paused…`, `paused on the device`,
+    `SIM not ready`, `not started within…`) → `queued` in 1 minute and the try is given back.
   - ok → `status='sent'`, `provider_message_id=ref`, `last_error=null`, and `sent_today += parts`.
   - fail → a permanent error (see Routing) → `failed`, `last_error=error`; else at
     `attempts >= sms_retry_max` → `failed`, `last_error='Gave up after N tries: error'`;
