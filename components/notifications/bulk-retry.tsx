@@ -64,7 +64,10 @@ export function RetryFailedPill({
   const [reason, setReason] = useState<string | null>(null)
   const [term, setTerm] = useState('')
   const [open, setOpen] = useState(false)
-  const [pending, startTransition] = useTransition()
+  const [, startTransition] = useTransition()
+  // Not the transition's own flag: it stays up while the page behind refreshes,
+  // which made the button read "Queuing..." before anything had been pressed.
+  const [queuing, setQueuing] = useState(false)
 
   const items = preview?.items ?? []
   const needle = term.trim().toLowerCase()
@@ -100,6 +103,7 @@ export function RetryFailedPill({
   }
 
   function send() {
+    setQueuing(true)
     startTransition(async () => {
       const result = await bulkRetryNotifications(
         { branch },
@@ -108,6 +112,7 @@ export function RetryFailedPill({
       )
       if (result.error) toast.error(result.error)
       if (result.success) toast.success(result.success)
+      setQueuing(false)
       setOpen(false)
     })
   }
@@ -298,11 +303,11 @@ export function RetryFailedPill({
           ) : null}
 
           <DialogFooter>
-            <Button variant="outline" onClick={() => setOpen(false)} disabled={pending}>
+            <Button variant="outline" onClick={() => setOpen(false)} disabled={queuing}>
               Cancel
             </Button>
-            <Button onClick={send} disabled={pending || chosen.length === 0}>
-              {pending && preview ? 'Queuing...' : `Retry ${chosen.length}`}
+            <Button onClick={send} disabled={queuing || !preview || chosen.length === 0}>
+              {queuing ? 'Queuing...' : `Retry ${chosen.length}`}
             </Button>
           </DialogFooter>
         </DialogContent>
