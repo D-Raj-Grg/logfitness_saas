@@ -17,6 +17,12 @@ Two conventions worth knowing while reading:
 
 ---
 
+## 2026-12-11 — Retry from the Failed pill
+
+- Notifications: the "Failed" pill opens a list of what can be sent again, one tick per person, newest 25 ticked. The table's checkboxes are gone; bulk retry covers failed messages only.
+- The page says when the mobile network is refusing the SIM's SMS (owner).
+- Fixed: a message the paused SIM never tried used up one of its tries. Database: `sms_modem_report`, retry-window trigger.
+
 ## 2026-12-11 — Retry options and invite again
 
 - Bulk retry: tick reasons to send; old, already paid or renewed, and left members are held back unless ticked; send 25 / 50 / 100 / all.

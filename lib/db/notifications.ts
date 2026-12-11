@@ -144,6 +144,28 @@ export async function notificationStatusCounts(
   return Object.fromEntries(results) as Partial<Record<NotificationStatus, number>>
 }
 
+/**
+ * Queued SMS whose own last try the network refused: proof the refusal is still
+ * going on (the modem keeps its last error long after it recovers).
+ */
+const REFUSED_ERRORS = ['SIM paused', 'Network out of order']
+
+export async function countRefusedWaiting(branchIds: string[] | null) {
+  const supabase = await createClient()
+  let request = supabase
+    .from('notification_messages')
+    .select('id', { count: 'exact', head: true })
+    .eq('status', 'queued')
+    .eq('channel', 'sms')
+    .or(REFUSED_ERRORS.map((text) => `last_error.ilike."*${text}*"`).join(','))
+  if (branchIds) {
+    request = request.or(`branch_id.is.null,branch_id.in.(${branchIds.join(',')})`)
+  }
+  const { count, error } = await request
+  if (error) throw error
+  return count ?? 0
+}
+
 // --------------------------------------------------------------------------
 // gateways
 // --------------------------------------------------------------------------

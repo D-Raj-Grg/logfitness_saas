@@ -1,6 +1,5 @@
 import { CheckCheck, X } from 'lucide-react'
 
-import { PageCheckbox, RowCheckbox } from '@/components/notifications/bulk-retry'
 import { NotificationRowActions } from '@/components/notifications/notification-row-actions'
 import { Badge } from '@/components/ui/badge'
 import {
@@ -13,7 +12,7 @@ import {
 } from '@/components/ui/table'
 import type { NotificationMessageRow, NotificationStatus } from '@/lib/db/notifications'
 import { NOTIFICATION_PROVIDERS, NOTIFICATION_STATUS_SHORT } from '@/lib/notifications/labels'
-import { PIN_EVENTS, RETRYABLE_STATUSES } from '@/lib/notifications/bulk-retry'
+import { PIN_EVENTS } from '@/lib/notifications/bulk-retry'
 import { formatDateTime } from '@/lib/format'
 
 const STATUS_LABELS = NOTIFICATION_STATUS_SHORT
@@ -153,13 +152,6 @@ export function NotificationsTable({
       <Table className="table-fixed min-w-[75rem]">
         <TableHeader>
           <TableRow>
-            {canAct ? (
-              <TableHead className="w-10">
-                <PageCheckbox
-                  failedIds={rows.filter((row) => row.status === 'failed').map((row) => row.id)}
-                />
-              </TableHead>
-            ) : null}
             <TableHead className="w-40">When</TableHead>
             <TableHead className="w-44">To</TableHead>
             <TableHead className="w-32">Reason</TableHead>
@@ -172,17 +164,6 @@ export function NotificationsTable({
         <TableBody>
           {rows.map((row) => (
             <TableRow key={row.id}>
-              {canAct ? (
-                <TableCell className="align-top">
-                  {RETRYABLE_STATUSES.includes(row.status) ? (
-                    <RowCheckbox
-                      id={row.id}
-                      label={row.to_address}
-                      failed={row.status === 'failed'}
-                    />
-                  ) : null}
-                </TableCell>
-              ) : null}
               <TableCell className="whitespace-nowrap align-top text-sm text-muted-foreground">
                 {formatDateTime(row.created_at)}
                 {row.branch_id ? (

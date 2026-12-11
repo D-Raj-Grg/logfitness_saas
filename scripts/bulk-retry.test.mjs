@@ -3,10 +3,10 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 
 import {
-  applyRetryOptions,
-  DEFAULT_RETRY_OPTIONS,
+  defaultTicks,
   isSettled,
   planBulkRetry,
+  stillSendable,
 } from '../lib/notifications/bulk-retry.ts'
 
 const now = new Date('2026-12-11T00:00:00Z')
@@ -111,7 +111,7 @@ const item = (id, createdAt, extra = {}) => ({
   ...extra,
 })
 
-test('old, paid and left messages stay unsent unless ticked', () => {
+test('old, paid and left messages start unticked', () => {
   const items = [
     item('new', '2026-12-10'),
     item('old', '2026-11-01', { old: true }),
@@ -119,14 +119,27 @@ test('old, paid and left messages stay unsent unless ticked', () => {
     item('paid', '2026-12-09', { settled: true }),
     item('gone', '2026-12-08', { left: true }),
   ]
-  const ids = (options) => applyRetryOptions(items, options).map((i) => i.id)
-  assert.deepEqual(ids(DEFAULT_RETRY_OPTIONS), ['new', 'oldPin'])
-  assert.deepEqual(
-    ids({ ...DEFAULT_RETRY_OPTIONS, includeOld: true, includeSettled: true, includeLeft: true }),
-    ['new', 'paid', 'gone', 'oldPin', 'old']
+  assert.deepEqual(defaultTicks(items), ['new', 'oldPin'])
+})
+
+test('only the newest batch starts ticked', () => {
+  const items = Array.from({ length: 40 }, (_, i) =>
+    item(`m${i}`, `2026-12-10T00:${String(i).padStart(2, '0')}:00Z`)
   )
-  assert.deepEqual(ids({ ...DEFAULT_RETRY_OPTIONS, skipEvents: ['app_invite'] }), ['new'])
-  assert.deepEqual(ids({ ...DEFAULT_RETRY_OPTIONS, limit: 1 }), ['new'])
+  const ticks = defaultTicks(items)
+  assert.equal(ticks.length, 25)
+  assert.equal(ticks[0], 'm39')
+})
+
+test('only ticked messages go, and a newly paid one is dropped', () => {
+  const items = [
+    item('a', '2026-12-10'),
+    item('b', '2026-12-10'),
+    item('paidSince', '2026-12-09', { settled: true }),
+    item('paidTicked', '2026-12-09', { settled: true }),
+  ]
+  const sent = stillSendable(items, ['a', 'paidSince', 'paidTicked'], ['paidTicked'])
+  assert.deepEqual(sent.map((i) => i.id), ['a', 'paidTicked'])
 })
 
 test('a reminder is settled once paid or renewed', () => {

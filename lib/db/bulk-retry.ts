@@ -2,17 +2,15 @@ import { inviteMemberToApp } from '@/lib/db/app-invite'
 import { listNotifications, listPinMessagesWaiting, retryNotification } from '@/lib/db/notifications'
 import { sendMemberPinSms } from '@/lib/db/pin-reset-requests'
 import {
-  applyRetryOptions,
   isSettled,
   OLD_AFTER_DAYS,
   PIN_EVENTS,
   planBulkRetry,
+  stillSendable,
   type RetryItem,
-  type RetryOptions,
 } from '@/lib/notifications/bulk-retry'
 import { createClient } from '@/lib/supabase/server'
 import type { Database } from '@/lib/types/database'
-import type { BulkRetryInput } from '@/lib/validation/notifications'
 
 type Row = Database['public']['Tables']['notification_messages']['Row']
 
@@ -27,27 +25,11 @@ function chunks<T>(items: T[], size: number) {
   )
 }
 
-async function selectedRows(input: BulkRetryInput, branchIds: string[] | null) {
-  if ('ids' in input) {
-    const supabase = await createClient()
-    const rows: Row[] = []
-    for (const ids of chunks(input.ids, CHUNK)) {
-      const { data, error } = await supabase.from('notification_messages').select('*').in('id', ids)
-      if (error) throw error
-      rows.push(...(data ?? []))
-    }
-    return rows
-  }
-
-  const { event, channel, via, q } = input.filter
+/** "Failed" only: cancelled and skipped were left unsent on purpose. */
+async function failedRows(branchIds: string[] | null) {
   const result = await listNotifications({
     branchIds,
-    // "All" means all failed: cancelled and skipped were left unsent on purpose.
     status: 'failed',
-    event: event === 'all' ? undefined : event,
-    channel: channel === 'all' ? undefined : channel,
-    via: via === 'all' ? undefined : via,
-    q,
     page: 1,
     pageSize: ALL_LIMIT,
   })
@@ -74,8 +56,8 @@ async function textHistory(rows: Row[]) {
   return history
 }
 
-export async function planNotificationRetry(input: BulkRetryInput, branchIds: string[] | null) {
-  const rows = await selectedRows(input, branchIds)
+export async function planNotificationRetry(branchIds: string[] | null) {
+  const rows = await failedRows(branchIds)
   const memberIds = [
     ...new Set(
       rows.flatMap((row) => (PIN_EVENTS.includes(row.event) && row.member_id ? [row.member_id] : []))
@@ -139,13 +121,13 @@ export async function retryItems(
   const memberIds = [...new Set(rows.flatMap((row) => (row.member_id ? [row.member_id] : [])))]
 
   const supabase = await createClient()
-  const members = new Map<string, { due: number; left: boolean }>()
+  const members = new Map<string, { name: string | null; due: number; left: boolean }>()
   const bought = new Map<string, string[]>()
   for (const ids of chunks(memberIds, CHUNK)) {
     const [overview, memberships] = await Promise.all([
       supabase
         .from('member_overview')
-        .select('id, status, archived_at, due_paisa')
+        .select('id, full_name, status, archived_at, due_paisa')
         .in('id', ids),
       supabase
         .from('memberships')
@@ -157,6 +139,7 @@ export async function retryItems(
     if (memberships.error) throw memberships.error
     for (const member of overview.data ?? []) {
       members.set(member.id!, {
+        name: member.full_name,
         due: member.due_paisa ?? 0,
         left: member.status === 'left' || Boolean(member.archived_at),
       })
@@ -175,6 +158,8 @@ export async function retryItems(
       id: row.id,
       event: row.event,
       createdAt: row.created_at,
+      name: member?.name ?? null,
+      to: row.to_address,
       old: new Date(row.created_at).getTime() < cutoff,
       pin: pins.has(row.id),
       // A member the reader cannot see is left as is, not called "paid".
@@ -189,20 +174,15 @@ export async function retryItems(
 
 /** One bad row never stops the rest; the first refusal is reported back. */
 export async function runNotificationRetry(
-  input: BulkRetryInput,
   branchIds: string[] | null,
   allowPins: boolean,
-  options: RetryOptions,
-  /** The messages the box counted. Nothing outside this list goes. */
-  shown: string[]
+  /** The ticked messages. Nothing outside this list goes. */
+  ids: string[],
+  warned: string[]
 ) {
-  const plan = await planNotificationRetry(input, branchIds)
-  const counted = new Set(shown)
+  const plan = await planNotificationRetry(branchIds)
   // The list is checked again: anything paid or superseded since drops out.
-  const chosen = applyRetryOptions(await retryItems(plan, allowPins), {
-    ...options,
-    limit: null,
-  }).filter((item) => counted.has(item.id))
+  const chosen = stillSendable(await retryItems(plan, allowPins), ids, warned)
   let queued = 0
   let failed = 0
   let firstError: string | null = null
@@ -226,5 +206,5 @@ export async function runNotificationRetry(
     settle(await Promise.allSettled([sendNewPin(row)]))
   }
 
-  return { queued, failed, firstError }
+  return { queued, failed, firstError, skipped: ids.length - chosen.length }
 }

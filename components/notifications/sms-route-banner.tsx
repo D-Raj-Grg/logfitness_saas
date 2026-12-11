@@ -21,10 +21,13 @@ function renderTime() {
 export async function SmsRouteBanner({
   orgId,
   idle,
+  refused = 0,
 }: {
   orgId: string
   /** What the page does with no way to send, e.g. "Reminders are worked out but wait." */
   idle: string
+  /** Messages waiting while the network refuses the SIM; 0 = no refusal. */
+  refused?: number
 }) {
   const [org, providers, modems] = await Promise.all([
     getOrgProfile(orgId),
@@ -45,7 +48,20 @@ export async function SmsRouteBanner({
   if (!status) return null
 
   if (status.route === 'sim' && status.canSend) {
-    if (!status.simOffline) return null
+    if (!status.simOffline) {
+      if (refused === 0) return null
+      return (
+        <p className="rounded-lg border border-amber-500/30 bg-amber-500/10 p-3 text-sm">
+          The mobile network has been refusing SMS from the SIM, so messages are waiting ({refused}).
+          The SIM tries again by itself, and sending again will not speed it up. If it lasts
+          for hours, ask the operator (Ncell 9005) to lift the SMS block.{' '}
+          <Link href={SETTINGS_HREF} className="underline underline-offset-4">
+            Check the SIM
+          </Link>
+          .
+        </p>
+      )
+    }
     return (
       <p className="text-sm text-muted-foreground">
         {status.simOfflineSince
