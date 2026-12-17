@@ -26,7 +26,7 @@ Approved in conversation, 2026-12-17.
 
 ## Staff
 
-- The invite form has two ways: send an invite, or activate now with a password.
+- "Add staff" opens a side panel over the list. "Activate now" (ticked by default) sets a password; unticked, they are invited.
 - Invited people sort to the top, are labelled Invited, and offer Activate and Copy invite.
 - An email that already has a login still gets a reset email, never someone else's password.
 

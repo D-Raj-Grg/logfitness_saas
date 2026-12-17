@@ -404,7 +404,7 @@ export async function resetStaffPassword(
 /**
  * Give a colleague a working login with this password: resets an account they
  * already have, or creates one for someone who never signed up. Shared by
- * "Reset password", "Activate" and "Activate now" on the invite form. Callers
+ * "Reset password", "Activate" and "Activate now" in the Add staff panel. Callers
  * have checked staff.edit; everything about the target is checked here.
  */
 async function setStaffPassword(

@@ -22,6 +22,7 @@ declare
   org_a uuid := 'f1f1f1f1-1111-1111-1111-111111111111';
   org_b uuid := 'f2f2f2f2-2222-2222-2222-222222222222';
   br_a1 uuid := 'f1b00000-0000-0000-0000-000000000001';
+  br_a2 uuid := 'f1b00000-0000-0000-0000-000000000002';
   br_b1 uuid := 'f2b00000-0000-0000-0000-000000000001';
   st_owner uuid := 'f1000000-0000-0000-0000-00000000000f';
   st_mgr   uuid := 'f1000000-0000-0000-0000-00000000000a';
@@ -63,6 +64,7 @@ begin
 
   insert into public.branches (id, org_id, name) values
     (br_a1, org_a, 'Phi One'),
+    (br_a2, org_a, 'Phi Two'),
     (br_b1, org_b, 'Chi One');
 
   insert into public.staff (id, org_id, full_name, email, role, branch_ids, status) values
@@ -451,6 +453,34 @@ begin
   delete from public.staff_roles where id = v_by_mgr;
   select count(*) into n from public.staff_roles where id = v_by_mgr;
   assert n = 0, 'a manager could not delete a role below their own';
+
+  -- ...but does not delete one that still has people on it (st_desk2 is there)
+  v_state := null;
+  begin
+    delete from public.staff_roles where id = v_narrow;
+  exception when others then v_state := sqlstate;
+  end;
+  assert v_state = '42501', format('a manager deleted a role in use (%s)', v_state);
+
+  -- ...nor edit one held by someone at a branch they do not run
+  execute 'reset role';
+  update public.staff set branch_ids = array[br_a2] where id = st_desk2;
+  execute 'set local role authenticated';
+  v_state := null;
+  begin
+    perform public.save_staff_role(v_narrow, 'Desk, no cash', 'elsewhere', 'teal', null, array['members.view']);
+  exception when others then v_state := sqlstate;
+  end;
+  assert v_state = '42501', format('a manager edited a role used at another branch (%s)', v_state);
+  update public.staff_roles set description = 'elsewhere' where id = v_narrow;
+  delete from public.staff_role_permissions where role_id = v_narrow;
+  select count(*) into n from public.staff_roles r
+  where r.id = v_narrow and r.description = 'manager edit'
+    and exists (select 1 from public.staff_role_permissions rp where rp.role_id = r.id);
+  assert n = 1, 'a manager wrote a role used at another branch';
+  execute 'reset role';
+  update public.staff set branch_ids = array[br_a1] where id = st_desk2;
+  execute 'set local role authenticated';
 
   -- ...and nothing at or above it, through the RPC or the tables
   foreach v_role_id in array array[v_mgr_role, v_sys_mgr, v_sys_owner] loop

@@ -5,7 +5,7 @@ import { useState, useTransition } from 'react'
 import { toast } from 'sonner'
 
 import { deleteRole } from '@/app/(app)/staff/actions'
-import { InviteStaffForm } from '@/components/staff/invite-staff-form'
+import { AddStaffSheet } from '@/components/staff/add-staff-sheet'
 import { RoleEditorSheet } from '@/components/staff/role-editor-sheet'
 import type { PermissionDef, RoleChoice, TeamRole } from '@/components/staff/role-types'
 import { RolesTab } from '@/components/staff/roles-tab'
@@ -48,6 +48,7 @@ export function TeamManager({
   canManageRoles: boolean
 }) {
   const [tab, setTab] = useState<string>('staff')
+  const [adding, setAdding] = useState(false)
   const [editorOpen, setEditorOpen] = useState(false)
   const [editing, setEditing] = useState<TeamRole | null>(null)
   const [pending, startTransition] = useTransition()
@@ -94,6 +95,12 @@ export function TeamManager({
             <TabsTrigger value="staff">Staff</TabsTrigger>
             <TabsTrigger value="roles">Roles</TabsTrigger>
           </TabsList>
+          {tab === 'staff' && canEditStaff ? (
+            <Button size="sm" onClick={() => setAdding(true)}>
+              <PlusIcon data-icon="inline-start" />
+              Add staff
+            </Button>
+          ) : null}
           {tab === 'roles' && canManageRoles ? (
             <Button size="sm" onClick={() => openEditor(null)}>
               <PlusIcon data-icon="inline-start" />
@@ -115,9 +122,6 @@ export function TeamManager({
         </TabsContent>
 
         <TabsContent value="staff" className="flex flex-col gap-6 pt-2">
-          {canEditStaff ? (
-            <InviteStaffForm roles={assignable} branches={myBranches} />
-          ) : null}
           <StaffTable
             rows={rows}
             roles={allRoles}
@@ -132,6 +136,13 @@ export function TeamManager({
           />
         </TabsContent>
       </Tabs>
+
+      <AddStaffSheet
+        open={adding}
+        onOpenChange={setAdding}
+        roles={assignable}
+        branches={myBranches}
+      />
 
       <RoleEditorSheet
         open={editorOpen}

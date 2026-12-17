@@ -21,8 +21,8 @@ Two conventions worth knowing while reading:
 
 - Roles: a custom role is any mix of permissions, so one person can be trainer and front desk. "Add all from" copies a default role's ticks. Managers can now edit front desk and trainer level roles; owners edit every role but Owner.
 - Anyone whose role has "My sessions" can be picked as a trainer and completes or marks their own sessions.
-- Staff: add someone with a password and they are active at once, or send an invite. Invited people are listed first, with Activate and Copy invite. The form no longer claims an email was sent when the gym has no email set up.
-- Database: `staff_role_level`, `can_manage_role`, `save_staff_role` (ignores the base role it is sent), role policies.
+- Staff: the list is the page now; "Add staff" opens a side panel, where "Activate now" sets a password so they are active at once, and unticked leaves them Invited. Invited people are listed first, with Activate and Copy invite. The form no longer claims an email was sent when the gym has no email set up.
+- Database: `staff_role_level`, `can_manage_role`, `save_staff_role` (ignores the base role it is sent), role policies. Managers cannot edit a role used at a branch they do not run, or delete one that still has people (`role_within_reach`).
 
 ## 2026-12-11 — When each message goes
 
