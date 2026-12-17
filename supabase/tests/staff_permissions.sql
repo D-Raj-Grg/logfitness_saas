@@ -3,12 +3,12 @@
 -- Covers 20261210100000_staff_permissions.sql and its follow-ups: the built-in
 -- roles match the base-role ceiling (parity), a custom role narrows a person
 -- inside their base role (and the guarded RPCs refuse them), the ceiling
--- cannot be exceeded, only owners manage roles, roles never cross tenants,
--- staff.role follows staff.role_id, owner-pinned keys survive, and a manager
+-- cannot be exceeded, people manage only roles below their own, a custom role's
+-- level follows its keys (20261217100000), roles never cross tenants,
+-- staff.role follows staff.role_id, the Owner role is fixed, and a manager
 -- on a custom role without staff.edit cannot add or edit staff or link a
--- colleague's login (link_staff_account_by_email), an owner can
--- delete the custom role they hold, role names are unique per gym regardless
--- of case, custom roles cannot be owner-based, a role without money keys
+-- colleague's login (link_staff_account_by_email), role names are unique per gym regardless
+-- of case, owner-only keys stay with owners, a role without money keys
 -- cannot write the money tables directly, the phone / renewal-request / app
 -- invite RPCs check their keys, and only an owner changes their own branches.
 --
@@ -46,6 +46,10 @@ declare
   v_sale jsonb;
   v_sys_owner uuid;
   v_sys_desk uuid;
+  v_sys_mgr uuid;
+  v_combo uuid;
+  v_by_mgr uuid;
+  v_role_id uuid;
   v_b_sys_desk uuid;
   v_b_sys_mgr uuid;
   v_state text;
@@ -78,6 +82,7 @@ begin
   values (org_a, br_a1, 'Phi Member', '9830000099', st_owner) returning id into m_ok;
 
   select id into v_sys_owner from public.staff_roles where org_id = org_a and is_system and base_role = 'owner';
+  select id into v_sys_mgr   from public.staff_roles where org_id = org_a and is_system and base_role = 'manager';
   select id into v_sys_desk  from public.staff_roles where org_id = org_a and is_system and base_role = 'front_desk';
   select id into v_b_sys_desk from public.staff_roles where org_id = org_b and is_system and base_role = 'front_desk';
   select id into v_b_sys_mgr  from public.staff_roles where org_id = org_b and is_system and base_role = 'manager';
@@ -111,12 +116,14 @@ begin
   where r.org_id in (org_a, org_b) and r.is_system
     and exists (
       (select p.key from public.permissions p where r.base_role = any (p.allowed_roles)
+         and not (r.base_role = 'front_desk' and p.key = 'trainer_sessions.view')
        except
        select rp.permission_key from public.staff_role_permissions rp where rp.role_id = r.id)
       union all
       (select rp.permission_key from public.staff_role_permissions rp where rp.role_id = r.id
        except
-       select p.key from public.permissions p where r.base_role = any (p.allowed_roles))
+       select p.key from public.permissions p where r.base_role = any (p.allowed_roles)
+         and not (r.base_role = 'front_desk' and p.key = 'trainer_sessions.view'))
     );
   assert n = 0, format('%s seeded built-in roles differ from their ceiling', n);
 
@@ -130,7 +137,8 @@ begin
     ) as t(sid, srole, sbranches)
   loop
     select coalesce(array_agg(p.key order by p.key), '{}') into v_expected
-    from public.permissions p where persona.srole = any (p.allowed_roles);
+    from public.permissions p where persona.srole = any (p.allowed_roles)
+      and not (persona.srole = 'front_desk' and p.key = 'trainer_sessions.view');
 
     perform set_config('request.jwt.claims', json_build_object(
       'sub', gen_random_uuid()::text, 'role', 'authenticated',
@@ -171,10 +179,27 @@ begin
   -- (c) ceiling ----------------------------------------------------------------------
   failed := false;
   begin
-    perform public.save_staff_role(null, 'Desk with reports', null, 'slate', 'front_desk', array['reports.view']);
+    perform public.save_staff_role(v_sys_desk, 'Front desk', null, 'green', null, array['reports.view']);
   exception when check_violation then failed := true;
   end;
-  assert failed, 'save_staff_role let a front desk role carry reports.view';
+  assert failed, 'the built-in front desk role took reports.view';
+
+  -- (q) a custom role's level follows its keys, and its people follow the role
+  v_combo := public.save_staff_role(null, 'Desk and trainer', null, 'violet', null,
+    array['members.view', 'payments.collect', 'trainer_sessions.view', 'pt.view']);
+  select count(*) into n from public.staff_roles where id = v_combo and base_role = 'front_desk';
+  assert n = 1, 'desk + trainer keys did not give a front desk level role';
+  update public.staff set role_id = v_combo where id = st_tr;
+  perform public.save_staff_role(v_combo, 'Desk and trainer', null, 'violet', null,
+    array['members.view', 'reports.view']);
+  select count(*) into n from public.staff where id = st_tr and role_id = v_combo and role = 'manager';
+  assert n = 1, 'raising a role''s level did not take its people along';
+  perform public.save_staff_role(v_combo, 'Desk and trainer', null, 'violet', null,
+    array['trainer_sessions.view', 'pt.view']);
+  select count(*) into n from public.staff where id = st_tr and role_id = v_combo and role = 'trainer';
+  assert n = 1, 'lowering a role''s level did not take its people along';
+  perform public.save_staff_role(v_combo, 'Desk and trainer', null, 'violet', null,
+    array['members.view', 'payments.collect', 'trainer_sessions.view', 'pt.view']);
 
   failed := false;
   begin
@@ -228,20 +253,27 @@ begin
 
   -- (f) sync: a manager-based custom role makes staff.role manager -----------------------
   v_mgr_role := public.save_staff_role(
-    null, 'Assistant manager', null, 'blue', 'manager', array['members.view', 'payments.view']
+    null, 'Assistant manager', null, 'blue', 'manager', array['members.view', 'reports.view']
   );
   update public.staff set role_id = v_mgr_role where id = st_desk3;
   select count(*) into n from public.staff
   where id = st_desk3 and role_id = v_mgr_role and role = 'manager'::public.staff_role;
   assert n = 1, 'putting staff on a manager-based role did not make them a manager';
 
-  -- a custom role may not be owner-based (it would always keep roles.manage)
+  -- owner-only keys never go into a custom role, nor may one sit at owner level
   v_state := null;
   begin
-    perform public.save_staff_role(null, 'Co-owner', null, 'red', 'owner', array['members.view']);
+    perform public.save_staff_role(null, 'Co-owner', null, 'red', null, array['settings.fees']);
   exception when others then v_state := sqlstate;
   end;
-  assert v_state = '42501', format('an owner-based custom role was created (%s)', v_state);
+  assert v_state = '23514', format('a custom role took an owner-only key (%s)', v_state);
+
+  v_state := null;
+  begin
+    insert into public.staff_roles (org_id, name, base_role) values (org_a, 'Co-owner', 'owner');
+  exception when others then v_state := sqlstate;
+  end;
+  assert v_state = '42501', format('an owner-level custom role was created (%s)', v_state);
 
   -- ...but one made before that rule (service position) still has to behave:
   -- it is the fixture for the self-change, manager-ceiling and (j) cases.
@@ -264,7 +296,7 @@ begin
   v_lead_role := public.save_staff_role(
     null, 'Shift lead', null, 'amber', 'manager',
     array(select p.key from public.permissions p
-          where 'manager' = any (p.allowed_roles) and p.key not in ('staff.edit', 'phone.reply'))
+          where 'manager' = any (p.allowed_roles) and p.key not in ('staff.edit', 'phone.reply', 'payments.refund'))
   );
   update public.staff set role_id = v_lead_role where id = st_mgr2;
 
@@ -408,31 +440,49 @@ begin
   )::text, true);
   execute 'set local role authenticated';
 
-  -- (d) managers cannot manage roles
-  failed := false;
-  begin
-    perform public.save_staff_role(null, 'Manager rogue', null, 'slate', 'trainer', '{}');
-  exception when insufficient_privilege then failed := true;
-  end;
-  assert failed, 'a manager called save_staff_role';
-
-  failed := false;
-  begin
-    insert into public.staff_roles (org_id, name, base_role) values (org_a, 'Manager rogue', 'trainer');
-  exception when insufficient_privilege then failed := true;
-  end;
-  assert failed, 'a manager inserted a role';
-
-  failed := false;
-  begin
-    insert into public.staff_role_permissions (role_id, permission_key) values (v_narrow, 'payments.collect');
-  exception when insufficient_privilege then failed := true;
-  end;
-  assert failed, 'a manager granted a permission on a role';
-
-  update public.staff_roles set description = 'manager edit' where id = v_narrow;
+  -- (d) a manager manages the roles below their own...
+  perform public.save_staff_role(v_narrow, 'Desk, no cash', 'manager edit', 'teal', null,
+    array['members.view', 'payments.refund']);
   select count(*) into n from public.staff_roles where id = v_narrow and description = 'manager edit';
-  assert n = 0, 'a manager edited a role';
+  assert n = 1, 'a manager could not edit a front desk level role';
+  v_by_mgr := public.save_staff_role(null, 'By manager', null, 'slate', null, array['checkin.view']);
+  perform public.save_staff_role(v_sys_desk, 'Front desk', 'Desk', 'green', null,
+    array(select permission_key from public.staff_role_permissions where role_id = v_sys_desk));
+  delete from public.staff_roles where id = v_by_mgr;
+  select count(*) into n from public.staff_roles where id = v_by_mgr;
+  assert n = 0, 'a manager could not delete a role below their own';
+
+  -- ...and nothing at or above it, through the RPC or the tables
+  foreach v_role_id in array array[v_mgr_role, v_sys_mgr, v_sys_owner] loop
+    v_state := null;
+    begin
+      perform public.save_staff_role(v_role_id, 'Rogue', null, 'slate', null, array['checkin.view']);
+    exception when others then v_state := sqlstate;
+    end;
+    assert v_state = '42501', format('a manager edited a role at or above their own (%s)', v_state);
+
+    update public.staff_roles set description = 'rogue' where id = v_role_id;
+    delete from public.staff_role_permissions where role_id = v_role_id;
+    delete from public.staff_roles where id = v_role_id;
+    select count(*) into n from public.staff_roles r
+    where r.id = v_role_id and r.description is distinct from 'rogue'
+      and exists (select 1 from public.staff_role_permissions rp where rp.role_id = r.id);
+    assert n = 1, 'a manager wrote a role at or above their own';
+  end loop;
+
+  v_state := null;
+  begin
+    perform public.save_staff_role(v_narrow, 'Desk, no cash', null, 'teal', null, array['reports.view']);
+  exception when others then v_state := sqlstate;
+  end;
+  assert v_state = '42501', format('a manager raised a role to manager level (%s)', v_state);
+
+  v_state := null;
+  begin
+    update public.staff_roles set base_role = 'manager' where id = v_narrow;
+  exception when others then v_state := sqlstate;
+  end;
+  assert v_state = '42501', format('a manager raised a role''s level directly (%s)', v_state);
 
   -- (f) a manager cannot put someone on an owner-based role
   failed := false;
@@ -440,7 +490,7 @@ begin
     update public.staff set role_id = v_coowner_role where id = st_tr;
   exception when insufficient_privilege or check_violation then failed := true;
   end;
-  select count(*) into n from public.staff where id = st_tr and role = 'trainer'::public.staff_role;
+  select count(*) into n from public.staff where id = st_tr and role = 'front_desk'::public.staff_role;
   assert n = 1, 'a manager made a trainer an owner';
 
   -- (n) a manager cannot change their own branches
@@ -475,6 +525,16 @@ begin
 
   assert not public.has_permission('staff.edit'), 'the shift lead has staff.edit';
   assert public.has_permission('staff.view'), 'the shift lead lost staff.view';
+
+  -- (r) they can only add permissions they hold; ones already there survive a save
+  v_state := null;
+  begin
+    perform public.save_staff_role(null, 'Refunder', null, 'slate', null, array['payments.refund']);
+  exception when others then v_state := sqlstate;
+  end;
+  assert v_state = '42501', format('a manager gave a permission they lack (%s)', v_state);
+  perform public.save_staff_role(v_narrow, 'Desk, no cash', null, 'teal', null,
+    array['members.view', 'members.edit', 'payments.refund']);
 
   -- (p) no staff.edit: cannot link a colleague's login either
   v_state := null;
@@ -533,7 +593,7 @@ begin
   assert failed, 'the shift lead nulled their own role_id';
 
   select count(*) into n from public.staff
-  where id = st_tr and status = 'active'::public.staff_status and role = 'trainer'::public.staff_role;
+  where id = st_tr and status = 'active'::public.staff_status and role_id = v_combo;
   assert n = 1, 'the trainer row changed under a manager without staff.edit';
 
   -- (f) last-owner guard still holds (no staff JWT: service position) -----------------------------
@@ -561,12 +621,8 @@ begin
   select count(*) into n from public.staff_role_permissions where role_id = v_b_sys_desk;
   assert n > 0, 'org A owner removed org B''s role permissions';
 
-  -- (j) prep: put org A's owner on the owner-based custom role (nobody may do
-  -- this to themselves, so it is done here in the service position)
-  update public.staff set role_id = v_coowner_role where id = st_owner;
-  select count(*) into n from public.staff
-  where id = st_owner and role_id = v_coowner_role and role = 'owner'::public.staff_role;
-  assert n = 1, 'could not put the owner on the co-owner role';
+  -- the owner-level role is only a fixture; the owner may not touch that level
+  delete from public.staff_roles where id = v_coowner_role;
 
   -- persona: org A owner again -----------------------------------------------------------------
   perform set_config('request.jwt.claims', json_build_object(
@@ -593,13 +649,6 @@ begin
   where id = st_desk2 and role_id = v_sys_desk and role = 'front_desk'::public.staff_role;
   assert n = 1, 'staff on a deleted role did not fall back to the built-in role';
 
-  -- (j) the owner deletes the owner-based role they hold themselves: no error,
-  -- and they land on the built-in Owner role
-  delete from public.staff_roles where id = v_coowner_role;
-  select count(*) into n from public.staff
-  where id = st_owner and role_id = v_sys_owner and role = 'owner'::public.staff_role;
-  assert n = 1, 'the owner did not fall back to the built-in Owner role after deleting their own role';
-
   -- (k) role names are unique per gym regardless of case
   failed := false;
   begin
@@ -608,16 +657,15 @@ begin
   end;
   assert failed, 'a role name differing only by case was accepted';
 
-  -- (g) owner-pinned keys survive being left out or removed
-  perform public.save_staff_role(v_sys_owner, 'Owner', null, 'red', 'owner', array['members.view']);
-  select count(*) into n from public.staff_role_permissions
-  where role_id = v_sys_owner and permission_key in ('staff.view', 'staff.edit', 'roles.manage');
-  assert n = 3, 'save_staff_role dropped an owner-pinned key';
-
-  delete from public.staff_role_permissions where role_id = v_sys_owner and permission_key = 'roles.manage';
-  assert public.has_permission('roles.manage'), 'the owner lost roles.manage';
-  assert public.has_permission('staff.edit'), 'the owner lost staff.edit';
-  assert not public.has_permission('reports.view'), 'the narrowed owner role still grants reports.view';
+  -- (g) the Owner role is fixed, even for an owner
+  v_state := null;
+  begin
+    perform public.save_staff_role(v_sys_owner, 'Owner', null, 'red', null, array['members.view']);
+  exception when others then v_state := sqlstate;
+  end;
+  assert v_state = '42501', format('the owner edited the Owner role (%s)', v_state);
+  delete from public.staff_role_permissions where role_id = v_sys_owner;
+  assert public.has_permission('reports.view'), 'the owner emptied the Owner role';
 
   execute 'reset role';
 
@@ -632,7 +680,7 @@ begin
   execute 'reset role';
 
   select coalesce(array_agg(p.key order by p.key), '{}') into v_expected
-  from public.permissions p where 'front_desk' = any (p.allowed_roles);
+  from public.permissions p where 'front_desk' = any (p.allowed_roles) and p.key <> 'trainer_sessions.view';
   assert v_got = v_expected, 'after its role was deleted the desk did not get the built-in front desk set';
 
   -- teardown -------------------------------------------------------------------------

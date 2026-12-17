@@ -52,7 +52,7 @@ function EditStaffForm({
   )
   const [selected, setSelected] = useState<string[]>(row.branch_ids)
 
-  // Branch rules follow the base role, whichever role sits on it.
+  // Branch rules follow the role's access level.
   const role: StaffRole = picked?.base_role ?? row.role
   const singleBranch = role === 'front_desk' || role === 'trainer'
 
@@ -113,8 +113,8 @@ function EditStaffForm({
       ) : null}
 
       <p className="text-sm text-muted-foreground">
-        Permissions follow the role on their next page load. A change of base
-        role takes full effect the next time they sign in.
+        Permissions follow the role on their next page load. Moving to another
+        access level takes full effect the next time they sign in.
       </p>
 
       <div>

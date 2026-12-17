@@ -12,15 +12,15 @@ import { RolesTab } from '@/components/staff/roles-tab'
 import { StaffTable, type StaffListRow } from '@/components/staff/staff-table'
 import { Button } from '@/components/ui/button'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
-import { assignableRoles, type StaffRole } from '@/lib/roles'
+import { assignableRoles, manageableLevels, type StaffRole } from '@/lib/roles'
 
 type Branch = { id: string; name: string }
 
 /**
  * Users & Roles: the staff list and the roles it hands out, side by side.
  * Anyone with staff.view sees both; staff.edit unlocks the staff controls and
- * roles.manage (owners) the role editor. Without roles.manage the Roles tab is
- * read-only -- the editor still opens, to show what a role reaches.
+ * roles.manage the role editor, for roles below your own. Any other role still
+ * opens, read-only, to show what it reaches.
  */
 export function TeamManager({
   roles,
@@ -28,6 +28,8 @@ export function TeamManager({
   rows,
   branches,
   currentStaffId,
+  orgName,
+  myPermissions,
   actorRole,
   actorBranchIds,
   canEditStaff,
@@ -38,6 +40,8 @@ export function TeamManager({
   rows: StaffListRow[]
   branches: Branch[]
   currentStaffId: string
+  orgName: string
+  myPermissions: readonly string[]
   actorRole: StaffRole
   actorBranchIds: string[]
   canEditStaff: boolean
@@ -51,8 +55,8 @@ export function TeamManager({
   const systemRoles = roles.filter((role) => role.is_system)
   const customRoles = roles.filter((role) => !role.is_system)
 
-  // What this actor may hand out: every role, built-in or custom, whose base
-  // role sits inside their ceiling. The actions re-check it.
+  // What this actor may hand out: every role, built-in or custom, whose
+  // access level sits inside their ceiling. The actions re-check it.
   const ceiling = assignableRoles(actorRole)
   const allRoles: RoleChoice[] = roles.map(({ id, name, color, base_role, is_system }) => ({
     id,
@@ -62,6 +66,12 @@ export function TeamManager({
     is_system,
   }))
   const assignable = allRoles.filter((role) => ceiling.includes(role.base_role))
+
+  const levels = manageableLevels(actorRole)
+  const canManage = (role: TeamRole) => canManageRoles && levels.includes(role.base_role)
+  // A manager can only place people at branches they work at themselves.
+  const myBranches =
+    actorRole === 'owner' ? branches : branches.filter((b) => actorBranchIds.includes(b.id))
 
   function openEditor(role: TeamRole | null) {
     setEditing(role)
@@ -96,7 +106,8 @@ export function TeamManager({
           <RolesTab
             systemRoles={systemRoles}
             customRoles={customRoles}
-            canManage={canManageRoles}
+            canManageAny={canManageRoles}
+            canManage={canManage}
             pending={pending}
             onOpen={openEditor}
             onDelete={remove}
@@ -105,7 +116,7 @@ export function TeamManager({
 
         <TabsContent value="staff" className="flex flex-col gap-6 pt-2">
           {canEditStaff ? (
-            <InviteStaffForm roles={assignable} branches={branches} />
+            <InviteStaffForm roles={assignable} branches={myBranches} />
           ) : null}
           <StaffTable
             rows={rows}
@@ -114,6 +125,7 @@ export function TeamManager({
             branchNames={Object.fromEntries(branches.map((b) => [b.id, b.name]))}
             branches={branches}
             currentStaffId={currentStaffId}
+            orgName={orgName}
             actorRole={actorRole}
             actorBranchIds={actorBranchIds}
             canEdit={canEditStaff}
@@ -125,8 +137,11 @@ export function TeamManager({
         open={editorOpen}
         onOpenChange={setEditorOpen}
         role={editing}
+        roles={roles}
         permissions={permissions}
-        readOnly={!canManageRoles}
+        actorRole={actorRole}
+        myPermissions={myPermissions}
+        readOnly={editing ? !canManage(editing) : !canManageRoles}
       />
     </>
   )

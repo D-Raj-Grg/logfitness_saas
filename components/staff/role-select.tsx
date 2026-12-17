@@ -11,9 +11,9 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select'
-import { ROLE_LABELS, type StaffRole } from '@/lib/roles'
+import { LEVEL_LABELS, type StaffRole } from '@/lib/roles'
 
-/** Branch-assignment copy, keyed on the base role the branch rules follow. */
+/** Branch-assignment copy, keyed on the access level the branch rules follow. */
 export function branchHint(role: StaffRole) {
   if (role === 'owner') return 'Owners see every branch, so there is nothing to assign.'
   if (role === 'manager') return 'Pick every branch this manager runs.'
@@ -21,8 +21,8 @@ export function branchHint(role: StaffRole) {
 }
 
 /**
- * Pick a role (built-in or custom). Submits `roleId` and the role's base role
- * as `role`; the action re-reads the role and refuses a mismatch.
+ * Pick a role (built-in or custom). Submits `roleId` and the role's access
+ * level as `role`; the action re-reads the role and refuses a mismatch.
  */
 export function RoleSelect({
   id,
@@ -68,7 +68,7 @@ export function RoleSelect({
                 <SelectItem key={role.id} value={role.id}>
                   <RoleChip name={role.name} color={role.color} />
                   <span className="text-xs text-muted-foreground">
-                    {ROLE_LABELS[role.base_role]}
+                    {LEVEL_LABELS[role.base_role]}
                   </span>
                 </SelectItem>
               ))}

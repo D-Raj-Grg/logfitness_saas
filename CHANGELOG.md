@@ -17,6 +17,13 @@ Two conventions worth knowing while reading:
 
 ---
 
+## 2026-12-17 — Custom roles without a base role, and activating staff directly
+
+- Roles: a custom role is any mix of permissions, so one person can be trainer and front desk. "Add all from" copies a default role's ticks. Managers can now edit front desk and trainer level roles; owners edit every role but Owner.
+- Anyone whose role has "My sessions" can be picked as a trainer and completes or marks their own sessions.
+- Staff: add someone with a password and they are active at once, or send an invite. Invited people are listed first, with Activate and Copy invite. The form no longer claims an email was sent when the gym has no email set up.
+- Database: `staff_role_level`, `can_manage_role`, `save_staff_role` (ignores the base role it is sent), role policies.
+
 ## 2026-12-11 — When each message goes
 
 - Notifications: "Waiting" is now Queued (place and rough wait), Sending, Retrying, Scheduled or On hold; sent rows show sent and delivered times. A line above the table says how long the queue takes.

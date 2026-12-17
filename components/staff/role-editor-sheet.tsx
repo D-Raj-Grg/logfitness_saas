@@ -1,12 +1,11 @@
 'use client'
 
-import { CheckIcon, LockIcon } from 'lucide-react'
+import { CheckIcon, LockIcon, PlusIcon } from 'lucide-react'
 import { useMemo, useState, useTransition } from 'react'
 import { toast } from 'sonner'
 
 import { createRole, updateRole } from '@/app/(app)/staff/actions'
 import {
-  OWNER_PINNED_KEYS,
   ROLE_COLOR_LIST,
   ROLE_COLORS,
   type PermissionDef,
@@ -15,15 +14,8 @@ import {
 } from '@/components/staff/role-types'
 import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
-import { Field, FieldDescription, FieldLabel } from '@/components/ui/field'
+import { Field, FieldLabel } from '@/components/ui/field'
 import { Input } from '@/components/ui/input'
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from '@/components/ui/select'
 import {
   Sheet,
   SheetContent,
@@ -33,39 +25,42 @@ import {
   SheetTitle,
 } from '@/components/ui/sheet'
 import { Textarea } from '@/components/ui/textarea'
-import { ROLE_LABELS, type StaffRole } from '@/lib/roles'
+import { LEVEL_LABELS, levelFor, manageableLevels, type StaffRole } from '@/lib/roles'
 import { cn } from '@/lib/utils'
 
-const BASE_ROLES: StaffRole[] = ['owner', 'manager', 'front_desk', 'trainer']
-/** Only the built-in Owner role is based on Owner; a new role cannot be. */
-const NEW_ROLE_BASES: StaffRole[] = BASE_ROLES.filter((value) => value !== 'owner')
-
 /**
- * Create, edit or (without roles.manage) inspect a role. A Sheet, so focus
- * trap, Escape and scroll lock come for free.
+ * Create, edit or (for a role that is not below your own) inspect a role. A
+ * Sheet, so focus trap, Escape and scroll lock come for free.
  */
 export function RoleEditorSheet({
   open,
   onOpenChange,
   role,
+  roles,
   permissions,
+  actorRole,
+  myPermissions,
   readOnly,
 }: {
   open: boolean
   onOpenChange: (open: boolean) => void
   /** null = create. */
   role: TeamRole | null
+  /** Every role, to copy ticks from. */
+  roles: TeamRole[]
   permissions: PermissionDef[]
+  actorRole: StaffRole
+  myPermissions: readonly string[]
   readOnly: boolean
 }) {
   const title = readOnly ? role?.name ?? 'Role' : role ? `Edit ${role.name}` : 'Add a role'
   const description = readOnly
-    ? 'What this role can reach. Only the owner can change roles.'
+    ? role?.base_role === 'owner'
+      ? 'Owners always have everything, so this role cannot be changed.'
+      : 'What this role can reach. You can only change roles below your own.'
     : role?.is_system
-      ? 'A default role. Its name and base role are fixed, but you can change what it reaches.'
-      : role
-        ? 'A role keeps its base role for good; everything else can change.'
-        : 'Start from a base role, then untick what this role should not do.'
+      ? 'A default role. The name stays; tick what its people can do.'
+      : 'Tick anything this role should do. Mix as you like.'
 
   return (
     <Sheet open={open} onOpenChange={onOpenChange}>
@@ -79,7 +74,10 @@ export function RoleEditorSheet({
           <RoleForm
             key={role?.id ?? 'new'}
             role={role}
+            roles={roles}
             permissions={permissions}
+            actorRole={actorRole}
+            myPermissions={myPermissions}
             readOnly={readOnly}
             onDone={() => onOpenChange(false)}
           />
@@ -91,12 +89,18 @@ export function RoleEditorSheet({
 
 function RoleForm({
   role,
+  roles,
   permissions,
+  actorRole,
+  myPermissions,
   readOnly,
   onDone,
 }: {
   role: TeamRole | null
+  roles: TeamRole[]
   permissions: PermissionDef[]
+  actorRole: StaffRole
+  myPermissions: readonly string[]
   readOnly: boolean
   onDone: () => void
 }) {
@@ -105,28 +109,38 @@ function RoleForm({
   const [color, setColor] = useState<RoleColorName>(
     role && role.color in ROLE_COLORS ? (role.color as RoleColorName) : 'teal'
   )
-  const [baseRole, setBaseRole] = useState<StaffRole>(role?.base_role ?? 'front_desk')
-  // A new role starts as a copy of its base role's full reach.
-  const [selected, setSelected] = useState<Set<string>>(
-    () =>
-      new Set(
-        role
-          ? role.permissions
-          : permissions.filter((p) => p.allowed_roles.includes('front_desk')).map((p) => p.key)
-      )
-  )
+  const [selected, setSelected] = useState<Set<string>>(() => new Set(role?.permissions ?? []))
   const [pending, startTransition] = useTransition()
 
   const nameLocked = readOnly || Boolean(role?.is_system)
-  // The base role never changes once a role exists: people on it would
-  // silently change rank. The database refuses it too.
-  const baseLocked = readOnly || role !== null
+  const levels = manageableLevels(actorRole)
 
-  const isAllowed = (p: PermissionDef) => p.allowed_roles.includes(baseRole)
-  const isPinned = (key: string) =>
-    baseRole === 'owner' && (OWNER_PINNED_KEYS as readonly string[]).includes(key)
-  const isOn = (p: PermissionDef) => isAllowed(p) && (isPinned(p.key) || selected.has(p.key))
-  const isLocked = (p: PermissionDef) => readOnly || !isAllowed(p) || isPinned(p.key)
+  /** Why this box cannot be ticked, or null. save_staff_role refuses the same. */
+  function blocked(p: PermissionDef): string | null {
+    if (!p.allowed_roles.some((level) => level !== 'owner')) return 'Owners only'
+    if (role?.is_system && !p.allowed_roles.includes(role.base_role)) {
+      return 'Not for this default role. Add a custom role for this.'
+    }
+    if (!p.allowed_roles.some((level) => levels.includes(level))) {
+      return 'Only an owner can give this'
+    }
+    // One already on the role may stay; it just cannot be added by someone without it.
+    if (
+      actorRole !== 'owner' &&
+      !myPermissions.includes(p.key) &&
+      !role?.permissions.includes(p.key)
+    ) {
+      return 'You do not have this yourself'
+    }
+    return null
+  }
+  const isLocked = (p: PermissionDef) => readOnly || blocked(p) !== null
+
+  const ticked = permissions.filter((p) => selected.has(p.key))
+  const available = readOnly ? permissions : permissions.filter((p) => !isLocked(p))
+  // A built-in role keeps its level; a custom one gets it from its ticks.
+  const level = role?.is_system ? role.base_role : levelFor(ticked)
+  const levelMoves = role !== null && !role.is_system && level !== role.base_role
 
   const groups = useMemo(() => {
     const out: { grp: string; items: PermissionDef[] }[] = []
@@ -141,9 +155,6 @@ function RoleForm({
     return out
   }, [permissions])
 
-  const available = permissions.filter(isAllowed)
-  const onCount = available.filter(isOn).length
-
   function toggle(key: string, on: boolean) {
     setSelected((current) => {
       const next = new Set(current)
@@ -157,7 +168,7 @@ function RoleForm({
     setSelected((current) => {
       const next = new Set(current)
       for (const p of items) {
-        if (!isAllowed(p) || isPinned(p.key)) continue
+        if (isLocked(p)) continue
         if (on) next.add(p.key)
         else next.delete(p.key)
       }
@@ -165,12 +176,11 @@ function RoleForm({
     })
   }
 
-  function changeBase(value: StaffRole) {
-    setBaseRole(value)
-    // Start over from the new base role's full reach, as a fresh role does,
-    // rather than keeping the overlap with the old one.
-    setSelected(
-      new Set(permissions.filter((p) => p.allowed_roles.includes(value)).map((p) => p.key))
+  /** Adds another role's ticks to these, so "trainer + front desk" is two presses. */
+  function addFrom(source: TeamRole) {
+    setGroup(
+      permissions.filter((p) => source.permissions.includes(p.key)),
+      true
     )
   }
 
@@ -179,8 +189,7 @@ function RoleForm({
       name,
       description,
       color,
-      baseRole,
-      permissionKeys: available.filter(isOn).map((p) => p.key),
+      permissionKeys: ticked.map((p) => p.key),
     }
     startTransition(async () => {
       const result = role ? await updateRole(role.id, input) : await createRole(input)
@@ -204,7 +213,7 @@ function RoleForm({
             onChange={(event) => setName(event.target.value)}
             disabled={nameLocked}
             maxLength={60}
-            placeholder="e.g. Senior front desk"
+            placeholder="e.g. Trainer and front desk"
           />
         </Field>
 
@@ -219,31 +228,6 @@ function RoleForm({
             rows={2}
             placeholder="What this role is for"
           />
-        </Field>
-
-        <Field>
-          <FieldLabel htmlFor="role-base">Base role</FieldLabel>
-          <Select
-            value={baseRole}
-            onValueChange={(value) => value && changeBase(value as StaffRole)}
-            disabled={baseLocked}
-          >
-            <SelectTrigger id="role-base" className="w-full">
-              <SelectValue>{ROLE_LABELS[baseRole]}</SelectValue>
-            </SelectTrigger>
-            <SelectContent>
-              {(role ? BASE_ROLES : NEW_ROLE_BASES).map((value) => (
-                <SelectItem key={value} value={value}>
-                  {ROLE_LABELS[value]}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-          <FieldDescription>
-            {role
-              ? 'Fixed once the role exists. It sets the most this role can ever reach, and which branches its people need.'
-              : 'Sets the most this role can ever reach, and which branches its people need. Permissions below can only narrow it. It cannot change later.'}
-          </FieldDescription>
         </Field>
 
         <Field>
@@ -282,9 +266,50 @@ function RoleForm({
         <div className="flex items-baseline justify-between gap-2">
           <h3 className="text-sm font-semibold">Permissions</h3>
           <span className="text-xs text-muted-foreground tabular-nums">
-            {onCount} of {available.length} selected
+            {ticked.length} of {Math.max(available.length, ticked.length)} selected
           </span>
         </div>
+
+        {readOnly ? null : (
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="text-xs text-muted-foreground">Add all from</span>
+            {roles
+              .filter((r) => r.is_system && r.id !== role?.id && levels.includes(r.base_role))
+              .map((r) => (
+                <Button
+                  key={r.id}
+                  type="button"
+                  size="xs"
+                  variant="outline"
+                  onClick={() => addFrom(r)}
+                >
+                  <PlusIcon data-icon="inline-start" />
+                  {r.name}
+                </Button>
+              ))}
+            <Button
+              type="button"
+              size="xs"
+              variant="ghost"
+              disabled={ticked.length === 0}
+              onClick={() => setGroup(permissions, false)}
+            >
+              Clear all
+            </Button>
+          </div>
+        )}
+
+        {role?.is_system || !level ? null : (
+          <p className="text-xs text-muted-foreground">
+            {LEVEL_LABELS[level]}, worked out from the ticks.{' '}
+            {level === 'manager'
+              ? 'People on it can work at several branches, and only an owner can manage them.'
+              : 'People on it work at one branch.'}
+            {levelMoves && role.holderCount > 0
+              ? ` This moves ${role.holderCount} ${role.holderCount === 1 ? 'person' : 'people'} from ${LEVEL_LABELS[role.base_role].toLowerCase()}; they should sign in again.`
+              : ''}
+          </p>
+        )}
 
         {groups.map((group) => {
           const editable = group.items.filter((p) => !isLocked(p))
@@ -310,8 +335,7 @@ function RoleForm({
               </div>
               <ul className="divide-y">
                 {group.items.map((p) => {
-                  const allowed = isAllowed(p)
-                  const pinned = allowed && isPinned(p.key)
+                  const reason = readOnly ? null : blocked(p)
                   const locked = isLocked(p)
                   return (
                     <li key={p.key}>
@@ -320,26 +344,22 @@ function RoleForm({
                         htmlFor={`perm-${p.key}`}
                         className={cn(
                           'flex items-center justify-between gap-3 px-3 py-2 text-sm',
-                          !allowed && 'text-muted-foreground/70',
+                          reason && 'text-muted-foreground/70',
                           !locked && 'cursor-pointer hover:bg-muted/40'
                         )}
                       >
                         <span className="flex min-w-0 flex-col">
                           <span>{p.label}</span>
-                          {!allowed ? (
-                            <span className="text-xs text-muted-foreground">
-                              Not available to {ROLE_LABELS[baseRole]}
-                            </span>
-                          ) : pinned ? (
+                          {reason ? (
                             <span className="flex items-center gap-1 text-xs text-muted-foreground">
-                              <LockIcon className="size-3" aria-hidden />
-                              Owners always keep this
+                              <LockIcon className="size-3 shrink-0" aria-hidden />
+                              {reason}
                             </span>
                           ) : null}
                         </span>
                         <Checkbox
                           id={`perm-${p.key}`}
-                          checked={isOn(p)}
+                          checked={selected.has(p.key)}
                           disabled={locked}
                           onCheckedChange={(checked) => toggle(p.key, checked)}
                         />
@@ -363,7 +383,7 @@ function RoleForm({
             <Button
               type="button"
               className="flex-1"
-              disabled={pending || !name.trim()}
+              disabled={pending || !name.trim() || ticked.length === 0}
               onClick={save}
             >
               {pending ? 'Saving...' : role ? 'Save changes' : 'Create role'}

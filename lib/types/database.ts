@@ -4368,12 +4368,12 @@ export type Database = {
       has_permission: { Args: { _key: string }; Returns: boolean }
       save_staff_role: {
         Args: {
-          _base_role: Database["public"]["Enums"]["staff_role"]
+          _base_role?: Database["public"]["Enums"]["staff_role"]
           _color: string
           _description: string
           _id: string
           _name: string
-          _permission_keys: string[]
+          _permission_keys?: string[]
         }
         Returns: string
       }

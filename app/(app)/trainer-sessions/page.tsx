@@ -17,7 +17,8 @@ export default async function TrainerSessionsPage({
 
   const sessions = await listSessionsToMark({
     branchIds: staff.role === 'owner' ? null : staff.branchIds,
-    trainerId: staff.role === 'trainer' ? staff.staffId : null,
+    // Below manager you mark your own classes only; the database says the same.
+    trainerId: staff.role === 'owner' || staff.role === 'manager' ? null : staff.staffId,
   })
 
   return (

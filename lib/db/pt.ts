@@ -1,3 +1,4 @@
+import { trainerFilter } from '@/lib/db/staff'
 import { createClient } from '@/lib/supabase/server'
 import type { Database } from '@/lib/types/database'
 
@@ -51,7 +52,7 @@ export async function listPtTrainers(branchIds: string[] | null) {
     .from('staff')
     .select('id, full_name, role, branch_ids')
     .eq('status', 'active')
-    .in('role', ['trainer', 'manager', 'owner'])
+    .or(await trainerFilter(['trainer', 'manager', 'owner']))
     .order('full_name')
 
   if (error) throw error

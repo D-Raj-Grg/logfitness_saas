@@ -1,3 +1,4 @@
+import { trainerFilter } from '@/lib/db/staff'
 import { createClient } from '@/lib/supabase/server'
 import { recurrenceOf, type ClassRow } from '@/lib/validation/classes'
 
@@ -22,7 +23,7 @@ export async function listTrainers() {
   const { data, error } = await supabase
     .from('staff')
     .select('id, full_name, branch_ids')
-    .eq('role', 'trainer')
+    .or(await trainerFilter(['trainer']))
     .neq('status', 'inactive')
     .order('full_name')
   if (error) throw error

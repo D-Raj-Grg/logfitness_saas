@@ -81,15 +81,19 @@ locked inside Next.js Server Actions, whenever the app will need it too.
 | `front_desk` | One branch | Check-in, member CRUD, record payment, renew, book class, add a plan for their own branch |
 | `trainer` | One branch | Own class sessions, own PT clients, mark attendance |
 
-The four roles above are the **base roles**. Since 2026-12-10 an owner can make custom
-roles on top of them (Team → Roles): each role is built on one base role, which stays the
-ceiling -- RLS and the JWT keep checking `staff.role`, and a role can only carry permission
-keys whose `permissions.allowed_roles` include its base role. Permissions narrow access inside
-that ceiling (`requirePermission` in Server Actions, `has_permission(key)` in RPCs); they never
-widen it. Per role only, no per-person overrides. The four built-in roles start with every key
-their base role allows, so behaviour is unchanged until an owner edits a role. Schema:
-`supabase/migrations/20261210100000_staff_permissions.sql` (`permissions`, `staff_roles`,
-`staff_role_permissions`, `staff.role_id`, `get_my_permissions()`, `save_staff_role`); gate
+The four roles above are the **access levels** and also the four built-in roles. A custom role
+(Team -> Roles) is any mix of permission keys; nobody picks a level for it. The database stores
+the lowest level whose `permissions.allowed_roles` hold every ticked key (`staff_role_level()`) in
+`staff_roles.base_role`, and copies it to `staff.role` for everyone on the role, which is what RLS,
+the JWT and the one-branch / many-branches rule read. The keys themselves are checked by
+`requirePermission` in Server Actions and `has_permission(key)` in RPCs. Built-in roles keep their
+level, so their ticks stay inside it. Owner-only keys never go into a custom role.
+
+Roles are edited from above only (`can_manage_role()`): an owner edits everything but the Owner
+role; a manager (`roles.manage`) edits front desk and trainer level roles, and can only add keys
+they hold. Whoever holds `trainer_sessions.view` below manager can be picked as a trainer and works
+their own sessions. Per role only, no per-person overrides. Schema:
+`20261210100000_staff_permissions.sql`, `20261217100000_roles_by_permission.sql`; gate
 `supabase/tests/staff_permissions.sql`; keys mirrored in `lib/permissions.ts`.
 
 **Scope decision (2026-09-05): the front desk may create plans.** Registering a
