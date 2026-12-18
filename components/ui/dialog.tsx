@@ -41,28 +41,40 @@ function DialogOverlay({
 
 function DialogContent({
   className,
+  bodyClassName,
   children,
   showCloseButton = true,
   ...props
 }: DialogPrimitive.Popup.Props & {
   showCloseButton?: boolean
+  /** Classes for the inner scroll area (layout: gap, padding, flex). */
+  bodyClassName?: string
 }) {
   return (
     <DialogPortal>
       <DialogOverlay />
-      {/* Never taller than the screen: a long form scrolls inside the
-          dialog instead of running off the bottom. A dialog that manages its
-          own scroll (a flex column with a sticky footer) overrides max-h and
-          overflow through className. */}
+      {/* Never taller than the screen. The popup is a frame that does not
+          scroll: the close button is pinned to it, and the content scrolls in
+          the body inside. className sizes the frame (width, max-h);
+          bodyClassName lays out the body (a dialog that scrolls only its own
+          middle makes the body a flex column with no padding). */}
       <DialogPrimitive.Popup
         data-slot="dialog-content"
         className={cn(
-          "fixed top-1/2 left-1/2 z-50 grid max-h-[calc(100dvh-2rem)] w-full max-w-[calc(100%-2rem)] -translate-x-1/2 overflow-y-auto overscroll-contain -translate-y-1/2 gap-6 rounded-4xl bg-popover p-6 text-sm text-popover-foreground shadow-xl ring-1 ring-foreground/5 duration-100 outline-none sm:max-w-md dark:ring-foreground/10 data-open:animate-in data-open:fade-in-0 data-open:zoom-in-95 data-closed:animate-out data-closed:fade-out-0 data-closed:zoom-out-95",
+          "fixed top-1/2 left-1/2 z-50 flex max-h-[calc(100dvh-2rem)] w-full max-w-[calc(100%-2rem)] -translate-x-1/2 -translate-y-1/2 flex-col overflow-hidden rounded-4xl bg-popover text-sm text-popover-foreground shadow-xl ring-1 ring-foreground/5 duration-100 outline-none sm:max-w-md dark:ring-foreground/10 data-open:animate-in data-open:fade-in-0 data-open:zoom-in-95 data-closed:animate-out data-closed:fade-out-0 data-closed:zoom-out-95",
           className
         )}
         {...props}
       >
-        {children}
+        <div
+          data-slot="dialog-body"
+          className={cn(
+            "grid min-h-0 flex-1 gap-6 overflow-y-auto overscroll-contain p-6",
+            bodyClassName
+          )}
+        >
+          {children}
+        </div>
         {showCloseButton && (
           <DialogPrimitive.Close
             data-slot="dialog-close"
@@ -74,8 +86,7 @@ function DialogContent({
               />
             }
           >
-            <XIcon
-            />
+            <XIcon />
             <span className="sr-only">Close</span>
           </DialogPrimitive.Close>
         )}

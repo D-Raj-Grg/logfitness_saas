@@ -3,6 +3,7 @@ import { orIlike } from '@/lib/db/like'
 import { isRangeNotSatisfiable, lastPageFor } from '@/lib/db/paging'
 import { createClient } from '@/lib/supabase/server'
 import type { Database } from '@/lib/types/database'
+import { toRpcPayments, type SplitPaymentLine } from '@/lib/validation/payments'
 
 type DiscountReason = Database['public']['Enums']['discount_reason']
 import type { MemberListQuery } from '@/lib/validation/members'
@@ -214,6 +215,8 @@ export type RegisterMemberResult = {
   invoice_id?: string
   invoice_no?: string
   payment_id?: string | null
+  /** Every payments row the sale wrote: two when the money was split. */
+  payment_ids?: string[]
   start_date?: string
   end_date?: string | null
   total_paisa?: number
@@ -239,6 +242,8 @@ export async function registerMember(args: {
   emergencyContactName?: string | null
   emergencyContactPhone?: string | null
   notes?: string | null
+  profession?: string | null
+  bloodGroup?: string | null
   planId?: string | null
   discountPaisa?: number
   discountReason?: DiscountReason | null
@@ -248,6 +253,11 @@ export async function registerMember(args: {
   referenceNo?: string | null
   /** Sale only. Null lets the RPC resolve it, which for a new member is today. */
   startDate?: string | null
+  /**
+   * Sale only: the money split across two methods. Sent as p_payments, and
+   * then amountPaidPaisa / method / referenceNo are left at their defaults.
+   */
+  payments?: SplitPaymentLine[] | null
 }): Promise<RegisterMemberResult> {
   const supabase = await createClient()
 
@@ -270,6 +280,9 @@ export async function registerMember(args: {
     p_method: args.method ?? 'cash',
     p_reference_no: args.referenceNo ?? undefined,
     p_start_date: args.startDate ?? undefined,
+    p_payments: args.payments ? toRpcPayments(args.payments) : undefined,
+    p_profession: args.profession ?? undefined,
+    p_blood_group: args.bloodGroup ?? undefined,
   })
 
   if (error) throw error

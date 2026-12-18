@@ -30,8 +30,10 @@ import {
   membershipIdSchema,
   recordPaymentSchema,
   refundPaymentSchema,
+  readSplitPayments,
   renewMembershipSchema,
   reversePaymentSchema,
+  splitPaymentErrors,
 } from '@/lib/validation/payments'
 
 export type MembershipActionState = {
@@ -136,9 +138,19 @@ export async function renewMembership(
     notes: optional(formData, 'notes'),
   })
 
-  if (!parsed.success) {
-    return { fieldErrors: z.flattenError(parsed.error).fieldErrors }
+  // Money taken by two methods. When present its lines are the whole payment
+  // and the single amount box was never mounted, so it parsed as 0.
+  const split = readSplitPayments(formData)
+
+  if (!parsed.success || (split && !split.success)) {
+    return {
+      fieldErrors: {
+        ...(parsed.success ? {} : z.flattenError(parsed.error).fieldErrors),
+        ...(split && !split.success ? { splitPayments: splitPaymentErrors(split.error) } : {}),
+      },
+    }
   }
+  const splitPayments = split?.success ? split.data : null
 
   // RLS would reject the insert anyway, but as an opaque policy error. Saying
   // it here keeps the message on the field that caused it.
@@ -156,13 +168,19 @@ export async function renewMembership(
       discountPaisa: parsed.data.discountPaisa,
       discountReason: parsed.data.discountReason,
       discountNote: parsed.data.discountNote,
-      amountPaidPaisa: parsed.data.amountPaidPaisa,
-      method: parsed.data.method,
-      referenceNo: parsed.data.referenceNo,
+      amountPaidPaisa: splitPayments ? 0 : parsed.data.amountPaidPaisa,
+      method: splitPayments ? 'cash' : parsed.data.method,
+      referenceNo: splitPayments ? null : parsed.data.referenceNo,
       notes: parsed.data.notes,
+      payments: splitPayments,
     })
   } catch (error) {
-    return { error: rpcErrorMessage(error, 'The membership could not be sold.') }
+    const message = rpcErrorMessage(error, 'The membership could not be sold.')
+    // A split has no single amount box; its refusals sit under the two rows.
+    if (splitPayments && /payment|method|reference/i.test(message)) {
+      return { fieldErrors: { splitPayments: [message] } }
+    }
+    return { error: message }
   }
 
   revalidateMember(parsed.data.memberId)

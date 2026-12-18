@@ -397,11 +397,21 @@ export async function countVisitorsByStatus(
   return Object.fromEntries(counts) as Record<VisitorStatus, number>
 }
 
-/** Open visitors whose mobile number already belongs to a member. */
-export async function listVisitorMemberMatches(branchIds: string[] | null) {
+/**
+ * Open visitors whose mobile number already belongs to a member, one member
+ * per visitor (an exact name match first, then the newest joiner).
+ * `joinedSince` narrows to members who joined on or after that day *before*
+ * the pick, so an old member on a shared family number cannot hide a new
+ * joiner; without it every match counts (the list's "Already a member" badge).
+ */
+export async function listVisitorMemberMatches(
+  branchIds: string[] | null,
+  joinedSince?: string
+) {
   const supabase = await createClient()
   const { data, error } = await supabase.rpc('visitor_member_matches', {
     p_branch_ids: branchIds ?? undefined,
+    p_joined_since: joinedSince,
   })
   if (error) throw error
   return data
@@ -439,17 +449,20 @@ export type RecentVisitorMemberMatch = VisitorMemberMatch & {
 const MATCH_CHUNK = 100
 
 /**
- * The matches still worth reviewing -- the member joined within the last
- * MATCH_WINDOW_DAYS days of `today` -- with each visitor's visit date. Filtered
- * here rather than in `visitor_member_matches`, which also feeds the
- * "Already a member" badge on the main list, where an old match is still true.
+ * The matches still worth reviewing -- the member joined (members.joined_on)
+ * within the last MATCH_WINDOW_DAYS days of `today` -- with each visitor's
+ * visit date. The window is applied in `visitor_member_matches` before it
+ * picks one member per visitor; filtering afterwards here let an older
+ * same-name member on a shared number hide the new joiner.
  */
 export async function recentVisitorMemberMatches(
-  matches: VisitorMemberMatch[],
+  branchIds: string[] | null,
   today: string
 ): Promise<RecentVisitorMemberMatch[]> {
-  const since = addDays(today, -MATCH_WINDOW_DAYS)
-  const recent = matches.filter((match) => match.joined_on >= since)
+  const recent = await listVisitorMemberMatches(
+    branchIds,
+    addDays(today, -MATCH_WINDOW_DAYS)
+  )
   if (recent.length === 0) return []
 
   const supabase = await createClient()

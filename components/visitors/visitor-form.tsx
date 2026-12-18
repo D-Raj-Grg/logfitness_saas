@@ -1,6 +1,9 @@
 'use client'
 
+import { useRouter } from 'next/navigation'
 import { useActionState, useEffect, useState } from 'react'
+import Link from 'next/link'
+import { toast } from 'sonner'
 
 import { createVisitor, type VisitorFormState } from '@/app/(app)/visitors/actions'
 import { AuthFormMessage, FieldError } from '@/components/auth/auth-form-message'
@@ -25,6 +28,9 @@ export const VISITOR_KIND_LABELS: Record<VisitorKind, string> = {
   enquiry: 'Enquiry — asked about joining',
   guest: 'Guest — trained for the day',
 }
+
+// Effects can run again for the same result, so each refusal toasts once.
+const memberToastShown = new WeakSet<object>()
 
 /** The value the interested-plan select uses for "they did not say". */
 const NO_PLAN = 'none'
@@ -57,7 +63,20 @@ export function VisitorForm({
     (plan) => plan.branch_ids.length === 0 || plan.branch_ids.includes(branchId)
   )
 
+  const router = useRouter()
+
   useSuccessToast(state)
+
+  // The number is a member's: say who, offer their profile, keep the dialog
+  // (and what was typed) open in case it was a typo.
+  useEffect(() => {
+    const match = state.alreadyMember
+    if (!match || memberToastShown.has(state)) return
+    memberToastShown.add(state)
+    toast.error(match.message, {
+      action: { label: 'Open', onClick: () => router.push(`/members/${match.memberId}`) },
+    })
+  }, [state, router])
 
   useEffect(() => {
     if (state.success) onSaved?.()
@@ -72,6 +91,14 @@ export function VisitorForm({
   return (
     <form action={formAction} className="flex flex-col gap-4">
       <AuthFormMessage error={state.error} />
+      {state.alreadyMember ? (
+        <p role="alert" className="rounded-lg border border-destructive/30 bg-destructive/5 px-3 py-2 text-sm">
+          {state.alreadyMember.message}.{' '}
+          <Link href={`/members/${state.alreadyMember.memberId}`} className="font-medium underline">
+            Open their profile
+          </Link>
+        </p>
+      ) : null}
 
       <div className="flex flex-col gap-2">
         <Label htmlFor="fullName">Name</Label>

@@ -1,5 +1,6 @@
 import { z } from 'zod'
 
+import { BLOOD_GROUPS } from '@/lib/members'
 import { pageSchema, pageSizeSchema } from '@/lib/validation/pagination'
 import { paymentMethodSchema } from '@/lib/validation/payments'
 import {
@@ -48,6 +49,18 @@ export const memberSchema = z.object({
   emergencyContactName: optionalText(120),
   emergencyContactPhone: optionalText(32),
   notes: optionalText(2000),
+  profession: z
+    .string()
+    .trim()
+    .max(80, 'Keep the profession under 80 characters')
+    .optional()
+    .transform((value) => (value ? value : null)),
+  // Blank means not recorded. The database's check constraint holds the same list.
+  bloodGroup: z
+    .enum(BLOOD_GROUPS, 'Pick a blood group from the list')
+    .optional()
+    .or(z.literal(''))
+    .transform((value) => (value ? value : null)),
   // A member who asks not to be texted must have somewhere for that to be
   // recorded. Every enqueue job checks it before writing a message.
   notificationsOptOut: z.boolean().default(false),

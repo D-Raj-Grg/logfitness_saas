@@ -31,12 +31,25 @@ export const DISCOUNT_REASON_LABELS: Record<DiscountReason, string> = {
   staff_referral: 'Staff referral',
   friend_referral: 'Friend referral',
   corporate: 'Corporate',
+  // The member asked and the desk agreed. Its own reason since 2026-12-18 so
+  // it stops landing under 'other' with a hand-typed note.
+  requested: 'Asked for a discount',
   other: 'Other',
 }
 
 export const DISCOUNT_REASONS = Object.keys(
   DISCOUNT_REASON_LABELS
 ) as DiscountReason[]
+
+/**
+ * Reasons the desk can pick today. 'requested' is accepted everywhere but not
+ * offered yet: Gym Tross before 2.2 throws on a reason it does not know, so a
+ * saved 'requested' invoice would not open on the staff phones. Drop the
+ * filter once 2.2 is live on the App Store.
+ */
+export const DISCOUNT_REASON_CHOICES = DISCOUNT_REASONS.filter(
+  (reason) => reason !== 'requested'
+)
 
 export type InvoiceStatus = Database['public']['Enums']['invoice_status']
 export type MemberGender = Database['public']['Enums']['member_gender']
@@ -76,6 +89,14 @@ export const INVOICE_STATUS_LABELS: Record<InvoiceStatus, string> = {
   paid: 'Paid',
   void: 'Void',
 }
+
+/**
+ * The fixed list `members.blood_group` accepts (a check constraint, not an
+ * enum, so it is plain text in the generated types). Order is the one people
+ * read it in.
+ */
+export const BLOOD_GROUPS = ['A+', 'A-', 'B+', 'B-', 'AB+', 'AB-', 'O+', 'O-'] as const
+export type BloodGroup = (typeof BLOOD_GROUPS)[number]
 
 export const GENDER_LABELS: Record<MemberGender, string> = {
   male: 'Male',

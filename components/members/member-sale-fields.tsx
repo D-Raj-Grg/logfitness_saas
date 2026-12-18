@@ -9,6 +9,12 @@ import {
   PaymentStatusChoice,
   type PaymentStatus,
 } from '@/components/memberships/payment-status-choice'
+import {
+  SplitPaymentFields,
+  splitAmounts,
+  startSplit,
+  type SplitLine,
+} from '@/components/memberships/split-payment-fields'
 import { PlanDialog, type PlanFormContext } from '@/components/plans/plan-dialog'
 import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
@@ -23,7 +29,7 @@ import {
 } from '@/components/ui/select'
 import { formatMoney } from '@/lib/format'
 import {
-  DISCOUNT_REASONS,
+  DISCOUNT_REASON_CHOICES,
   DISCOUNT_REASON_LABELS,
   type DiscountReason,
   type PaymentMethod,
@@ -78,6 +84,9 @@ export function MemberSaleFields({
   const [payment, setPayment] = useState<PaymentStatus>('full')
   const [startDate, setStartDate] = useState('')
   const [method, setMethod] = useState<PaymentMethod>('cash')
+  // Two methods for one sale (cash + QR). Off by default; see SplitPaymentFields.
+  const [split, setSplit] = useState(false)
+  const [splitLines, setSplitLines] = useState<SplitLine[]>(() => startSplit('cash'))
   const [dialogOpen, setDialogOpen] = useState(false)
   const [plansVersion, setPlansVersion] = useState(0)
   // A ref, not state: a newly created plan must not retrigger the effect that
@@ -150,8 +159,25 @@ export function MemberSaleFields({
   const subtotal = plan ? plan.price_paisa + quote.chargedPaisa : 0
   const discountPaisa = Math.min(paisaOrZero(discount), subtotal)
   const total = subtotal - discountPaisa
-  const paidPaisa = payment === 'unpaid' ? 0 : Math.min(paisaOrZero(paid), total)
+  const splitting = split && payment !== 'unpaid'
+  const splitPaid = splitting
+    ? splitAmounts(splitLines, payment, total).reduce((sum, value) => sum + value, 0)
+    : 0
+  const paidPaisa =
+    payment === 'unpaid'
+      ? 0
+      : splitting
+        ? Math.min(splitPaid, total)
+        : Math.min(paisaOrZero(paid), total)
   const dueAfter = total - paidPaisa
+
+  /** Turn the split on, keeping what is already typed as the first row. */
+  function startSplitting() {
+    const lines = startSplit(method)
+    if (payment === 'part') lines[0].amount = paid
+    setSplitLines(lines)
+    setSplit(true)
+  }
 
   /** The full price of a plan after a discount -- what "paid in full" means. */
   function fullAmount(
@@ -194,6 +220,12 @@ export function MemberSaleFields({
    * correct -- so switching back and forth never leaves a stale number behind.
    */
   function choosePayment(next: PaymentStatus) {
+    // Leaving paid in full: the first split row stops being the remainder, so
+    // it keeps the number it was showing rather than going blank.
+    if (split && payment === 'full' && next === 'part') {
+      const [first] = splitAmounts(splitLines, 'full', total)
+      setSplitLines((lines) => [{ ...lines[0], amount: first > 0 ? rupees(first) : '' }, lines[1]])
+    }
     setPayment(next)
     if (next === 'full') setPaid(fullAmount(plan, discount))
     if (next === 'unpaid') setPaid('')
@@ -306,7 +338,7 @@ export function MemberSaleFields({
                   </SelectValue>
                 </SelectTrigger>
                 <SelectContent>
-                  {DISCOUNT_REASONS.map((reason) => (
+                  {DISCOUNT_REASON_CHOICES.map((reason) => (
                     <SelectItem key={reason} value={reason}>
                       {DISCOUNT_REASON_LABELS[reason]}
                     </SelectItem>
@@ -349,6 +381,29 @@ export function MemberSaleFields({
               The invoice is raised in full and the whole amount shows as due.
               Record the payment from their profile when it comes in.
             </p>
+          ) : splitting ? (
+            <>
+              <SplitPaymentFields
+                lines={splitLines}
+                onLinesChange={setSplitLines}
+                status={payment}
+                totalPaisa={total}
+                idPrefix="sale"
+                errors={fieldErrors?.splitPayments}
+              />
+              <Button
+                type="button"
+                variant="link"
+                size="sm"
+                className="h-auto justify-self-start px-0 sm:col-span-2"
+                onClick={() => {
+                  setSplit(false)
+                  if (payment === 'part') setPaid(rupees(splitPaid))
+                }}
+              >
+                Use one method
+              </Button>
+            </>
           ) : (
             <>
               <div className="flex flex-col gap-2">
@@ -373,6 +428,17 @@ export function MemberSaleFields({
                 fieldErrors={fieldErrors}
                 names={{ method: 'saleMethod', reference: 'saleReferenceNo' }}
               />
+
+              <Button
+                type="button"
+                variant="link"
+                size="sm"
+                className="h-auto justify-self-start px-0 sm:col-span-2"
+                disabled={!plan}
+                onClick={startSplitting}
+              >
+                Paid by two methods? Split it
+              </Button>
             </>
           )}
 
