@@ -17,6 +17,10 @@ Two conventions worth knowing while reading:
 
 ---
 
+## 2026-12-18 — Women Gate SMS no longer goes silent on low memory (fw 8266-1.3.2)
+
+- **Firmware (8266-1.3.2):** the SMS gateway needed a 20 KB free block before each server call. With the heap fragmented it skipped every call for 40 minutes without an error, so the console showed the SIM offline while the board page and the card sync looked fine. It now needs 17.5 KB in one block and 26 KB free (what TLS really takes). If it still has to wait 10 minutes, the board restarts itself when idle (door shut, no tap for 15 s, no SMS, USSD or call in flight, at least 15 min after boot). The board page shows the largest free block, a "SMS waiting: low memory" line and a note after such a restart; `/status.json` adds `max_block`, `heap_frag`, `boot_after_low_memory` and `sim.low_memory_wait_s`. Includes 8266-1.3.1. Flashed OTA 2026-12-18.
+
 ## 2026-12-18 — Staff trash
 
 - Staff: a bin icon on each row (and on their page) moves a person to the trash. They lose access, cannot sign in, and leave the team list; their payments, check-ins and sessions stay. "Trash (n)" lists them with Restore (they come back Deactivated) and, for owners, Delete forever, which only works for someone with no history.

@@ -127,7 +127,7 @@
 // ---------------------------------------------------------------------------
 // Behaviour (same values as rfid-check-in 1.4.2 unless noted)
 // ---------------------------------------------------------------------------
-#define FW_VERSION            "8266-1.3.1"
+#define FW_VERSION            "8266-1.3.2"
 #define TZ_OFFSET_SEC         (5 * 3600 + 45 * 60)  // Nepal, UTC+5:45, no DST
 #define TZ_POSIX              "<+0545>-5:45"
 #define HTTP_TIMEOUT_MS       8000
@@ -214,7 +214,18 @@
 #define SMS_LOG_N             10
 #define SMS_PENDING_MAX       8
 #define DEV_CMD_MAX           3
-#define SMS_MIN_BLOCK         20000    // bytes: below this the gateway skips its TLS turn
+// TLS needs its 16.7 KB input buffer in ONE block plus ~9 KB elsewhere. The card
+// sync does not check and works at these sizes; 1.3.1 asked for a 20 KB block and,
+// with the heap fragmented, skipped every SMS turn silently for 40 min (2026-12-18).
+#define SMS_MIN_BLOCK         17500    // bytes: below this the gateway skips its TLS turn...
+#define SMS_MIN_FREE          26000    // ...or below this much free heap in all
+// fw 8266-1.3.2: a gateway starved of memory this long restarts the board (only when
+// idle: door shut, no tap for REBOOT_QUIET_MS, no SMS or USSD in flight). A restart
+// is the only thing that defragments the heap.
+#define LOWMEM_REBOOT_MS      (10UL * 60UL * 1000UL)
+#define LOWMEM_MIN_UPTIME_MS  (15UL * 60UL * 1000UL)  // at most one such restart per ~25 min
+#define LOWMEM_RTC_BLOCK      100      // RTC user memory block (eboot uses 0..31)
+#define LOWMEM_RTC_MAGIC      0x4C4D454DUL  // "LMEM": set just before a low-memory restart
 #define INBOX_FILE            "/inbox.q"
 #define INBOX_TMP_FILE        "/inbox.new"
 #define INBOX_MAX             100      // items kept; the oldest is dropped beyond this
@@ -492,6 +503,9 @@ int gwDailyLimit = -1, gwSentToday = -1;
 char gwBalanceUssd[24] = "";
 uint32_t gwLastHbMs = 0, gwLastHbOkMs = 0, gwBackoffUntilMs = 0, gwRetryAtMs = 0;
 bool gwBackoffOn = false;
+uint32_t gwStarvedSinceMs = 0;   // the gateway wanted a turn but the heap was too fragmented (0 = not)
+uint32_t gwStarvedBlock = 0;     // largest free block at the last starved check
+bool bootAfterLowMem = false;    // this boot follows a low-memory restart
 char gwLastError[64] = "";
 bool gwDeliveryReports = true;  // heartbeat delivery_reports (true until the first heartbeat)
 uint32_t gwSendGapMs = SMS_GAP_DEFAULT_S * 1000UL;              // heartbeat send_gap_sec
@@ -1512,6 +1526,24 @@ void rebootNow(const char *why) {
   relayWrite(false);
   delay(200);
   ESP.restart();
+}
+
+// fw 8266-1.3.2: the SMS gateway has been starved of memory for LOWMEM_REBOOT_MS.
+// Restart when idle; the next boot reports it on the board page.
+void checkLowMemReboot() {
+#if SIM_ENABLED
+  if (gwStarvedSinceMs == 0) return;
+  uint32_t now = millis();
+  if (now - gwStarvedSinceMs < LOWMEM_REBOOT_MS || now < LOWMEM_MIN_UPTIME_MS || relayActive) return;
+  if (lastUidMs != 0 && now - lastUidMs < REBOOT_QUIET_MS) return;
+  if (job.active || balPending || callActive) return;  // not in the middle of an SMS, USSD or call
+  uint32_t magic = LOWMEM_RTC_MAGIC;
+  ESP.rtcUserMemoryWrite(LOWMEM_RTC_BLOCK, &magic, sizeof(magic));
+  char why[64];
+  snprintf_P(why, sizeof(why), PSTR("low memory: SMS gateway waited %lu min"),
+             (unsigned long)((now - gwStarvedSinceMs) / 60000UL));
+  rebootNow(why);
+#endif
 }
 
 // Daily at REBOOT_HOUR, once a day, only when idle and with a valid clock.
@@ -3138,21 +3170,29 @@ void gwDone() {
 // Returns true if it used the network.
 bool gatewayStep() {
 #if SIM_ENABLED
-  if (WiFi.status() != WL_CONNECTED || serverRecentlyDown()) return false;
+  // Not reaching the server for another reason (no WiFi, server down, backoff) is not
+  // a memory problem: it must not count towards the low-memory restart.
+  if (WiFi.status() != WL_CONNECTED || serverRecentlyDown()) { gwStarvedSinceMs = 0; return false; }
   uint32_t now = millis();
   if (gwBackoffOn) {
-    if ((int32_t)(now - gwBackoffUntilMs) < 0) return false;
+    if ((int32_t)(now - gwBackoffUntilMs) < 0) { gwStarvedSinceMs = 0; return false; }
     gwBackoffOn = false;
   }
-  // TLS wants ~17 KB in one block plus ~10 KB more: never squeeze the door's own requests.
-  if (ESP.getMaxFreeBlockSize() < SMS_MIN_BLOCK) {
+  // TLS wants ~17 KB in one block plus ~9 KB more: never squeeze the door's own requests.
+  uint32_t block = ESP.getMaxFreeBlockSize();
+  uint32_t freeHeap = ESP.getFreeHeap();
+  if (block < SMS_MIN_BLOCK || freeHeap < SMS_MIN_FREE) {
+    if (gwStarvedSinceMs == 0) gwStarvedSinceMs = now ? now : 1;
+    gwStarvedBlock = block;
     static uint32_t lastLowLogMs = 0;
-    if (lastLowLogMs == 0 || now - lastLowLogMs > 300000UL) {
+    if (lastLowLogMs == 0 || now - lastLowLogMs > 60000UL) {
       lastLowLogMs = now;
-      Serial.printf_P(PSTR("[sms] low memory (largest block %u B): gateway waits\n"), (unsigned)ESP.getMaxFreeBlockSize());
+      Serial.printf_P(PSTR("[sms] low memory (largest block %lu B, free %lu B, %lu s): gateway waits\n"),
+                    (unsigned long)block, (unsigned long)freeHeap, (unsigned long)((now - gwStarvedSinceMs) / 1000UL));
     }
     return false;
   }
+  gwStarvedSinceMs = 0;
   bool retryOk = gwRetryAtMs == 0 || (int32_t)(now - gwRetryAtMs) >= 0;
   if (devCmdCount > 0 && devCmdIdx < devCmdCount && devCmdStage == 2) {
     if (!retryOk) return false;
@@ -3330,6 +3370,12 @@ void htmlSimSection(String &h) {
   if (gwLastHbOkMs == 0) h += F("<small>no heartbeat yet</small>");
   else { h += gwServerEnabled ? "SIM route on" : "<span class=warn>SIM route off (console)</span>"; h += F(" &middot; "); h += fmtAgo(gwLastHbOkMs); }
   if (gwLastError[0]) { h += F("<br><span class=warn>"); htmlEsc(h, gwLastError); h += F("</span>"); }
+  if (gwStarvedSinceMs) {
+    h += F("<br><span class=warn>SMS waiting: low memory (largest block ");
+    h += String((unsigned long)gwStarvedBlock); h += F(" B) for ");
+    h += String((unsigned long)((millis() - gwStarvedSinceMs) / 60000UL));
+    h += F(" min</span><br><small>the board restarts itself after 10 min, when the door is idle</small>");
+  }
   h += F("</td></tr><tr><td>Sending pace</td><td>");
   h += String((unsigned long)(gwSendGapMs / 1000UL)); h += F(" s between SMS <small>(about ");
   h += String((unsigned long)(3600000UL / gwSendGapMs)); h += F(" an hour)</small><br><small>");
@@ -3476,6 +3522,12 @@ void simStatusJson(String &j) {
   d["server_enabled"] = gwServerEnabled;
   if (gwLastHbOkMs) d["last_heartbeat_s_ago"] = (millis() - gwLastHbOkMs) / 1000UL; else d["last_heartbeat_s_ago"] = nullptr;
   d["gateway_error"] = (const char *)gwLastError;
+  if (gwStarvedSinceMs) {
+    d["low_memory_wait_s"] = (millis() - gwStarvedSinceMs) / 1000UL;
+    d["low_memory_block"] = gwStarvedBlock;
+  } else {
+    d["low_memory_wait_s"] = nullptr;
+  }
   d["last_error"] = (const char *)simLastError;
   d["restarts"] = simRestarts;
   d["sending"] = job.active;
@@ -3556,7 +3608,10 @@ void webRoot() {
   h += F("<tr><td>Card reader (RC522)</td><td>");
   h += (rc522Version == 0x00 || rc522Version == 0xFF) ? "<span class=warn>NOT ANSWERING</span>" : "ok";
   h += F(" &middot; repairs "); h += String((unsigned long)rc522Repairs); h += F("</td></tr>");
-  h += F("<tr><td>Free memory</td><td>"); h += String((unsigned long)ESP.getFreeHeap()); h += F(" B</td></tr></table>");
+  h += F("<tr><td>Free memory</td><td>"); h += String((unsigned long)ESP.getFreeHeap());
+  h += F(" B &middot; largest block "); h += String((unsigned long)ESP.getMaxFreeBlockSize()); h += F(" B");
+  if (bootAfterLowMem) h += F("<br><small>restarted itself: the SMS link was short of memory</small>");
+  h += F("</td></tr></table>");
 
   h += F("<h2>Settings</h2>");
   h += F("<div class=row><div>Door relay <b>"); h += settings.relayOn ? "ON" : "OFF";
@@ -3636,6 +3691,9 @@ void webStatus() {
   j += F("\"uptime_s\":"); j += String((unsigned long)(millis() / 1000UL)); j += ",";
   j += F("\"wifi_rssi\":"); j += String((int)WiFi.RSSI()); j += ",";
   j += F("\"heap\":"); j += String((unsigned long)ESP.getFreeHeap()); j += ",";
+  j += F("\"max_block\":"); j += String((unsigned long)ESP.getMaxFreeBlockSize()); j += ",";
+  j += F("\"heap_frag\":"); j += String((unsigned)ESP.getHeapFragmentation()); j += ",";
+  j += F("\"boot_after_low_memory\":"); j += bootAfterLowMem ? "true" : "false"; j += ",";
   j += F("\"offline_test\":"); j += testOffline ? "true" : "false"; j += ",";
   j += F("\"relay_on\":"); j += settings.relayOn ? "true" : "false"; j += ",";
   j += F("\"relay_open_ms\":"); j += String((unsigned)settings.openMs); j += ",";
@@ -3748,11 +3806,11 @@ void logStatus() {
   lastMs = millis();
   char clock[40];
   formatClock(clock, sizeof(clock));
-  Serial.printf_P(PSTR("[status] %s wifi=%d cards=%lu fast=%d queue=%lu sim=%s/%s/%s csq=%d paused=%d inbox=%u heap=%lu\n"),
+  Serial.printf_P(PSTR("[status] %s wifi=%d cards=%lu fast=%d queue=%lu sim=%s/%s/%s csq=%d paused=%d inbox=%u heap=%lu block=%lu\n"),
                 clock, WiFi.status() == WL_CONNECTED, (unsigned long)cardsCached,
                 cacheTrustedForFastPath(todayYmd()) && clockValid(), (unsigned long)eventsQueued,
                 simPhaseName(), simState, simReg, simCsq, settings.smsPaused, (unsigned)inboxCount,
-                (unsigned long)ESP.getFreeHeap());
+                (unsigned long)ESP.getFreeHeap(), (unsigned long)ESP.getMaxFreeBlockSize());
 }
 
 // ---------------------------------------------------------------------------
@@ -3772,6 +3830,15 @@ void setup() {
   Serial.printf_P(PSTR("[boot] Lord of Gyms door lock fw %s, label \"%s\"\n"), FW_VERSION, DEVICE_LABEL);
   simSetup();  // drives SIM RST high straight away
   deviceIpText.reserve(15);  // "255.255.255.255", early so it sits low in the heap
+  {
+    uint32_t magic = 0;
+    if (ESP.rtcUserMemoryRead(LOWMEM_RTC_BLOCK, &magic, sizeof(magic)) && magic == LOWMEM_RTC_MAGIC) {
+      bootAfterLowMem = true;
+      magic = 0;
+      ESP.rtcUserMemoryWrite(LOWMEM_RTC_BLOCK, &magic, sizeof(magic));  // report it once
+      Serial.println(F("[boot] after a low-memory restart"));
+    }
+  }
 
   if (BUZZER_PIN >= 0) {
     pinMode(BUZZER_PIN, OUTPUT);
@@ -3823,6 +3890,7 @@ void loop() {
   maintainWeb();
   checkRc522();
   checkScheduledReboot();
+  checkLowMemReboot();
   handleCard();
   // SIM: read replies, start/finish AT commands and messages. Never blocks.
   simTick();
