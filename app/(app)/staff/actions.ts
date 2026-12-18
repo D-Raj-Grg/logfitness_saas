@@ -139,14 +139,14 @@ export async function inviteStaff(
     if (error.code === '23505') {
       const { data: trashed } = await supabase
         .from('staff')
-        .select('full_name')
+        .select('id')
         .eq('org_id', staff.orgId)
         .eq('email', parsed.data.email)
         .not('deleted_at', 'is', null)
         .maybeSingle()
       if (trashed) {
         return {
-          error: `${trashed.full_name} has that email and is in the trash. Restore them from the trash instead.`,
+          error: 'That email belongs to someone in the trash. Restore them from the trash instead.',
         }
       }
       return { error: 'Someone with that email address is already on your team.' }
@@ -825,8 +825,11 @@ export async function restoreStaff(staffId: string): Promise<RoleActionResult> {
   const { supabase, target } = await loadTrashTarget(actor, parsed.data.staffId)
   if (!target) return { error: 'That staff member could not be found.' }
   if (!target.deleted_at) return { ok: true }
-  if (target.role === 'owner' && actor.role !== 'owner') {
-    return { error: 'Only an owner can restore an owner.' }
+  if (!assignableRoles(actor.role).includes(target.role)) {
+    return { error: 'You cannot restore someone at or above your own level.' }
+  }
+  if (actor.role !== 'owner' && !coversBranches(actor, target.branch_ids)) {
+    return { error: 'They work at a branch you do not run.' }
   }
 
   const { data: updated, error } = await supabase

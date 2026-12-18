@@ -755,6 +755,22 @@ begin
 
   execute 'reset role';
 
+  -- a manager cannot trash a peer manager by writing deleted_at alone
+  perform set_config('request.jwt.claims', json_build_object(
+    'sub', gen_random_uuid()::text, 'role', 'authenticated',
+    'org_id', org_a::text, 'staff_id', st_mgr::text,
+    'staff_role', 'manager', 'branch_ids', json_build_array(br_a1::text)
+  )::text, true);
+  execute 'set local role authenticated';
+  v_state := null;
+  begin
+    update public.staff set deleted_at = now() where id = st_mgr2;
+  exception when others then v_state := sqlstate;
+  end;
+  execute 'reset role';
+  select count(*) into n from public.staff where id = st_mgr2 and deleted_at is null;
+  assert n = 1, format('a manager trashed a peer manager (%s)', v_state);
+
   -- teardown -------------------------------------------------------------------------
   execute 'reset role';
   perform set_config('request.jwt.claims', null, true);

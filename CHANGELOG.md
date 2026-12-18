@@ -21,7 +21,7 @@ Two conventions worth knowing while reading:
 
 - Staff: a bin icon on each row (and on their page) moves a person to the trash. They lose access, cannot sign in, and leave the team list; their payments, check-ins and sessions stay. "Trash (n)" lists them with Restore (they come back Deactivated) and, for owners, Delete forever, which only works for someone with no history.
 - Adding someone whose email belongs to a trashed person says to restore them instead.
-- Database: `staff.deleted_at` / `deleted_by`, trigger `a_staff_trash` (forces inactive, refuses self, needs staff.edit), `guard_staff_hard_delete` (delete only from the trash).
+- Database: `staff.deleted_at` / `deleted_by`, trigger `a_staff_trash` (forces inactive, refuses self, needs staff.edit, same reach as other staff edits: non-owners only front desk/trainer at their branches, never the last owner), `guard_staff_hard_delete` (delete only from the trash).
 
 ## 2026-12-17 — Custom roles without a base role, and activating staff directly
 
