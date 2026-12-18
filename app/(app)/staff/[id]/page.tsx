@@ -91,13 +91,22 @@ export default async function StaffProfilePage({
 }) {
   // RLS lets every staff role read every staff row, so this is the only thing
   // standing between a trainer and a colleague's contact details.
-  const actor = await requirePermission('staff.view')
-  const { id } = await params
-  const query = await searchParams
+  const [actor, { id }, query] = await Promise.all([
+    requirePermission('staff.view'),
+    params,
+    searchParams,
+  ])
   const supabase = await createClient()
 
-  const [target, branches, perms, rolesRes, roleIdRes] = await Promise.all([
-    getStaff(id),
+  const targetPromise = getStaff(id)
+  // Whether to offer the Trainer tab. Only asked of non-trainers, and asked
+  // alongside the profile rather than after it.
+  const trainerWorkPromise = targetPromise.then((staff) =>
+    staff && staff.role !== 'trainer' ? hasTrainerWork(staff.id) : false
+  )
+
+  const [target, branches, perms, rolesRes, roleIdRes, hasTrainerWorkResult] = await Promise.all([
+    targetPromise,
     listBranches(),
     getMyPermissions(),
     supabase
@@ -107,6 +116,7 @@ export default async function StaffProfilePage({
       .order('name'),
     // getStaff predates roles; role_id is read here rather than widening it.
     supabase.from('staff').select('role_id').eq('id', id).eq('org_id', actor.orgId).maybeSingle(),
+    trainerWorkPromise,
   ])
   if (!target) notFound()
   const canEditStaff = perms.includes('staff.edit')
@@ -153,7 +163,7 @@ export default async function StaffProfilePage({
   }
 
   // --- Which tabs, which one is open, and the date window they share -----
-  const showTrainer = target.role === 'trainer' || (await hasTrainerWork(target.id))
+  const showTrainer = target.role === 'trainer' || hasTrainerWorkResult
   const tabs: StaffTabKey[] = [
     'attendance',
     'checkins',
@@ -198,8 +208,10 @@ export default async function StaffProfilePage({
         target.branch_ids.some((branchId) => actor.branchIds.includes(branchId))))
 
   // The tile, the card panel and (when open) the Attendance tab all read from
-  // these, so they are fetched once, together.
-  const [summary, cards, scans] = await Promise.all([
+  // these, so they are fetched once, together -- and started before the open
+  // tab's own query below rather than after it. Every read catches, so this
+  // never rejects while it waits.
+  const sharedPromise = Promise.all([
     getStaffAttendanceSummary(target.id, { from: on, to }).catch(() => null),
     listStaffCards(target.id).catch(() => null),
     canManageCard ? listUnassignedCardScansForStaff(scope).catch(() => []) : Promise.resolve([]),
@@ -208,37 +220,41 @@ export default async function StaffProfilePage({
   let panel: React.ReactNode = null
 
   if (active === 'attendance') {
-    const shifts = await listStaffAttendance(target.id, {
-      on,
-      to,
-      branchIds: scope,
-      page,
-      pageSize: ACTIVITY_PAGE_SIZE,
-    })
+    const [shifts, [attendanceSummary]] = await Promise.all([
+      listStaffAttendance(target.id, {
+        on,
+        to,
+        branchIds: scope,
+        page,
+        pageSize: ACTIVITY_PAGE_SIZE,
+      }),
+      sharedPromise,
+    ])
     panel = (
       <AttendancePanel
         name={target.full_name}
         rows={shifts.rows}
         total={shifts.total}
-        summary={summary}
+        summary={attendanceSummary}
         page={shifts.page}
         on={on}
         to={to}
-        today={today}
         showBranch={showBranchColumn}
         hrefFor={hrefFor}
       />
     )
   } else if (active === 'checkins') {
-    const trackCheckOut = await getTrackCheckOut(actor.orgId)
-    const log = await listAttendance({
-      checkedInBy: target.id,
-      branchIds: scope ?? undefined,
-      on,
-      to,
-      page,
-      pageSize: ACTIVITY_PAGE_SIZE,
-    })
+    const [trackCheckOut, log] = await Promise.all([
+      getTrackCheckOut(actor.orgId),
+      listAttendance({
+        checkedInBy: target.id,
+        branchIds: scope ?? undefined,
+        on,
+        to,
+        page,
+        pageSize: ACTIVITY_PAGE_SIZE,
+      }),
+    ])
     panel = (
       <CheckinsPanel
         name={target.full_name}
@@ -247,7 +263,6 @@ export default async function StaffProfilePage({
         page={log.page}
         on={on}
         to={to}
-        today={today}
         showBranch={showBranchColumn}
         showOut={trackCheckOut}
         hrefFor={hrefFor}
@@ -272,7 +287,6 @@ export default async function StaffProfilePage({
         page={result.page}
         on={on}
         to={to}
-        today={today}
         showBranch={showBranchColumn}
         hrefFor={hrefFor}
       />
@@ -323,7 +337,6 @@ export default async function StaffProfilePage({
         sessions={inRange}
         on={on}
         to={to}
-        today={today}
       />
     )
   }
@@ -338,6 +351,9 @@ export default async function StaffProfilePage({
     target.role === 'owner'
       ? 'All branches'
       : target.branch_ids.map((branchId) => branchNames[branchId] ?? 'Unknown').join(', ') || '--'
+
+  // Long since landed on the Attendance tab; on the others it ran beside them.
+  const [summary, cards, scans] = await sharedPromise
 
   return (
     <div className="flex flex-col gap-6">
@@ -449,7 +465,7 @@ export default async function StaffProfilePage({
       </div>
 
       <Suspense>
-        <StaffActivityTabs active={active} tabs={tabs}>
+        <StaffActivityTabs active={active} tabs={tabs} range={{ on, to, today }}>
           {panel}
         </StaffActivityTabs>
       </Suspense>

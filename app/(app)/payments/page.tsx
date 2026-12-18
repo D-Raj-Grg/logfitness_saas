@@ -1,5 +1,6 @@
 import { Suspense } from 'react'
 
+import { PendingContent, PendingNavScope } from '@/components/app/pending-nav'
 import { TableSkeleton } from '@/components/app/skeletons'
 import { ArrearsTable } from '@/components/payments/arrears-table'
 import { CollectionSheet } from '@/components/payments/collection-sheet'
@@ -26,8 +27,7 @@ export default async function PaymentsPage({
 }: {
   searchParams: Promise<{ [key: string]: string | string[] | undefined }>
 }) {
-  const staff = await requirePermission('payments.view')
-  const params = await searchParams
+  const [staff, params] = await Promise.all([requirePermission('payments.view'), searchParams])
 
   const view: PaymentsView = first(params.view) === 'arrears' ? 'arrears' : 'collection'
 
@@ -42,31 +42,38 @@ export default async function PaymentsPage({
     const bucket = query.success ? (query.data.bucket ?? null) : null
 
     return (
-      <div className="flex flex-col gap-6">
-        <PageHeading
-          title="Arrears"
-          description="Who owes money, and for how long. Oldest debts first."
-          reports={[{ report: 'arrears', label: 'Export CSV' }]}
-        />
-        <Suspense>
-          <PaymentsFilters
-            view={view}
-            on={todayInTimezone()}
-            to={todayInTimezone()}
-            today={todayInTimezone()}
-            branchId={branchId}
-            bucket={bucket}
-            branches={scope.options}
-            allowAllBranches={scope.canSwitch}
+      <PendingNavScope>
+        <div className="flex flex-col gap-6">
+          <PageHeading
+            title="Arrears"
+            description="Who owes money, and for how long. Oldest debts first."
+            reports={[{ report: 'arrears', label: 'Export CSV' }]}
           />
-        </Suspense>
-        <Suspense
-          key={`arrears:${bucket ?? 'all'}:${scope.label}`}
-          fallback={<TableSkeleton rows={10} columns={7} />}
-        >
-          <Arrears branchIds={scope.branchIds} bucket={bucket} />
-        </Suspense>
-      </div>
+          <Suspense>
+            <PaymentsFilters
+              view={view}
+              on={todayInTimezone()}
+              to={todayInTimezone()}
+              today={todayInTimezone()}
+              branchId={branchId}
+              bucket={bucket}
+              branches={scope.options}
+              allowAllBranches={scope.canSwitch}
+            />
+          </Suspense>
+          {/* The filter bar runs its navigations in the scope's transition; the
+              report swaps to its skeleton on the click, not when the server
+              answers. */}
+          <PendingContent fallback={<TableSkeleton rows={10} columns={7} />}>
+            <Suspense
+              key={`arrears:${bucket ?? 'all'}:${scope.label}`}
+              fallback={<TableSkeleton rows={10} columns={7} />}
+            >
+              <Arrears branchIds={scope.branchIds} bucket={bucket} />
+            </Suspense>
+          </PendingContent>
+        </div>
+      </PendingNavScope>
     )
   }
 
@@ -83,34 +90,38 @@ export default async function PaymentsPage({
   if (on > to) [on, to] = [to, on]
 
   return (
-    <div className="flex flex-col gap-6">
-      <PageHeading
-        title="Daily collection"
-        description="The drawer sheet: what came in, what went back out, and who it came from."
-        reports={[
-          { report: 'collection', label: 'Export CSV' },
-          { report: 'collection-detail', label: 'Export detail CSV' },
-        ]}
-      />
-      <Suspense>
-        <PaymentsFilters
-          view={view}
-          on={on}
-          to={to}
-          today={today}
-          branchId={branchId}
-          bucket={null}
-          branches={scope.options}
-          allowAllBranches={scope.canSwitch}
+    <PendingNavScope>
+      <div className="flex flex-col gap-6">
+        <PageHeading
+          title="Daily collection"
+          description="The drawer sheet: what came in, what went back out, and who it came from."
+          reports={[
+            { report: 'collection', label: 'Export CSV' },
+            { report: 'collection-detail', label: 'Export detail CSV' },
+          ]}
         />
-      </Suspense>
-      <Suspense
-        key={`collection:${on}:${to}:${scope.label}`}
-        fallback={<TableSkeleton rows={10} columns={6} />}
-      >
-        <Collection on={on} to={to} branchIds={scope.branchIds} />
-      </Suspense>
-    </div>
+        <Suspense>
+          <PaymentsFilters
+            view={view}
+            on={on}
+            to={to}
+            today={today}
+            branchId={branchId}
+            bucket={null}
+            branches={scope.options}
+            allowAllBranches={scope.canSwitch}
+          />
+        </Suspense>
+        <PendingContent fallback={<TableSkeleton rows={10} columns={6} />}>
+          <Suspense
+            key={`collection:${on}:${to}:${scope.label}`}
+            fallback={<TableSkeleton rows={10} columns={6} />}
+          >
+            <Collection on={on} to={to} branchIds={scope.branchIds} />
+          </Suspense>
+        </PendingContent>
+      </div>
+    </PendingNavScope>
   )
 }
 

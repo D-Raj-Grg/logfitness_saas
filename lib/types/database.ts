@@ -3623,6 +3623,66 @@ export type Database = {
           },
         ]
       }
+      visitor_member_dismissals: {
+        Row: {
+          dismissed_at: string
+          dismissed_by: string | null
+          member_id: string
+          org_id: string
+          visitor_id: string
+        }
+        Insert: {
+          dismissed_at?: string
+          dismissed_by?: string | null
+          member_id: string
+          org_id: string
+          visitor_id: string
+        }
+        Update: {
+          dismissed_at?: string
+          dismissed_by?: string | null
+          member_id?: string
+          org_id?: string
+          visitor_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "visitor_member_dismissals_dismissed_by_fkey"
+            columns: ["dismissed_by"]
+            isOneToOne: false
+            referencedRelation: "staff"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "visitor_member_dismissals_member_id_org_id_fkey"
+            columns: ["member_id", "org_id"]
+            isOneToOne: false
+            referencedRelation: "member_overview"
+            referencedColumns: ["id", "org_id"]
+          },
+          {
+            foreignKeyName: "visitor_member_dismissals_member_id_org_id_fkey"
+            columns: ["member_id", "org_id"]
+            isOneToOne: false
+            referencedRelation: "members"
+            referencedColumns: ["id", "org_id"]
+          },
+          {
+            foreignKeyName: "visitor_member_dismissals_org_id_fkey"
+            columns: ["org_id"]
+            isOneToOne: false
+            referencedRelation: "orgs"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "visitor_member_dismissals_visitor_id_org_id_fkey"
+            columns: ["visitor_id", "org_id"]
+            isOneToOne: false
+            referencedRelation: "visitors"
+            referencedColumns: ["id", "org_id"]
+          },
+        ]
+      }
       visitors: {
         Row: {
           arrived_at: string | null
@@ -4265,6 +4325,7 @@ export type Database = {
           period: string
         }[]
       }
+      auto_app_invite: { Args: { p_member_id: string }; Returns: boolean }
       book_class_session: {
         Args: { p_member_id?: string; p_session_id: string }
         Returns: Json
@@ -4468,6 +4529,10 @@ export type Database = {
           reason: Database["public"]["Enums"]["discount_reason"]
           subtotal_paisa: number
         }[]
+      }
+      dismiss_visitor_member_match: {
+        Args: { p_member_id: string; p_visitor_id: string }
+        Returns: Json
       }
       door_member_tap: {
         Args: {

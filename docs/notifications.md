@@ -69,13 +69,14 @@ pg_cron 'notifications-outbox'    every minute
   send_notification_batch()       claims due rows, calls the gateway via pg_net
 ```
 
-Five events do not wait for 02:30. They are triggers on the row that causes
+Six events do not wait for 02:30. They are triggers on the row that causes
 them, and the one-minute outbox carries them out, because an acknowledgement
 that arrives the following morning is a different and worse message:
 
 ```
 visitors            INSERT   enqueue_visitor_welcome()      'thanks for coming in'
 memberships         INSERT   enqueue_member_welcome()       first membership only
+memberships         INSERT   enqueue_auto_app_invite()      first membership, at commit (app_invite rule)
 payments            INSERT   enqueue_payment_received()     kind = 'payment' only
 invoices            UPDATE   enqueue_dues_cleared()         status reaching 'paid'
 visitors (nightly)           enqueue_visitor_follow_ups()   the one sweep of the five
@@ -125,6 +126,14 @@ through `set_notification_credential`, and readable only by the sender.
   `dues_cleared:<invoice_id>` (a refund that reopens an invoice and a payment
   that closes it again do not re-announce it -- the receipt for that payment
   already said the money arrived).
+- **The automatic app invite (`app_invite` rule, on by default) never resets a
+  PIN.** `auto_app_invite()` runs from a deferred trigger on a member's first
+  membership and sends the gym's "Download page" invite (the same text as
+  Invite to app with its default format) with a new PIN, keyed
+  `app_invite_auto:<member_id>`. It does nothing if the member was ever
+  invited (`app_invited_at` or any `app_invite*` row), already has a PIN, an
+  app account or an app sign-in, is opted out, has no usable mobile number, or
+  the gym has no SMS route or no download link set.
 - **`dues_cleared` means the member owes nothing, not that one invoice closed.**
   It refuses to fire while any other invoice of theirs is still `unpaid` or
   `partial`, because "nothing is outstanding" would otherwise be a lie.

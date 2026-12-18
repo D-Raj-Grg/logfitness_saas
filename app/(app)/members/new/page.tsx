@@ -16,22 +16,27 @@ export default async function NewMemberPage({
 }: {
   searchParams: Promise<{ [key: string]: string | string[] | undefined }>
 }) {
-  const staff = await requirePermission('members.edit')
-  const params = await searchParams
-  const canSell = (await getMyPermissions()).includes('payments.collect')
-
-  const allBranches = await listBranches()
-  const branches =
-    staff.role === 'owner'
-      ? allBranches
-      : allBranches.filter((branch) => staff.branchIds.includes(branch.id))
+  const [staff, params] = await Promise.all([requirePermission('members.edit'), searchParams])
 
   // Registering someone from the visitor log. A stale, forged or malformed id
   // simply registers a member from scratch: the shape is checked here so a bad
   // one is not sent to Postgres as a uuid, RLS bounds the read, and a dead link
   // does not produce a dead screen.
   const requested = visitorIdSchema.safeParse({ visitorId: first(params.visitor) })
-  const visitor = requested.success ? await getVisitor(requested.data.visitorId) : null
+
+  // Independent reads, in one round trip rather than four.
+  const [perms, allBranches, visitor, feeContext] = await Promise.all([
+    getMyPermissions(),
+    listBranches(),
+    requested.success ? getVisitor(requested.data.visitorId) : Promise.resolve(null),
+    getFeeContext(staff.orgId),
+  ])
+  const canSell = perms.includes('payments.collect')
+  const branches =
+    staff.role === 'owner'
+      ? allBranches
+      : allBranches.filter((branch) => staff.branchIds.includes(branch.id))
+
   const prefill: MemberPrefill | undefined =
     visitor && visitor.status !== 'converted'
       ? {
@@ -49,7 +54,7 @@ export default async function NewMemberPage({
     branches: branches.map(({ id, name }) => ({ id, name })),
     actorRole: staff.role,
     actorBranchIds: staff.branchIds,
-    catalogueEnabled: (await getFeeContext(staff.orgId)).catalogueEnabled,
+    catalogueEnabled: feeContext.catalogueEnabled,
   }
 
   return (

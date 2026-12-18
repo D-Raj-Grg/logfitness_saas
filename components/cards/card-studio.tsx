@@ -38,7 +38,7 @@ import {
   type CardPlacement,
 } from '@/lib/cards/card-design'
 import { CARD_NO_MAX, CARD_NO_MIN, cardLabel, formatCardNo } from '@/lib/cards/card-no'
-import { buildCardPdf, type CardTemplate } from '@/lib/cards/card-pdf'
+import type { CardTemplate } from '@/lib/cards/card-pdf'
 import { sampleCardToken, type PrintCard } from '@/lib/cards/card-token'
 import { ALLOWED_TEMPLATE_TYPES, MAX_TEMPLATE_BYTES, removeUploadedTemplate, uploadCardTemplate } from '@/lib/cards/template-upload'
 import { formatDate } from '@/lib/format'
@@ -289,6 +289,9 @@ export function CardStudio({
     if (!template || cards.length === 0) return
     setProgress({ done: 0, total: cards.length })
     try {
+      // pdf-lib is the heaviest thing on this screen and only runs here, on the
+      // Download click: load it then instead of with the page.
+      const { buildCardPdf } = await import('@/lib/cards/card-pdf')
       const bytes = await buildCardPdf({
         template,
         placement,

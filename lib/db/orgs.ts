@@ -1,3 +1,5 @@
+import { cache } from 'react'
+
 import { ORG_LOGO_BUCKET } from '@/lib/org-logo'
 import { createClient } from '@/lib/supabase/server'
 import type { Database, Json } from '@/lib/types/database'
@@ -25,8 +27,12 @@ export type OrgLetterhead = Pick<
  * RLS already scopes this to the caller's org, but every lib/db function names
  * the row it wants, and being explicit keeps this honest if a service-role
  * client ever calls it.
+ *
+ * Deduped per request with React cache(): the member profile asks for two
+ * settings off this row (check-out, freeze), and a page plus its banners can
+ * ask again -- one read serves them all.
  */
-export async function getOrgProfile(orgId: string) {
+export const getOrgProfile = cache(async function getOrgProfile(orgId: string) {
   const supabase = await createClient()
 
   const { data, error } = await supabase
@@ -37,7 +43,7 @@ export async function getOrgProfile(orgId: string) {
 
   if (error) throw error
   return data
-}
+})
 
 /**
  * Does this gym record check-OUT? Off unless the owner turned it on: a gym with

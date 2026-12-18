@@ -1,5 +1,6 @@
 import { orIlike } from '@/lib/db/like'
 import { isRangeNotSatisfiable, lastPageFor } from '@/lib/db/paging'
+import { addDays } from '@/lib/format'
 import { normaliseMsisdn } from '@/lib/phone/format'
 import { createClient } from '@/lib/supabase/server'
 import type { Database } from '@/lib/types/database'
@@ -339,13 +340,25 @@ export async function listAppBookingHints(
       }
     }
 
+    // A pair the desk marked "Not the same person" is no hint either. The
+    // bookings come from one page of the list, so one query covers them.
+    const { data: dismissed, error: dismissedError } = await supabase
+      .from('visitor_member_dismissals')
+      .select('visitor_id, member_id')
+      .in('visitor_id', bookings.map((booking) => booking.id))
+    if (dismissedError) throw dismissedError
+    const notThem = new Set(
+      (dismissed ?? []).map((row) => `${row.visitor_id}:${row.member_id}`)
+    )
+
     const hints: Record<string, AppBookingHint> = {}
     for (const booking of bookings) {
       const phone = normaliseMsisdn(booking.phone)
       if (!phone) continue
 
+      const member = members.get(phone)
       hints[booking.id] = {
-        member: members.get(phone) ?? null,
+        member: member && !notThem.has(`${booking.id}:${member.id}`) ? member : null,
         visitedBefore: others.some(
           (other) =>
             other.phone === phone &&
@@ -395,6 +408,74 @@ export async function listVisitorMemberMatches(branchIds: string[] | null) {
 }
 
 export type VisitorMemberMatch = Awaited<ReturnType<typeof listVisitorMemberMatches>>[number]
+
+/**
+ * "Not the same person": the pair stops being suggested, for good. Idempotent
+ * (a second call is a no-op); the RPC checks visitors.manage and audits.
+ */
+export async function dismissVisitorMemberMatch(visitorId: string, memberId: string) {
+  const supabase = await createClient()
+  const { error } = await supabase.rpc('dismiss_visitor_member_match', {
+    p_visitor_id: visitorId,
+    p_member_id: memberId,
+  })
+  if (error) throw error
+}
+
+/**
+ * How long a match stays on the "Already members" list: days since the member
+ * joined. Someone who joined weeks ago and was never linked is not worth the
+ * desk's time, and a family that shares a number would otherwise sit there for
+ * ever, so older matches drop off on their own.
+ */
+export const MATCH_WINDOW_DAYS = 14
+
+export type RecentVisitorMemberMatch = VisitorMemberMatch & {
+  /** The visitor's own visit date, for telling two people apart. */
+  visited_on: string | null
+  branch_id: string | null
+}
+
+const MATCH_CHUNK = 100
+
+/**
+ * The matches still worth reviewing -- the member joined within the last
+ * MATCH_WINDOW_DAYS days of `today` -- with each visitor's visit date. Filtered
+ * here rather than in `visitor_member_matches`, which also feeds the
+ * "Already a member" badge on the main list, where an old match is still true.
+ */
+export async function recentVisitorMemberMatches(
+  matches: VisitorMemberMatch[],
+  today: string
+): Promise<RecentVisitorMemberMatch[]> {
+  const since = addDays(today, -MATCH_WINDOW_DAYS)
+  const recent = matches.filter((match) => match.joined_on >= since)
+  if (recent.length === 0) return []
+
+  const supabase = await createClient()
+  const ids = recent.map((match) => match.visitor_id)
+  const visits = new Map<string, { visited_on: string; branch_id: string }>()
+  for (let at = 0; at < ids.length; at += MATCH_CHUNK) {
+    const { data, error } = await supabase
+      .from('visitors')
+      .select('id, visited_on, branch_id')
+      .in('id', ids.slice(at, at + MATCH_CHUNK))
+    if (error) throw error
+    for (const row of data ?? []) visits.set(row.id, row)
+  }
+
+  return recent
+    .map((match) => ({
+      ...match,
+      visited_on: visits.get(match.visitor_id)?.visited_on ?? null,
+      branch_id: visits.get(match.visitor_id)?.branch_id ?? null,
+    }))
+    .sort(
+      (a, b) =>
+        b.joined_on.localeCompare(a.joined_on) ||
+        a.visitor_name.localeCompare(b.visitor_name)
+    )
+}
 
 /** Contacted visitors whose next call is due today or earlier, oldest first. */
 export async function listDueVisitorFollowUps(branchIds: string[] | null, today: string) {

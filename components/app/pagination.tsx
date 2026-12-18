@@ -1,6 +1,5 @@
-import Link from 'next/link'
-
 import { PageSizeSelect } from '@/components/app/page-size-select'
+import { PendingLink } from '@/components/app/pending-nav'
 import { Button } from '@/components/ui/button'
 
 export function Pagination({
@@ -48,7 +47,7 @@ export function Pagination({
       {total === 0 ? null : (
         <div className="flex items-center gap-2">
           {page > 1 ? (
-            <Button variant="outline" size="sm" render={<Link href={href(page - 1)} />}>
+            <Button variant="outline" size="sm" render={<PendingLink href={href(page - 1)} scroll />}>
               Previous
             </Button>
           ) : (
@@ -60,7 +59,7 @@ export function Pagination({
             Page {page} of {lastPage}
           </span>
           {page < lastPage ? (
-            <Button variant="outline" size="sm" render={<Link href={href(page + 1)} />}>
+            <Button variant="outline" size="sm" render={<PendingLink href={href(page + 1)} scroll />}>
               Next
             </Button>
           ) : (

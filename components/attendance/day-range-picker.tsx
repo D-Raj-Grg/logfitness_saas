@@ -1,7 +1,9 @@
 'use client'
 
-import { usePathname, useRouter, useSearchParams } from 'next/navigation'
+import { useOptimistic } from 'react'
 
+import { usePendingNav } from '@/components/app/pending-nav'
+import { Spinner } from '@/components/app/spinner'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
@@ -17,6 +19,9 @@ const QUICK = [
  * From / To dates for the attendance list, kept in the URL (?on=&to=) so a
  * day's list can be bookmarked or sent to a manager. Changing the dates drops
  * `page`, because page 3 of one day means nothing on another.
+ *
+ * Inside a <PendingNavScope> the list it filters dims on the click; the dates
+ * themselves show the new range at once either way.
  */
 export function DayRangePicker({
   on,
@@ -37,18 +42,17 @@ export function DayRangePicker({
   const onKey = params.on ?? 'on'
   const toKey = params.to ?? 'to'
   const pageKey = params.page ?? 'page'
-  const router = useRouter()
-  const pathname = usePathname()
-  const searchParams = useSearchParams()
+  const { pending, setParams } = usePendingNav()
+  const [shown, setShown] = useOptimistic<
+    { on: string; to: string },
+    { on?: string; to?: string }
+  >({ on, to }, (current, changes) => ({ ...current, ...changes }))
 
-  function navigate(changes: Record<string, string | null>) {
-    const next = new URLSearchParams(searchParams.toString())
-    next.delete(pageKey)
-    for (const [key, value] of Object.entries({ ...params.fixed, ...changes })) {
-      if (value === null || value === '') next.delete(key)
-      else next.set(key, value)
-    }
-    router.push(`${pathname}?${next.toString()}`)
+  function navigate(changes: Record<string, string | null>, next: { on?: string; to?: string }) {
+    setParams(
+      { ...params.fixed, ...changes },
+      { scroll: true, drop: [pageKey], optimistic: () => setShown(next) }
+    )
   }
 
   return (
@@ -58,9 +62,12 @@ export function DayRangePicker({
         <Input
           id="day-from"
           type="date"
-          value={on}
+          value={shown.on}
           max={today}
-          onChange={(event) => navigate({ [onKey]: event.target.value })}
+          onChange={(event) => {
+            const value = event.target.value
+            navigate({ [onKey]: value }, { on: value || today })
+          }}
           className="w-44"
         />
       </div>
@@ -69,10 +76,13 @@ export function DayRangePicker({
         <Input
           id="day-to"
           type="date"
-          value={to}
-          min={on}
+          value={shown.to}
+          min={shown.on}
           max={today}
-          onChange={(event) => navigate({ [toKey]: event.target.value })}
+          onChange={(event) => {
+            const value = event.target.value
+            navigate({ [toKey]: value }, { to: value || shown.on })
+          }}
           className="w-44"
         />
       </div>
@@ -84,15 +94,19 @@ export function DayRangePicker({
             variant="outline"
             size="sm"
             onClick={() =>
-              navigate({
-                [onKey]: addDays(today, range.from),
-                [toKey]: range.to === range.from ? null : addDays(today, range.to),
-              })
+              navigate(
+                {
+                  [onKey]: addDays(today, range.from),
+                  [toKey]: range.to === range.from ? null : addDays(today, range.to),
+                },
+                { on: addDays(today, range.from), to: addDays(today, range.to) }
+              )
             }
           >
             {range.label}
           </Button>
         ))}
+        {pending ? <Spinner label="Loading" /> : null}
       </div>
     </div>
   )

@@ -3,14 +3,17 @@ import Link from 'next/link'
 import { Palette } from 'lucide-react'
 
 import { Pagination } from '@/components/app/pagination'
+import { PendingContent, PendingNavScope } from '@/components/app/pending-nav'
 import { StatTile } from '@/components/app/stat-tile'
 import { StatusTilesSkeleton, TableSkeleton } from '@/components/app/skeletons'
 import { SearchResults, SearchScope } from '@/components/app/url-search'
 import { CardHoldersTable } from '@/components/cards/card-holders-table'
 import { CardStockSearch } from '@/components/cards/card-stock-search'
 import { CardStockTable } from '@/components/cards/card-stock-table'
+import { CardViewSwitch } from '@/components/cards/card-view-switch'
 import { CreateRangeDialog } from '@/components/cards/create-range-dialog'
 import { Button } from '@/components/ui/button'
+import { Skeleton } from '@/components/ui/skeleton'
 import { requirePermission, type CurrentStaff } from '@/lib/auth'
 import {
   cardStockSummary,
@@ -28,7 +31,6 @@ import {
   type CardStockListQuery,
 } from '@/lib/validation/cards'
 import { pageSizeSchema } from '@/lib/validation/pagination'
-import { cn } from '@/lib/utils'
 
 const HOLDER_OPTIONS = [
   { value: 'all', label: 'Everyone' },
@@ -101,29 +103,6 @@ async function HolderList({
   )
 }
 
-function ViewSwitch({ view }: { view: 'stock' | 'in-use' }) {
-  const item = (value: 'stock' | 'in-use', label: string, href: string) => (
-    <Link
-      href={href}
-      aria-current={view === value ? 'page' : undefined}
-      className={cn(
-        'rounded-full px-4 py-1.5 text-sm transition-colors',
-        view === value
-          ? 'bg-background font-medium shadow-sm'
-          : 'text-muted-foreground hover:text-foreground'
-      )}
-    >
-      {label}
-    </Link>
-  )
-  return (
-    <nav aria-label="Card views" className="flex w-max gap-1 rounded-full bg-muted p-1">
-      {item('in-use', 'Cards in use', '/cards?view=in-use')}
-      {item('stock', 'Printed stock', '/cards')}
-    </nav>
-  )
-}
-
 async function CardCounts() {
   const summary = await cardStockSummary()
   return (
@@ -186,10 +165,9 @@ async function CardList({
  * The desk finds a card by the number on it; a manager numbers the next run.
  */
 export default async function CardsPage({ searchParams }: { searchParams: SearchParams }) {
-  const staff = await requirePermission('cards.view')
+  const [staff, raw] = await Promise.all([requirePermission('cards.view'), searchParams])
   const canNumber = (await getMyPermissions()).includes('cards.numbering')
 
-  const raw = await searchParams
   const view = first(raw.view) === 'in-use' ? 'in-use' : 'stock'
   // Cut rather than rejected: an over-long term must not drop the filters.
   const q = first(raw.q)?.trim().slice(0, 120)
@@ -222,10 +200,6 @@ export default async function CardsPage({ searchParams }: { searchParams: Search
     status: query.status === 'all' ? undefined : query.status,
   }
 
-  // Only the numbering dialog needs the next free number, and only a manager
-  // sees that dialog.
-  const nextFree = canNumber ? await nextFreeCardNo().catch(() => 1) : null
-
   return (
     <div className="flex flex-col gap-6">
       <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
@@ -242,67 +216,85 @@ export default async function CardsPage({ searchParams }: { searchParams: Search
               <Palette />
               Design and print cards
             </Button>
-            <CreateRangeDialog nextFreeNo={nextFree ?? 1} />
+            {/* Only the numbering dialog needs the next free number, and only a
+                manager sees it -- so it streams in rather than holding the page. */}
+            <Suspense fallback={<Skeleton className="h-9 w-40 rounded-lg" />}>
+              <NumberCardsButton />
+            </Suspense>
           </div>
         ) : null}
       </div>
 
-      <Suspense fallback={<StatusTilesSkeleton count={4} />}>
+      <Suspense fallback={<StatusTilesSkeleton count={4} columns="sm:grid-cols-2 lg:grid-cols-4" />}>
         <CardsInUseCounts />
       </Suspense>
 
-      <ViewSwitch view={view} />
+      <PendingNavScope>
+        <CardViewSwitch view={view} />
 
-      {view === 'in-use' ? (
-        // Keyed per view: the two lists share `q` and `status`, and a half
-        // typed term must not carry from one to the other.
-        <SearchScope key="in-use">
-          <CardStockSearch
-            id="card-holder-search"
-            q={holderQuery.q}
-            status={holderQuery.status}
-            options={HOLDER_OPTIONS}
-            placeholder="Member name, code, phone, card number, or chip UID"
-            statusLabelText="Card"
-          />
-          <SearchResults className="flex flex-col gap-6" fallback={<TableSkeleton rows={10} columns={5} />}>
-            <Suspense
-              key={JSON.stringify({ ...holderParams, page: holderQuery.page })}
-              fallback={<TableSkeleton rows={10} columns={5} />}
-            >
-              <HolderList query={holderQuery} pageSize={pageSize} listParams={holderParams} />
-            </Suspense>
-          </SearchResults>
-        </SearchScope>
-      ) : (
-        <SearchScope key="stock">
-          <Suspense fallback={<StatusTilesSkeleton count={5} />}>
-            <CardCounts />
-          </Suspense>
-
-          <p className="-mb-2 text-sm text-muted-foreground">
-            Printed cards by the number on them. Link a new card&apos;s chip with a tap, then hand
-            it to a member.
-          </p>
-
-          <CardStockSearch id="card-stock-search" q={query.q} status={query.status} />
-
-          <SearchResults className="flex flex-col gap-6" fallback={<TableSkeleton rows={10} columns={6} />}>
-            <Suspense
-              key={JSON.stringify({ ...listParams, page: query.page })}
-              fallback={<TableSkeleton rows={10} columns={6} />}
-            >
-              <CardList
-                query={query}
-                pageSize={pageSize}
-                staff={staff}
-                canNumber={canNumber}
-                listParams={listParams}
+        {/* Swaps to the *other* list's skeleton while the view switch is in
+            flight (searching within a list is the inner SearchScope's job). */}
+        <PendingContent
+          className="flex flex-col gap-6"
+          fallback={<TableSkeleton rows={10} columns={view === 'in-use' ? 6 : 5} />}
+        >
+          {view === 'in-use' ? (
+            // Keyed per view: the two lists share `q` and `status`, and a half
+            // typed term must not carry from one to the other.
+            <SearchScope key="in-use">
+              <CardStockSearch
+                id="card-holder-search"
+                q={holderQuery.q}
+                status={holderQuery.status}
+                options={HOLDER_OPTIONS}
+                placeholder="Member name, code, phone, card number, or chip UID"
+                statusLabelText="Card"
               />
-            </Suspense>
-          </SearchResults>
-        </SearchScope>
-      )}
+              <SearchResults className="flex flex-col gap-6" fallback={<TableSkeleton rows={10} columns={5} />}>
+                <Suspense
+                  key={JSON.stringify({ ...holderParams, page: holderQuery.page })}
+                  fallback={<TableSkeleton rows={10} columns={5} />}
+                >
+                  <HolderList query={holderQuery} pageSize={pageSize} listParams={holderParams} />
+                </Suspense>
+              </SearchResults>
+            </SearchScope>
+          ) : (
+            <SearchScope key="stock">
+              <Suspense fallback={<StatusTilesSkeleton count={5} columns="sm:grid-cols-2 lg:grid-cols-5" />}>
+                <CardCounts />
+              </Suspense>
+
+              <p className="-mb-2 text-sm text-muted-foreground">
+                Printed cards by the number on them. Link a new card&apos;s chip with a tap, then hand
+                it to a member.
+              </p>
+
+              <CardStockSearch id="card-stock-search" q={query.q} status={query.status} />
+
+              <SearchResults className="flex flex-col gap-6" fallback={<TableSkeleton rows={10} columns={6} />}>
+                <Suspense
+                  key={JSON.stringify({ ...listParams, page: query.page })}
+                  fallback={<TableSkeleton rows={10} columns={6} />}
+                >
+                  <CardList
+                    query={query}
+                    pageSize={pageSize}
+                    staff={staff}
+                    canNumber={canNumber}
+                    listParams={listParams}
+                  />
+                </Suspense>
+              </SearchResults>
+            </SearchScope>
+          )}
+        </PendingContent>
+      </PendingNavScope>
     </div>
   )
+}
+
+async function NumberCardsButton() {
+  const nextFree = await nextFreeCardNo().catch(() => 1)
+  return <CreateRangeDialog nextFreeNo={nextFree} />
 }

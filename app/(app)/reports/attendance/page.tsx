@@ -5,7 +5,15 @@ import { ChartSkeleton, TableSkeleton } from '@/components/app/skeletons'
 import { AttendanceInsights } from '@/components/reports/attendance-insights'
 import { AttendanceTrendChart } from '@/components/reports/attendance-trend-chart-lazy'
 import { CsvLink } from '@/components/reports/csv-link'
+import { PeriodCompareChart } from '@/components/reports/period-compare-chart-lazy'
+import {
+  buildComparison,
+  compareSummary,
+  MAX_COMPARE_DAYS,
+  sumByDate,
+} from '@/components/reports/period-compare'
 import { PeriodPicker } from '@/components/reports/period-picker'
+import { ReportPanel } from '@/components/reports/revenue-movement-plans-layout'
 import {
   Table,
   TableBody,
@@ -17,7 +25,7 @@ import {
 import { requirePermission } from '@/lib/auth'
 import { visitsInPeriod } from '@/lib/db/attendance-visits'
 import { attendanceTrend } from '@/lib/db/reports'
-import { addDays, formatDate } from '@/lib/format'
+import { addDays, daysBetween, formatDate, todayInTimezone } from '@/lib/format'
 import { resolvePeriod, type ResolvedPeriod } from '@/lib/reports/period'
 import { resolveBranchScope } from '@/lib/scope'
 
@@ -78,6 +86,7 @@ export default async function AttendanceTrendPage({
         key={`${period.from}:${period.to}:${period.groupBy}:${scope.label}`}
         fallback={
           <>
+            {compareWindow(period).compare ? <ChartSkeleton /> : null}
             <ChartSkeleton />
             <TableSkeleton rows={8} columns={4} />
           </>
@@ -91,6 +100,22 @@ export default async function AttendanceTrendPage({
       </Suspense>
     </div>
   )
+}
+
+/**
+ * Whether the running-total comparison is drawn, and over how many days.
+ * Shared with the loading skeleton so it only holds a place for a panel
+ * that will actually appear.
+ */
+function compareWindow(period: ResolvedPeriod) {
+  // Days of the range that have happened: a future "to" must not add flat days.
+  const today = todayInTimezone()
+  const upTo = period.to > today && period.from <= today ? today : period.to
+  const days = daysBetween(period.from, upTo) + 1
+  // One day has no shape to compare, a long range is read off the trend chart,
+  // and a range that has not started has nothing to set against the last one.
+  const compare = days >= 2 && days <= MAX_COMPARE_DAYS && period.from <= today
+  return { days, compare }
 }
 
 /**
@@ -108,10 +133,31 @@ async function AttendanceBody({
   label: string
 }) {
   const range = { branchIds, from: period.from, to: period.to }
-  const [rows, visits] = await Promise.all([
+  const { days, compare } = compareWindow(period)
+  const [rows, visits, previous] = await Promise.all([
     attendanceTrend({ ...range, groupBy: period.groupBy }),
     visitsInPeriod(range),
+    // The equally long stretch just before, by day, for the running-total
+    // comparison. This period's own days come from the visits above.
+    compare
+      ? attendanceTrend({
+          branchIds,
+          from: addDays(period.from, -days),
+          to: addDays(period.from, -1),
+          groupBy: 'day',
+        })
+      : null,
   ])
+
+  const comparison =
+    compare && previous
+      ? buildComparison({
+          from: period.from,
+          days,
+          current: sumByDate(visits, (visit) => visit.attended_on, () => 1),
+          previous: sumByDate(previous, (row) => row.period, (row) => row.check_ins),
+        })
+      : null
 
   if (rows.length === 0) {
     return (
@@ -125,6 +171,25 @@ async function AttendanceBody({
   return (
     <>
       <AttendanceInsights visits={visits} from={period.from} to={period.to} />
+
+      {comparison ? (
+        <ReportPanel
+          title="Running visits against the period before"
+          description={compareSummary({
+            ...comparison,
+            currentText: `${comparison.currentTotal.toLocaleString('en-IN')} visit${comparison.currentTotal === 1 ? '' : 's'} so far`,
+            previousText: comparison.previousTotal.toLocaleString('en-IN'),
+            days,
+          })}
+        >
+          <PeriodCompareChart
+            points={comparison.points}
+            unit="count"
+            currentLabel="This period"
+            previousLabel={`Previous ${days} days`}
+          />
+        </ReportPanel>
+      ) : null}
 
       <section className="flex break-inside-avoid flex-col gap-2">
         <h2 className="text-base font-semibold">Visits over time</h2>

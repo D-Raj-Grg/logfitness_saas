@@ -4,6 +4,7 @@ import { Search } from 'lucide-react'
 import { usePathname, useRouter, useSearchParams } from 'next/navigation'
 import { createContext, useContext, useEffect, useRef, useState, useTransition } from 'react'
 
+import { PendingNavContext, useNextQuery } from '@/components/app/pending-nav'
 import { Spinner } from '@/components/app/spinner'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
@@ -43,33 +44,37 @@ export function SearchScope({ children }: { children: React.ReactNode }) {
   const [typing, setTyping] = useState(false)
 
   // What the URL is about to be. Two quick changes (a filter, then the search
-  // box's timer) must build on each other, not both on the old URL.
-  const next = useRef<string | null>(null)
+  // box's timer, or a Rows select via usePendingNav) must build on each other,
+  // not both on the old URL. Shared through PendingNavContext below.
+  const next = useNextQuery(pending)
   // Read through a ref: a timer started before a filter changed still builds on
   // the URL as it is when it fires.
   const current = useRef(searchParams.toString())
   useEffect(() => {
     current.current = searchParams.toString()
-    if (!pending) next.current = null
-  }, [pending, searchParams])
+  }, [searchParams])
 
   function navigate(changes: Record<string, string | null | undefined>) {
-    const params = new URLSearchParams(next.current ?? current.current)
+    const params = new URLSearchParams(next.get() ?? current.current)
     params.delete('page')
     for (const [key, value] of Object.entries(changes)) {
       if (value) params.set(key, value)
       else params.delete(key)
     }
     const query = params.toString()
-    next.current = query
+    next.set(query)
     startTransition(() => {
       router.replace(query ? `${pathname}?${query}` : pathname, { scroll: false })
     })
   }
 
+  // Shared with <PendingLink> / usePendingNav(), so a pager or sort link inside
+  // the scope runs in this transition and <SearchResults> covers it too.
   return (
     <ScopeContext.Provider value={{ navigate, pending, busy: pending || typing, setTyping }}>
-      {children}
+      <PendingNavContext.Provider value={{ pending, start: startTransition, next }}>
+        {children}
+      </PendingNavContext.Provider>
     </ScopeContext.Provider>
   )
 }

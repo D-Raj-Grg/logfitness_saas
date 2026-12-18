@@ -57,9 +57,8 @@ export default async function NotificationsPage({
 }) {
   // Owners and managers. The desk sells the renewal; it does not audit whether
   // the chain's SMS credits are running out.
-  const staff = await requirePermission('notifications.view')
+  const [staff, raw] = await Promise.all([requirePermission('notifications.view'), searchParams])
   const canConfigure = (await getMyPermissions()).includes('settings.notifications')
-  const raw = await searchParams
 
   const scope = await resolveBranchScope(raw, staff)
 
@@ -74,7 +73,7 @@ export default async function NotificationsPage({
   })
   const query = parsed.success ? parsed.data : notificationListQuerySchema.parse({})
 
-  const [result, counts, branches, staffList, devices, pinWaiting, modems, org, route] = await Promise.all([
+  const [result, counts, branches, staffList, devices, pinWaiting, modems, org, route, orgPinWaiting] = await Promise.all([
     listNotifications({
       branchIds: scope.branchIds,
       status: query.status === 'all' ? undefined : query.status,
@@ -96,11 +95,12 @@ export default async function NotificationsPage({
     listSmsModemDevices().catch(() => []),
     getOrgProfile(staff.orgId),
     getSmsRoute(staff.orgId),
+    // The line is org-wide: the SIM does not send one branch at a time. Only a
+    // branch-scoped view needs a second, unscoped read -- asked in the same
+    // round trip rather than after it.
+    scope.branchIds ? listPinMessagesWaiting(null) : Promise.resolve(null),
   ])
-  // The line is org-wide: the SIM does not send one branch at a time.
-  const line = await getSmsQueue(
-    scope.branchIds ? await listPinMessagesWaiting(null) : pinWaiting
-  )
+  const line = await getSmsQueue(orgPinWaiting ?? pinWaiting)
   const queue = sendQueue({ route, settings: org?.settings, modems, line })
   // The Waiting tally counts them too, or a bulk invite looks like nothing happened.
   counts.queued = (counts.queued ?? 0) + pinWaiting.filter((r) => r.status === 'queued').length

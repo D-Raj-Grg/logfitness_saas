@@ -68,9 +68,8 @@ export default async function MemberProfilePage({
     att_page?: string
   }>
 }) {
-  const staff = await requirePermission('members.view')
+  const [staff, { id }] = await Promise.all([requirePermission('members.view'), params])
   const perms = await getMyPermissions()
-  const { id } = await params
   const {
     invoice: soldInvoiceId,
     action,
@@ -110,12 +109,21 @@ export default async function MemberProfilePage({
   const canPin = perms.includes('members.pin')
   const canInvite = perms.includes('members.app_invite')
   const canSeeAccess = canCards || canPin || canInvite
-  const [trackCheckOut, freezeEnabled] = await Promise.all([
-    getTrackCheckOut(staff.orgId),
-    getFreezeEnabled(staff.orgId),
-  ])
+  const today = todayInTimezone()
+
+  // Everything that needs only the id starts at once. What needs the member row
+  // (the photo, the phone the walk-in log matches on) chains off that one read,
+  // so it starts the moment the row lands instead of after the slowest query.
+  const memberPromise = getMember(id)
+  const memberExtrasPromise = memberPromise.then((row) =>
+    row
+      ? Promise.all([memberPhotoUrl(row.photo_path), loadMemberActivity(id, row.phone)])
+      : null
+  )
 
   const [
+    trackCheckOut,
+    freezeEnabled,
     overview,
     member,
     memberships,
@@ -131,9 +139,15 @@ export default async function MemberProfilePage({
     renewalRequests,
     pinStatus,
     freezes,
+    visitDays,
+    todayVisit,
+    scope,
+    memberExtras,
   ] = await Promise.all([
+    getTrackCheckOut(staff.orgId),
+    getFreezeEnabled(staff.orgId),
     getMemberOverview(id),
-    getMember(id),
+    memberPromise,
     listMembershipsForMember(id),
     listInvoicesForMember(id),
     listPaymentsForMember(id),
@@ -168,9 +182,15 @@ export default async function MemberProfilePage({
     canPin ? getMemberPinStatus(id).catch(() => null) : Promise.resolve(null),
     // Freeze history is a read-only tab; a failed read is an empty one.
     listFreezesForMember(id).catch(() => []),
+    // Twelve weeks, for the visit calendar and the weekly habit.
+    listVisitDays(id, addDays(today, -83)).catch(() => []),
+    latestVisitOn(id, today).catch(() => null),
+    resolveBranchScope({}, staff),
+    memberExtrasPromise,
   ])
 
-  if (!overview || !member) notFound()
+  if (!overview || !member || !memberExtras) notFound()
+  const [photoUrl, activityExtras] = memberExtras
 
   // Days the current membership may still freeze for (0 = no Freeze button),
   // from membership_freeze_allowance via the overview: the setting, the
@@ -198,21 +218,11 @@ export default async function MemberProfilePage({
     ? (invoices.find((row) => row.id === soldInvoiceId) ?? null)
     : null
 
-  const photoUrl = await memberPhotoUrl(member.photo_path)
-
   const branchNames = Object.fromEntries(branches.map((branch) => [branch.id, branch.name]))
   const left = overview.status === 'left'
   const archived = Boolean(member.archived_at)
-  const today = todayInTimezone()
-  const [visitDays, activityExtras] = await Promise.all([
-    // Twelve weeks, for the visit calendar and the weekly habit.
-    listVisitDays(id, addDays(today, -83)).catch(() => []),
-    loadMemberActivity(id, member.phone),
-  ])
   // The SIM's inbox and call log stay behind the Phone permission.
   const seesPhone = perms.includes('phone.view')
-  const todayVisit = await latestVisitOn(id, today).catch(() => null)
-  const scope = await resolveBranchScope({}, staff)
   // Payments are branch-scoped below owner, so another branch's member would
   // show a partial total.
   const seesAllPayments =

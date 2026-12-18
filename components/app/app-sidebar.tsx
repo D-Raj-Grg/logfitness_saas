@@ -3,6 +3,7 @@
 import { Dumbbell } from 'lucide-react'
 import Link from 'next/link'
 import { usePathname } from 'next/navigation'
+import { Suspense, use } from 'react'
 
 import { navItemsForPermissions, type NavItem } from '@/components/app/nav-items'
 import { UserMenu } from '@/components/app/user-menu'
@@ -31,15 +32,47 @@ const BADGE_NOUNS = {
   visitRequests: 'new app visit booking',
 } as const
 
+/** The generic mark, for a gym that has not uploaded a letterhead logo. */
+function DefaultMark() {
+  return (
+    <span className="flex aspect-square size-8 shrink-0 items-center justify-center rounded-lg bg-primary text-primary-foreground">
+      <Dumbbell className="size-4" />
+    </span>
+  )
+}
+
+/**
+ * The letterhead logo, on a white tile in both themes: logos are usually drawn
+ * dark-on-white, and a dark wordmark on the dark sidebar would vanish. Wider
+ * than square while the sidebar is open (most logos are wordmarks), square
+ * when it collapses to icons.
+ */
+function OrgMark({ logoUrl }: { logoUrl: Promise<string | null> }) {
+  const url = use(logoUrl)
+  if (!url) return <DefaultMark />
+  return (
+    <span className="flex h-8 w-14 shrink-0 items-center justify-center overflow-hidden rounded-lg bg-white p-0.5 ring-1 ring-sidebar-border group-data-[collapsible=icon]:w-8">
+      {/* eslint-disable-next-line @next/next/no-img-element -- public storage URL; next/image has no remotePatterns for this host */}
+      <img src={url} alt="" className="size-full object-contain" />
+    </span>
+  )
+}
+
 export function AppSidebar({
   staff,
   perms,
   badges,
+  logoUrl,
 }: {
   staff: CurrentStaff
   /** The viewer's resolved permission keys (getMyPermissions); they pick the links. */
   perms: Permissions
   badges?: SidebarBadges
+  /**
+   * Public URL of the letterhead logo, null when none is set. A promise so the
+   * layout never waits on it: the tile stays blank for the moment it takes.
+   */
+  logoUrl?: Promise<string | null>
 }) {
   const pathname = usePathname()
   const items = navItemsForPermissions(perms)
@@ -68,9 +101,21 @@ export function AppSidebar({
               onClick={closeOnMobile}
               render={<Link href="/" />}
             >
-              <span className="flex aspect-square size-8 items-center justify-center rounded-lg bg-primary text-primary-foreground">
-                <Dumbbell className="size-4" />
-              </span>
+              {logoUrl ? (
+                // A neutral tile while the logo resolves, so a gym with a logo
+                // does not see the dumbbell flash first. Logo-sized, so the
+                // name beside it does not jump when the logo lands; a gym with
+                // no logo sees it narrow to the square mark instead.
+                <Suspense
+                  fallback={
+                    <span className="h-8 w-14 shrink-0 rounded-lg bg-sidebar-accent group-data-[collapsible=icon]:w-8" />
+                  }
+                >
+                  <OrgMark logoUrl={logoUrl} />
+                </Suspense>
+              ) : (
+                <DefaultMark />
+              )}
               <span className="grid flex-1 text-left leading-tight">
                 <span className="truncate font-semibold">{staff.orgName}</span>
                 {/* The registered name, and only when it says something the

@@ -1965,6 +1965,21 @@ Order matters: the web code reads new columns, so the database goes first.
 - [ ] More than 500 waiting PIN texts would skew queue places (`pin_messages_waiting` returns the newest 500)
 - [ ] Owner checks the log signed in on the live site
 
+## Ship: Loading, announcements, visitors, app invite (built 2026-12-18, branch `feat/ui-perf-pass`)
+
+- [x] Phone: conversation click and tab switch show a skeleton at once; thread loads on its own
+- [x] Visitors: "Already members" tab replaces the banner + popup; matches drop off 14 days after joining
+- [x] Automatic message "Invite to member app", on by default; `20261218120000_auto_app_invite` applied, `auto_app_invite.sql` passed (rolled back)
+- [x] Announcements: table fits the screen, "More" shows the full message, message templates, dialogs never taller than the screen
+- [x] Gym logo in the sidebar; running-total compare charts on Revenue and Attendance
+- [x] Payments tabs + filters, check-in, cards, staff, member pages: instant pending state (`components/app/pending-nav.tsx`), skeletons matched, parallel reads
+- [x] "Not the same person" dismiss on Already members: `20261218130000_visitor_member_dismissals` applied (`visitor_member_dismissals` + `dismiss_visitor_member_match`, visitors.manage, audited, idempotent; per pair, also hides the "Already a member" badge), `visitor_member_dismissals.sql` passed (rolled back)
+- [ ] No undo for "Not the same person" yet (owner could delete the row via SQL only); Flutter staff app not wired to `dismiss_visitor_member_match` yet
+- [ ] Dashboard "Money this month" card onto the shared `period-compare-chart`
+- [ ] Already members: apply the 14-day window in SQL before DISTINCT ON (a same-name older member on a shared number can hide a new joiner)
+- [ ] Dialog close X scrolls away in long dialogs (needs inner scroll area in components/ui/dialog.tsx)
+- [ ] Owner checks every screen signed in on the live site
+
 ## Open questions (from the PRD)
 
 - [x] Which SMS/Viber gateway for Nepal, and cost per message at chain volume?
