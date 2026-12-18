@@ -35,11 +35,18 @@ export function PageHeadingSkeleton({ action = false }: { action?: boolean }) {
 
 /**
  * Mirrors `StatusTiles` -- same grid at every breakpoint, so the tiles do not
- * reflow when the snapshot arrives.
+ * reflow when the snapshot arrives. `columns` replaces the column classes for a
+ * tile row on a different grid (e.g. `sm:grid-cols-2 lg:grid-cols-4`).
  */
-export function StatusTilesSkeleton({ count = 5 }: { count?: number }) {
+export function StatusTilesSkeleton({
+  count = 5,
+  columns = 'sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5',
+}: {
+  count?: number
+  columns?: string
+}) {
   return (
-    <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5">
+    <div className={cn('grid gap-3', columns)}>
       {Array.from({ length: count }, (_, i) => (
         <Card key={i} className="h-full">
           <CardContent className="flex flex-col gap-1 py-3">

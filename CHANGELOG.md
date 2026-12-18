@@ -17,6 +17,14 @@ Two conventions worth knowing while reading:
 
 ---
 
+## 2026-12-18 — Faster-feeling screens, announcement templates, auto app invite
+
+- Phone, Payments, Visitors, Cards, Check-in, Staff and member pages answer a click at once: the tab or filter moves straight away and the body shows a skeleton until the server replies.
+- Visitors: an "Already members" tab replaces the banner and popup; a match drops off 14 days after the member joined.
+- Settings → Notifications: "Invite to member app" sends the app invite with a PIN to a new member, once. On by default.
+- Announcements: the table fits the screen with a "More" for long messages, the composer offers ready-made messages, and no dialog is taller than the screen.
+- The gym's logo shows in the sidebar; Revenue and Attendance compare the period with the one before.
+
 ## 2026-12-18 — Women Gate SMS no longer goes silent on low memory (fw 8266-1.3.2)
 
 - **Firmware (8266-1.3.2):** the SMS gateway needed a 20 KB free block before each server call. With the heap fragmented it skipped every call for 40 minutes without an error, so the console showed the SIM offline while the board page and the card sync looked fine. It now needs 17.5 KB in one block and 26 KB free (what TLS really takes). If it still has to wait 10 minutes, the board restarts itself when idle (door shut, no tap for 15 s, no SMS, USSD or call in flight, at least 15 min after boot). The board page shows the largest free block, a "SMS waiting: low memory" line and a note after such a restart; `/status.json` adds `max_block`, `heap_frag`, `boot_after_low_memory` and `sim.low_memory_wait_s`. Includes 8266-1.3.1. Flashed OTA 2026-12-18.

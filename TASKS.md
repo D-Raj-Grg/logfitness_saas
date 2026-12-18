@@ -1965,6 +1965,18 @@ Order matters: the web code reads new columns, so the database goes first.
 - [ ] More than 500 waiting PIN texts would skew queue places (`pin_messages_waiting` returns the newest 500)
 - [ ] Owner checks the log signed in on the live site
 
+## Ship: Loading, announcements, visitors, app invite (built 2026-12-18, branch `feat/ui-perf-pass`)
+
+- [x] Phone: conversation click and tab switch show a skeleton at once; thread loads on its own
+- [x] Visitors: "Already members" tab replaces the banner + popup; matches drop off 14 days after joining
+- [x] Automatic message "Invite to member app", on by default; `20261218120000_auto_app_invite` applied, `auto_app_invite.sql` passed (rolled back)
+- [x] Announcements: table fits the screen, "More" shows the full message, message templates, dialogs never taller than the screen
+- [x] Gym logo in the sidebar; running-total compare charts on Revenue and Attendance
+- [x] Payments tabs + filters, check-in, cards, staff, member pages: instant pending state (`components/app/pending-nav.tsx`), skeletons matched, parallel reads
+- [ ] "Not the same person" dismiss on Already members (needs a migration)
+- [ ] Dashboard "Money this month" card onto the shared `period-compare-chart`
+- [ ] Owner checks every screen signed in on the live site
+
 ## Open questions (from the PRD)
 
 - [x] Which SMS/Viber gateway for Nepal, and cost per message at chain volume?

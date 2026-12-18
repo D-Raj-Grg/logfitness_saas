@@ -2,6 +2,12 @@ import { Suspense } from 'react'
 
 import { CsvLink } from '@/components/reports/csv-link'
 import { PeriodPicker } from '@/components/reports/period-picker'
+import {
+  buildComparison,
+  compareSummary,
+  MAX_COMPARE_DAYS,
+  sumByDate,
+} from '@/components/reports/period-compare'
 import { spanDays } from '@/components/reports/revenue-movement-buckets'
 import { ReportBodySkeleton } from '@/components/reports/revenue-movement-plans-layout'
 import { RevenueSummary } from '@/components/reports/revenue-summary'
@@ -40,16 +46,47 @@ async function RevenueBody({
   const today = todayInTimezone()
   const upTo = period.to > today && period.from <= today ? today : period.to
   const days = spanDays(period.from, upTo)
-  const [rows, previous] = await Promise.all([
+  // The running-total comparison needs both periods day by day. A one-day
+  // range has no shape to compare, and a very long one is drawn by the
+  // net-by-week/month chart instead.
+  const compare = days >= 2 && days <= MAX_COMPARE_DAYS
+  const [rows, previous, currentDaily] = await Promise.all([
     revenueReport({ branchIds, from: period.from, to: period.to, groupBy: period.groupBy }),
-    // The same number of days just before, for the comparison on the first tile.
+    // The same number of days just before, for the comparison on the first tile
+    // and, by day, for the running-total chart.
     revenueReport({
       branchIds,
       from: addDays(period.from, -days),
       to: addDays(period.from, -1),
-      groupBy: 'month',
+      groupBy: compare ? 'day' : 'month',
     }),
+    // Already in hand when the table is by day; otherwise one more daily read,
+    // in parallel with the other two.
+    compare && period.groupBy !== 'day'
+      ? revenueReport({ branchIds, from: period.from, to: upTo, groupBy: 'day' })
+      : null,
   ])
+
+  const comparison = compare
+    ? (() => {
+        const built = buildComparison({
+          from: period.from,
+          days,
+          current: sumByDate(currentDaily ?? rows, (row) => row.period, (row) => row.net_paisa),
+          previous: sumByDate(previous, (row) => row.period, (row) => row.net_paisa),
+        })
+        return {
+          points: built.points,
+          days,
+          description: compareSummary({
+            ...built,
+            currentText: `${formatMoney(built.currentTotal)} net so far`,
+            previousText: formatMoney(built.previousTotal),
+            days,
+          }),
+        }
+      })()
+    : null
 
   const totals = rows.reduce(
     (acc, row) => ({
@@ -77,6 +114,7 @@ async function RevenueBody({
         rows={rows}
         previousNet={previous.reduce((sum, row) => sum + row.net_paisa, 0)}
         period={{ ...period, to: upTo }}
+        runningTotal={comparison}
       />
       <Table>
         <TableHeader>

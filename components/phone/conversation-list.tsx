@@ -1,18 +1,18 @@
-import Link from 'next/link'
-
+import { ConversationLink } from '@/components/phone/phone-panes'
 import { Avatar, AvatarFallback } from '@/components/ui/avatar'
 import type { PhoneConversation } from '@/lib/db/phone'
 import { formatMsisdn, nameInitials, phoneListTime, phoneThreadHref } from '@/lib/phone/format'
 import { cn } from '@/lib/utils'
 
-/** The left pane: one row per number, newest first. */
+/**
+ * The left pane: one row per number, newest first. The open row is lit by
+ * ConversationLink (inside PhonePanes), so a click shows at once.
+ */
 export function ConversationList({
   conversations,
-  activeMsisdn,
   search,
 }: {
   conversations: PhoneConversation[]
-  activeMsisdn: string | null
   search: string
 }) {
   if (conversations.length === 0) {
@@ -37,7 +37,6 @@ export function ConversationList({
       {conversations.map((item) => {
         const name = item.member_name ?? item.visitor_name
         const title = name ?? formatMsisdn(item.msisdn)
-        const active = item.msisdn === activeMsisdn
         const unread = item.unread > 0
         // Keep the current search when switching threads.
         const href = search
@@ -46,14 +45,12 @@ export function ConversationList({
 
         return (
           <li key={item.msisdn}>
-            <Link
+            <ConversationLink
+              msisdn={item.msisdn}
               href={href}
-              scroll={false}
-              aria-current={active ? 'page' : undefined}
               className={cn(
                 'flex items-start gap-3 border-b px-3 py-3 outline-none transition-colors',
-                'hover:bg-muted/60 focus-visible:bg-muted focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:ring-inset',
-                active && 'bg-muted'
+                'hover:bg-muted/60 focus-visible:bg-muted focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:ring-inset'
               )}
             >
               <Avatar>
@@ -112,7 +109,7 @@ export function ConversationList({
                   </div>
                 ) : null}
               </div>
-            </Link>
+            </ConversationLink>
           </li>
         )
       })}

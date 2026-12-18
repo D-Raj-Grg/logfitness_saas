@@ -1,6 +1,7 @@
 import Link from 'next/link'
 import { Suspense } from 'react'
 
+import { PendingContent, PendingLink, PendingNavScope } from '@/components/app/pending-nav'
 import { AttendanceLogTable } from '@/components/attendance/attendance-log-table'
 import { BranchPicker } from '@/components/attendance/branch-picker'
 import { DayRangePicker } from '@/components/attendance/day-range-picker'
@@ -28,10 +29,13 @@ export default async function AttendanceHistoryPage({
 }: {
   searchParams: Promise<Record<string, string | string[] | undefined>>
 }) {
-  const staff = await requirePermission('checkin.view')
-  const canOpenMember = (await getMyPermissions()).includes('members.view')
-  const params = await searchParams
-  const scope = await resolveBranchScope(params, staff)
+  const [staff, params] = await Promise.all([requirePermission('checkin.view'), searchParams])
+  const [perms, scope, trackCheckOut] = await Promise.all([
+    getMyPermissions(),
+    resolveBranchScope(params, staff),
+    getTrackCheckOut(staff.orgId),
+  ])
+  const canOpenMember = perms.includes('members.view')
 
   const today = todayInTimezone()
   const parsed = attendanceLogQuerySchema.safeParse({
@@ -48,8 +52,6 @@ export default async function AttendanceHistoryPage({
   const requestedPage = parsed.success ? parsed.data.page : 1
 
   const branchId = scope.options.length === 1 ? scope.options[0].id : scope.selectedId
-
-  const trackCheckOut = await getTrackCheckOut(staff.orgId)
 
   const log = await listAttendance({
     branchId: branchId ?? undefined,
@@ -77,90 +79,103 @@ export default async function AttendanceHistoryPage({
   }
 
   return (
-    <div className="flex flex-col gap-6">
-      <div className="flex flex-wrap items-end justify-between gap-4">
-        <div>
-          <Link
-            href="/check-in"
-            className="text-sm text-muted-foreground underline-offset-4 hover:text-foreground hover:underline print:hidden"
-          >
-            ← Back to check-in
-          </Link>
-          <h1 className="text-2xl font-semibold">Who came: {rangeLabel}</h1>
-          <p className="text-sm text-muted-foreground print:hidden">
-            {branchId ? `At ${scope.label}.` : 'Across every branch you cover.'} Click a name to open
-            the member.
-          </p>
+    <PendingNavScope>
+      <div className="flex flex-col gap-6">
+        <div className="flex flex-wrap items-end justify-between gap-4">
+          <div>
+            <Link
+              href="/check-in"
+              className="text-sm text-muted-foreground underline-offset-4 hover:text-foreground hover:underline print:hidden"
+            >
+              ← Back to check-in
+            </Link>
+            <h1 className="text-2xl font-semibold">Who came: {rangeLabel}</h1>
+            <p className="text-sm text-muted-foreground print:hidden">
+              {branchId ? `At ${scope.label}.` : 'Across every branch you cover.'} Click a name to open
+              the member.
+            </p>
+          </div>
+          {scope.canSwitch ? (
+            <Suspense>
+              <BranchPicker
+                branchId={branchId ?? null}
+                branches={scope.options}
+                allowAllBranches={scope.canSwitch}
+              />
+            </Suspense>
+          ) : null}
         </div>
-        {scope.canSwitch ? (
-          <Suspense>
-            <BranchPicker
-              branchId={branchId ?? null}
-              branches={scope.options}
-              allowAllBranches={scope.canSwitch}
+
+        <Suspense>
+          <DayRangePicker on={on} to={to} today={today} />
+        </Suspense>
+
+        {/* Dims on a date, branch or page change, from the click. */}
+        <PendingContent className="flex flex-col gap-6">
+          <div className="grid gap-3 sm:grid-cols-2">
+            <Card>
+              <CardContent className="flex flex-col gap-1 py-4">
+                <span className="text-xs font-medium tracking-wide text-muted-foreground uppercase">
+                  Check-ins
+                </span>
+                <span className="text-2xl font-semibold tabular-nums">{log.total}</span>
+              </CardContent>
+            </Card>
+            <Card>
+              <CardContent className="flex flex-col gap-1 py-4">
+                <span className="text-xs font-medium tracking-wide text-muted-foreground uppercase">
+                  Different members{pages > 1 ? ' on this page' : ''}
+                </span>
+                <span className="text-2xl font-semibold tabular-nums">{people}</span>
+              </CardContent>
+            </Card>
+          </div>
+
+          {log.rows.length === 0 ? (
+            <p className="rounded-lg border border-dashed p-8 text-center text-sm text-muted-foreground">
+              Nobody checked in {on === to ? `on ${formatDate(on)}` : `from ${formatDate(on)} to ${formatDate(to)}`}.
+            </p>
+          ) : (
+            <AttendanceLogTable
+              rows={log.rows}
+              showBranch={!branchId}
+              showDate={on !== to}
+              showOut={trackCheckOut}
+              canOpenMember={canOpenMember}
             />
-          </Suspense>
-        ) : null}
-      </div>
-
-      <Suspense>
-        <DayRangePicker on={on} to={to} today={today} />
-      </Suspense>
-
-      <div className="grid gap-3 sm:grid-cols-2">
-        <Card>
-          <CardContent className="flex flex-col gap-1 py-4">
-            <span className="text-xs font-medium tracking-wide text-muted-foreground uppercase">
-              Check-ins
-            </span>
-            <span className="text-2xl font-semibold tabular-nums">{log.total}</span>
-          </CardContent>
-        </Card>
-        <Card>
-          <CardContent className="flex flex-col gap-1 py-4">
-            <span className="text-xs font-medium tracking-wide text-muted-foreground uppercase">
-              Different members{pages > 1 ? ' on this page' : ''}
-            </span>
-            <span className="text-2xl font-semibold tabular-nums">{people}</span>
-          </CardContent>
-        </Card>
-      </div>
-
-      {log.rows.length === 0 ? (
-        <p className="rounded-lg border border-dashed p-8 text-center text-sm text-muted-foreground">
-          Nobody checked in {on === to ? `on ${formatDate(on)}` : `from ${formatDate(on)} to ${formatDate(to)}`}.
-        </p>
-      ) : (
-        <AttendanceLogTable
-          rows={log.rows}
-          showBranch={!branchId}
-          showDate={on !== to}
-          showOut={trackCheckOut}
-          canOpenMember={canOpenMember}
-        />
-      )}
-
-      {pages > 1 ? (
-        <div className="flex items-center justify-between text-sm print:hidden">
-          {page > 1 ? (
-            <Link href={pageHref(page - 1)} className="underline-offset-4 hover:underline">
-              ← Newer
-            </Link>
-          ) : (
-            <span />
           )}
-          <span className="text-muted-foreground">
-            Page {page} of {pages}
-          </span>
-          {page < pages ? (
-            <Link href={pageHref(page + 1)} className="underline-offset-4 hover:underline">
-              Older →
-            </Link>
-          ) : (
-            <span />
-          )}
-        </div>
-      ) : null}
-    </div>
+
+          {pages > 1 ? (
+            <div className="flex items-center justify-between text-sm print:hidden">
+              {page > 1 ? (
+                <PendingLink
+                  href={pageHref(page - 1)}
+                  scroll
+                  className="underline-offset-4 hover:underline"
+                >
+                  ← Newer
+                </PendingLink>
+              ) : (
+                <span />
+              )}
+              <span className="text-muted-foreground">
+                Page {page} of {pages}
+              </span>
+              {page < pages ? (
+                <PendingLink
+                  href={pageHref(page + 1)}
+                  scroll
+                  className="underline-offset-4 hover:underline"
+                >
+                  Older →
+                </PendingLink>
+              ) : (
+                <span />
+              )}
+            </div>
+          ) : null}
+        </PendingContent>
+      </div>
+    </PendingNavScope>
   )
 }

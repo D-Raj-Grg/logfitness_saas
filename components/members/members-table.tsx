@@ -1,6 +1,7 @@
 import Link from 'next/link'
 import { ArrowDown, ArrowUp, ChevronsUpDown } from 'lucide-react'
 
+import { PendingLink } from '@/components/app/pending-nav'
 import { MemberPhoto } from '@/components/members/member-photo'
 import { MemberRowActions } from '@/components/members/member-row-actions'
 import { MemberStatusBadge } from '@/components/members/member-status-badge'
@@ -72,8 +73,11 @@ function SortHeader({
   const active = sort === column
   const Icon = !active ? ChevronsUpDown : dir === 'asc' ? ArrowUp : ArrowDown
   return (
-    <Link
+    // Inside the list's <SearchScope>, so the rows swap to their skeleton on
+    // the click instead of sitting there until the server answers.
+    <PendingLink
       href={sortHref(column, sort, dir, params)}
+      scroll
       aria-label={`Sort by ${label}`}
       className={cn(
         'inline-flex items-center gap-1 rounded-sm underline-offset-4 hover:underline',
@@ -82,7 +86,7 @@ function SortHeader({
     >
       {label}
       <Icon className="size-3.5" aria-hidden />
-    </Link>
+    </PendingLink>
   )
 }
 

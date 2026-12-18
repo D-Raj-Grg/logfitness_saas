@@ -1,7 +1,9 @@
 'use client'
 
-import { usePathname, useRouter, useSearchParams } from 'next/navigation'
+import { useOptimistic } from 'react'
 
+import { usePendingNav } from '@/components/app/pending-nav'
+import { Spinner } from '@/components/app/spinner'
 import { Label } from '@/components/ui/label'
 import {
   Select,
@@ -29,27 +31,26 @@ export function BranchPicker({
   branches: Branch[]
   allowAllBranches: boolean
 }) {
-  const router = useRouter()
-  const pathname = usePathname()
-  const searchParams = useSearchParams()
+  const { pending, setParams } = usePendingNav()
+  const [shownId, setShownId] = useOptimistic(branchId)
 
   function choose(value: string) {
-    const params = new URLSearchParams(searchParams.toString())
-    if (value === ALL) params.delete('branch')
-    else params.set('branch', value)
-    const query = params.toString()
-    router.replace(query ? `${pathname}?${query}` : pathname)
+    const next = value === ALL ? null : value
+    setParams({ branch: next }, { replace: true, scroll: true, optimistic: () => setShownId(next) })
   }
 
-  const branchName = branchId
-    ? (branches.find((branch) => branch.id === branchId)?.name ?? 'Branch')
+  const branchName = shownId
+    ? (branches.find((branch) => branch.id === shownId)?.name ?? 'Branch')
     : 'All branches'
 
   return (
     <div className="flex flex-col gap-2">
-      <Label htmlFor="check-in-branch">Branch</Label>
+      <Label htmlFor="check-in-branch">
+        Branch
+        {pending ? <Spinner label="Loading" className="size-3.5" /> : null}
+      </Label>
       <Select
-        value={branchId ?? ALL}
+        value={shownId ?? ALL}
         onValueChange={(value) => choose(String(value))}
       >
         <SelectTrigger id="check-in-branch" className="w-56">

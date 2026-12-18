@@ -4,6 +4,7 @@ import { Fragment } from 'react'
 
 import { MessageStatus } from '@/components/phone/message-status'
 import { MarkThreadRead, ThreadScroll } from '@/components/phone/phone-effects'
+import { ThreadBackLink } from '@/components/phone/phone-panes'
 import { ThreadComposer } from '@/components/phone/thread-composer'
 import { Avatar, AvatarFallback } from '@/components/ui/avatar'
 import { Badge } from '@/components/ui/badge'
@@ -113,7 +114,7 @@ export function ThreadView({
           variant="ghost"
           size="icon-sm"
           className="md:hidden"
-          render={<Link href="/phone" scroll={false} />}
+          render={<ThreadBackLink href="/phone" />}
           aria-label="Back to conversations"
         >
           <ArrowLeft aria-hidden />

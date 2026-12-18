@@ -6,6 +6,8 @@ import {
   chartGrouping,
   spanDays,
 } from '@/components/reports/revenue-movement-buckets'
+import { PeriodCompareChart } from '@/components/reports/period-compare-chart-lazy'
+import type { ComparePoint } from '@/components/reports/period-compare-chart'
 import { ReportPanel, TILE_GRID } from '@/components/reports/revenue-movement-plans-layout'
 import { RevenueNetChart } from '@/components/reports/revenue-net-chart-lazy'
 import type { revenueReport } from '@/lib/db/reports'
@@ -30,11 +32,14 @@ export function RevenueSummary({
   rows,
   previousNet,
   period,
+  runningTotal,
 }: {
   rows: Row[]
   /** Net for the equally long stretch just before this one. */
   previousNet: number
   period: ResolvedPeriod
+  /** Running net against the previous period, by day; null when the range is too short or long. */
+  runningTotal?: { points: ComparePoint[]; days: number; description: string } | null
 }) {
   const days = spanDays(period.from, period.to)
   const net = rows.reduce((sum, row) => sum + row.net_paisa, 0)
@@ -92,6 +97,17 @@ export function RevenueSummary({
           hint={methods[0]?.hint ? `${methods[0].hint} of net` : undefined}
         />
       </div>
+
+      {runningTotal ? (
+        <ReportPanel title="Running net against the period before" description={runningTotal.description}>
+          <PeriodCompareChart
+            points={runningTotal.points}
+            unit="money"
+            currentLabel="This period"
+            previousLabel={`Previous ${runningTotal.days} days`}
+          />
+        </ReportPanel>
+      ) : null}
 
       <ReportPanel
         title={`Net collected by ${group}`}

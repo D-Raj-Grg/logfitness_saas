@@ -2,6 +2,7 @@ import Link from 'next/link'
 import { Suspense } from 'react'
 import { Printer } from 'lucide-react'
 
+import { PendingContent, PendingLink, PendingNavScope } from '@/components/app/pending-nav'
 import { DayRangePicker } from '@/components/attendance/day-range-picker'
 import type { HistoryTab } from '@/components/members/history-tab'
 import { Badge } from '@/components/ui/badge'
@@ -127,9 +128,9 @@ function AttendancePager({
   return (
     <div className="flex items-center justify-between text-sm">
       {page > 1 ? (
-        <Link href={href(page - 1)} className="underline-offset-4 hover:underline">
+        <PendingLink href={href(page - 1)} scroll className="underline-offset-4 hover:underline">
           ← Newer
-        </Link>
+        </PendingLink>
       ) : (
         <span />
       )}
@@ -137,9 +138,9 @@ function AttendancePager({
         Page {page} of {pages}
       </span>
       {page < pages ? (
-        <Link href={href(page + 1)} className="underline-offset-4 hover:underline">
+        <PendingLink href={href(page + 1)} scroll className="underline-offset-4 hover:underline">
           Older →
-        </Link>
+        </PendingLink>
       ) : (
         <span />
       )}
@@ -465,128 +466,134 @@ export function MemberHistoryTabs({
       </TabsContent>
 
       <TabsContent value="attendance">
-        <div className="flex flex-col gap-4">
-          <Suspense>
-            <DayRangePicker
-              on={attendanceFrom ?? today}
-              to={attendanceTo ?? today}
-              today={today}
-              params={{
-                on: 'att_from',
-                to: 'att_to',
-                page: 'att_page',
-                fixed: { tab: 'attendance' },
-              }}
-            />
-          </Suspense>
+        {/* Its own scope: a new date range or page dims the visits in place
+            from the click instead of the old list sitting there unchanged. */}
+        <PendingNavScope>
+          <div className="flex flex-col gap-4">
+            <Suspense>
+              <DayRangePicker
+                on={attendanceFrom ?? today}
+                to={attendanceTo ?? today}
+                today={today}
+                params={{
+                  on: 'att_from',
+                  to: 'att_to',
+                  page: 'att_page',
+                  fixed: { tab: 'attendance' },
+                }}
+              />
+            </Suspense>
 
-          <p className="text-sm text-muted-foreground">
-            {attendanceFrom && attendanceTo ? (
-              <>
-                <span className="font-medium text-foreground tabular-nums">
-                  {attendanceMatches}
-                </span>{' '}
-                {attendanceMatches === 1 ? 'visit' : 'visits'}{' '}
-                {attendanceFrom === attendanceTo
-                  ? `on ${formatDate(attendanceFrom)}`
-                  : `between ${formatDate(attendanceFrom)} and ${formatDate(attendanceTo)}`}
-                . {attendanceTotal} in total.{' '}
-                <Link
-                  href={`/members/${memberId}?tab=attendance`}
-                  className="underline-offset-4 hover:underline"
-                >
-                  Show all
-                </Link>
-              </>
-            ) : (
-              <>
-                <span className="font-medium text-foreground tabular-nums">
-                  {attendanceTotal}
-                </span>{' '}
-                {attendanceTotal === 1 ? 'visit' : 'visits'} in total. Pick dates to narrow it
-                down.
-              </>
-            )}
-          </p>
+            <PendingContent className="flex flex-col gap-4">
+              <p className="text-sm text-muted-foreground">
+                {attendanceFrom && attendanceTo ? (
+                  <>
+                    <span className="font-medium text-foreground tabular-nums">
+                      {attendanceMatches}
+                    </span>{' '}
+                    {attendanceMatches === 1 ? 'visit' : 'visits'}{' '}
+                    {attendanceFrom === attendanceTo
+                      ? `on ${formatDate(attendanceFrom)}`
+                      : `between ${formatDate(attendanceFrom)} and ${formatDate(attendanceTo)}`}
+                    . {attendanceTotal} in total.{' '}
+                    <PendingLink
+                      href={`/members/${memberId}?tab=attendance`}
+                      className="underline-offset-4 hover:underline"
+                    >
+                      Show all
+                    </PendingLink>
+                  </>
+                ) : (
+                  <>
+                    <span className="font-medium text-foreground tabular-nums">
+                      {attendanceTotal}
+                    </span>{' '}
+                    {attendanceTotal === 1 ? 'visit' : 'visits'} in total. Pick dates to narrow it
+                    down.
+                  </>
+                )}
+              </p>
 
-          {attendance.length === 0 ? (
-            <EmptyTab>
-              {attendanceFrom
-                ? 'No check-ins in these dates. Try a wider range.'
-                : 'No check-ins recorded yet.'}
-            </EmptyTab>
-          ) : (
-          <div className="overflow-x-auto rounded-lg border">
-            <Table>
-              <TableHeader>
-                <TableRow>
-                  <TableHead>Date</TableHead>
-                  <TableHead>In</TableHead>
-                  {trackCheckOut ? <TableHead>Out</TableHead> : null}
-                  {trackCheckOut ? <TableHead>Duration</TableHead> : null}
-                  <TableHead>Branch</TableHead>
-                  <TableHead>Method</TableHead>
-                  <TableHead>Checked in by</TableHead>
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {attendance.map((row) => {
-                  const minutes = minutesIn(row)
-                  return (
-                    <TableRow key={row.id}>
-                      <TableCell className="whitespace-nowrap">
-                        {formatDate(row.attended_on)}
-                        {row.is_override ? (
-                          <span className="mt-1 block">
-                            <Badge variant="secondary">Override</Badge>
-                            {row.override_reason ? (
-                              <span className="block text-xs text-muted-foreground">
-                                {row.override_reason}
+              {attendance.length === 0 ? (
+                <EmptyTab>
+                  {attendanceFrom
+                    ? 'No check-ins in these dates. Try a wider range.'
+                    : 'No check-ins recorded yet.'}
+                </EmptyTab>
+              ) : (
+              <div className="overflow-x-auto rounded-lg border">
+                <Table>
+                  <TableHeader>
+                    <TableRow>
+                      <TableHead>Date</TableHead>
+                      <TableHead>In</TableHead>
+                      {trackCheckOut ? <TableHead>Out</TableHead> : null}
+                      {trackCheckOut ? <TableHead>Duration</TableHead> : null}
+                      <TableHead>Branch</TableHead>
+                      <TableHead>Method</TableHead>
+                      <TableHead>Checked in by</TableHead>
+                    </TableRow>
+                  </TableHeader>
+                  <TableBody>
+                    {attendance.map((row) => {
+                      const minutes = minutesIn(row)
+                      return (
+                        <TableRow key={row.id}>
+                          <TableCell className="whitespace-nowrap">
+                            {formatDate(row.attended_on)}
+                            {row.is_override ? (
+                              <span className="mt-1 block">
+                                <Badge variant="secondary">Override</Badge>
+                                {row.override_reason ? (
+                                  <span className="block text-xs text-muted-foreground">
+                                    {row.override_reason}
+                                  </span>
+                                ) : null}
                               </span>
                             ) : null}
-                          </span>
-                        ) : null}
-                      </TableCell>
-                      <TableCell className="whitespace-nowrap tabular-nums">
-                        {formatTime(row.checked_in_at)}
-                      </TableCell>
-                      {trackCheckOut ? (
-                        <TableCell className="whitespace-nowrap tabular-nums text-muted-foreground">
-                          {row.checked_out_at ? formatTime(row.checked_out_at) : '--'}
-                        </TableCell>
-                      ) : null}
-                      {trackCheckOut ? (
-                        <TableCell className="whitespace-nowrap tabular-nums">
-                          {minutes === null ? (
-                            <span className="text-muted-foreground">In the gym</span>
-                          ) : (
-                            formatMinutesIn(minutes)
-                          )}
-                        </TableCell>
-                      ) : null}
-                      <TableCell className="text-muted-foreground">{row.branch_name}</TableCell>
-                      <TableCell>{ATTENDANCE_METHOD_LABELS[row.method]}</TableCell>
-                      <TableCell className="text-muted-foreground">
-                        {attendanceActorLabel(row)}
-                      </TableCell>
-                    </TableRow>
-                  )
-                })}
-              </TableBody>
-            </Table>
-          </div>
-          )}
+                          </TableCell>
+                          <TableCell className="whitespace-nowrap tabular-nums">
+                            {formatTime(row.checked_in_at)}
+                          </TableCell>
+                          {trackCheckOut ? (
+                            <TableCell className="whitespace-nowrap tabular-nums text-muted-foreground">
+                              {row.checked_out_at ? formatTime(row.checked_out_at) : '--'}
+                            </TableCell>
+                          ) : null}
+                          {trackCheckOut ? (
+                            <TableCell className="whitespace-nowrap tabular-nums">
+                              {minutes === null ? (
+                                <span className="text-muted-foreground">In the gym</span>
+                              ) : (
+                                formatMinutesIn(minutes)
+                              )}
+                            </TableCell>
+                          ) : null}
+                          <TableCell className="text-muted-foreground">{row.branch_name}</TableCell>
+                          <TableCell>{ATTENDANCE_METHOD_LABELS[row.method]}</TableCell>
+                          <TableCell className="text-muted-foreground">
+                            {attendanceActorLabel(row)}
+                          </TableCell>
+                        </TableRow>
+                      )
+                    })}
+                  </TableBody>
+                </Table>
+              </div>
+              )}
 
-          {attendanceMatches > attendancePageSize ? (
-            <AttendancePager
-              memberId={memberId}
-              page={attendancePage}
-              pages={Math.ceil(attendanceMatches / attendancePageSize)}
-              from={attendanceFrom}
-              to={attendanceTo}
-            />
-          ) : null}
-        </div>
+              {attendanceMatches > attendancePageSize ? (
+                <AttendancePager
+                  memberId={memberId}
+                  page={attendancePage}
+                  pages={Math.ceil(attendanceMatches / attendancePageSize)}
+                  from={attendanceFrom}
+                  to={attendanceTo}
+                />
+              ) : null}
+            </PendingContent>
+          </div>
+        </PendingNavScope>
       </TabsContent>
 
       <TabsContent value="messages">

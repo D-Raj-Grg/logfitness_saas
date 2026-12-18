@@ -18,9 +18,24 @@ import { phoneUnreadCounts } from '@/lib/db/phone'
 import { countPendingPinResetRequests } from '@/lib/db/pin-reset-requests'
 import { countPendingRenewalRequests } from '@/lib/db/renewal-requests'
 import { countNewAppBookings } from '@/lib/db/visitors'
+import { orgLogoUrl } from '@/lib/org-logo'
 import { getMyPermissions, type Permissions } from '@/lib/permissions'
 import { canUsePhone, canViewMembers } from '@/lib/roles'
 import { resolveBranchScope } from '@/lib/scope'
+import { createClient } from '@/lib/supabase/server'
+
+/**
+ * The letterhead logo for the sidebar's top-left mark. Returned as a promise
+ * and never awaited here: the sidebar shows a blank tile until it lands, so
+ * this one-row read never holds up the shell. A failure falls back to the
+ * generic mark.
+ */
+function sidebarLogoUrl(orgId: string): Promise<string | null> {
+  return createClient()
+    .then((supabase) => supabase.from('orgs').select('logo_path').eq('id', orgId).maybeSingle())
+    .then(({ data }) => orgLogoUrl(data?.logo_path ?? null))
+    .catch(() => null)
+}
 
 /**
  * The switcher's options cost a branches query, and the shell has nothing to do
@@ -43,7 +58,15 @@ async function BranchSwitcherSlot({ staff }: { staff: CurrentStaff }) {
  * other list. A failed count shows no badge rather than taking the navigation
  * down.
  */
-async function AppSidebarSlot({ staff, perms }: { staff: CurrentStaff; perms: Permissions }) {
+async function AppSidebarSlot({
+  staff,
+  perms,
+  logoUrl,
+}: {
+  staff: CurrentStaff
+  perms: Permissions
+  logoUrl: Promise<string | null>
+}) {
   const scope = await resolveBranchScope({}, staff)
   // Phone needs phone.view (owner and managers at most); the RPC refuses everyone else.
   const [renewals, pinResets, visitRequests, phone] = await Promise.all([
@@ -58,7 +81,14 @@ async function AppSidebarSlot({ staff, perms }: { staff: CurrentStaff; perms: Pe
   ])
   // Both kinds of member request live on /members/requests; one badge sums them.
   const renewalRequests = renewals + pinResets
-  return <AppSidebar staff={staff} perms={perms} badges={{ renewalRequests, visitRequests, phone }} />
+  return (
+    <AppSidebar
+      staff={staff}
+      perms={perms}
+      logoUrl={logoUrl}
+      badges={{ renewalRequests, visitRequests, phone }}
+    />
+  )
 }
 
 export default async function AppLayout({
@@ -71,6 +101,7 @@ export default async function AppLayout({
   // available, so the decision has to happen before the first flush.
   // getCurrentStaff is React.cache'd, so the pages below reuse this result.
   const [staff, perms] = await Promise.all([requireStaff(), getMyPermissions()])
+  const logoUrl = sidebarLogoUrl(staff.orgId)
 
   return (
     <SidebarProvider>
@@ -81,11 +112,11 @@ export default async function AppLayout({
           left. */}
       <div className="print:hidden">
         {canViewMembers(perms) ? (
-          <Suspense fallback={<AppSidebar staff={staff} perms={perms} />}>
-            <AppSidebarSlot staff={staff} perms={perms} />
+          <Suspense fallback={<AppSidebar staff={staff} perms={perms} logoUrl={logoUrl} />}>
+            <AppSidebarSlot staff={staff} perms={perms} logoUrl={logoUrl} />
           </Suspense>
         ) : (
-          <AppSidebar staff={staff} perms={perms} />
+          <AppSidebar staff={staff} perms={perms} logoUrl={logoUrl} />
         )}
       </div>
       {canViewMembers(perms) ? <RenewalLiveAlerts /> : null}

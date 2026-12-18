@@ -1,6 +1,7 @@
 import Link from 'next/link'
 import { Suspense, type ReactNode } from 'react'
 
+import { PendingLink } from '@/components/app/pending-nav'
 import { StatTile } from '@/components/app/stat-tile'
 import { AttendanceLogTable } from '@/components/attendance/attendance-log-table'
 import { DayRangePicker } from '@/components/attendance/day-range-picker'
@@ -52,9 +53,9 @@ function Pager({
   return (
     <div className="flex items-center justify-between text-sm print:hidden">
       {page > 1 ? (
-        <Link href={hrefFor(page - 1)} className="underline-offset-4 hover:underline">
+        <PendingLink href={hrefFor(page - 1)} scroll className="underline-offset-4 hover:underline">
           ← Newer
-        </Link>
+        </PendingLink>
       ) : (
         <span />
       )}
@@ -62,9 +63,9 @@ function Pager({
         Page {page} of {pages}
       </span>
       {page < pages ? (
-        <Link href={hrefFor(page + 1)} className="underline-offset-4 hover:underline">
+        <PendingLink href={hrefFor(page + 1)} scroll className="underline-offset-4 hover:underline">
           Older →
-        </Link>
+        </PendingLink>
       ) : (
         <span />
       )}

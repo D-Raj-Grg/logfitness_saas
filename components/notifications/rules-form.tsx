@@ -61,6 +61,11 @@ function ruleCopy(rule: NotificationRuleRow): { title: string; when: string } {
         title: 'Birthday wish',
         when: 'Sent on the member’s birthday.',
       }
+    case 'app_invite':
+      return {
+        title: 'Invite to member app',
+        when: 'Sends the member app invite with their PIN when someone joins. Never sent to anyone already invited or using the app.',
+      }
     case 'visitor_welcome':
       return {
         title: 'Visitor welcome',
@@ -92,6 +97,11 @@ const GROUPS: { title: string; description: string; events: string[] }[] = [
     title: 'New and returning members',
     description: 'Greet people when they join, renew or have a birthday.',
     events: ['member_welcome', 'membership_renewed', 'birthday_greeting'],
+  },
+  {
+    title: 'Member app',
+    description: 'Get new members signed in to the app.',
+    events: ['app_invite'],
   },
   {
     title: 'Visitors',
@@ -208,6 +218,7 @@ function RuleRow({ rule }: { rule: NotificationRuleRow }) {
   const isImmediate =
     rule.event === 'visitor_welcome' ||
     rule.event === 'member_welcome' ||
+    rule.event === 'app_invite' ||
     rule.event === 'payment_received' ||
     rule.event === 'dues_cleared' ||
     rule.event === 'membership_renewed'

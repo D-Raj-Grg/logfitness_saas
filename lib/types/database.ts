@@ -4265,6 +4265,7 @@ export type Database = {
           period: string
         }[]
       }
+      auto_app_invite: { Args: { p_member_id: string }; Returns: boolean }
       book_class_session: {
         Args: { p_member_id?: string; p_session_id: string }
         Returns: Json

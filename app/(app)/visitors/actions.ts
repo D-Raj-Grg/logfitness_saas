@@ -366,7 +366,7 @@ export async function linkVisitorMembers(
 
   revalidatePath('/visitors')
   revalidatePath('/')
-  if (linked === 0) return { error: 'Those matches have changed. Close and review again.' }
+  if (linked === 0) return { error: 'Those matches have changed. Check the list again.' }
   return { success: `${linked} marked as joined.` }
 }
 

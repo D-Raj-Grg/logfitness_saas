@@ -1,7 +1,9 @@
 'use client'
 
-import { usePathname, useRouter, useSearchParams } from 'next/navigation'
+import { useOptimistic } from 'react'
 
+import { usePendingNav } from '@/components/app/pending-nav'
+import { Spinner } from '@/components/app/spinner'
 import { ARREARS_BUCKETS, type ArrearsBucket } from '@/components/payments/arrears-buckets'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -28,9 +30,23 @@ const QUICK_RANGES = [
 
 type Branch = { id: string; name: string }
 
+/** What the controls show: the server's values, or the click in flight. */
+type Shown = {
+  view: PaymentsView
+  on: string
+  to: string
+  branchId: string | null
+  bucket: ArrearsBucket | null
+}
+
 /**
  * Every filter lives in the URL so a sheet can be bookmarked, printed, or
  * handed to the next shift as a link. The page re-fetches on navigation.
+ *
+ * Every change runs in the page's <PendingNavScope> transition: the controls
+ * show the new value on the click (useOptimistic) and the sheet below swaps to
+ * its skeleton until the server answers, instead of the old screen sitting
+ * there looking like the click was missed.
  */
 export function PaymentsFilters({
   view,
@@ -53,43 +69,57 @@ export function PaymentsFilters({
   branches: Branch[]
   allowAllBranches: boolean
 }) {
-  const router = useRouter()
-  const pathname = usePathname()
-  const searchParams = useSearchParams()
+  const [shown, setShown] = useOptimistic<Shown, Partial<Shown>>(
+    { view, on, to, branchId, bucket },
+    (current, changes) => ({ ...current, ...changes })
+  )
+  const { pending, setParams } = usePendingNav()
 
-  function navigate(changes: Record<string, string | null>) {
-    const params = new URLSearchParams(searchParams.toString())
+  function navigate(changes: Record<string, string | null>, optimistic: Partial<Shown>) {
+    const cleaned: Record<string, string | null> = {}
     for (const [key, value] of Object.entries(changes)) {
-      if (value === null || value === '' || value === ALL) params.delete(key)
-      else params.set(key, value)
+      cleaned[key] = value === ALL ? null : value
     }
-    router.push(`${pathname}?${params.toString()}`)
+    setParams(cleaned, { scroll: true, optimistic: () => setShown(optimistic) })
   }
 
-  const branchName = branchId
-    ? (branches.find((branch) => branch.id === branchId)?.name ?? 'Branch')
+  const branchName = shown.branchId
+    ? (branches.find((branch) => branch.id === shown.branchId)?.name ?? 'Branch')
     : 'All branches'
 
   return (
     <div className="flex flex-col gap-4 print:hidden">
-      <Tabs value={view} onValueChange={(value) => navigate({ view: String(value) })}>
-        <TabsList>
-          <TabsTrigger value="collection">Daily collection</TabsTrigger>
-          <TabsTrigger value="arrears">Arrears</TabsTrigger>
-        </TabsList>
-      </Tabs>
+      <div className="flex items-center gap-3">
+        <Tabs
+          value={shown.view}
+          onValueChange={(value) => {
+            const next: PaymentsView = value === 'arrears' ? 'arrears' : 'collection'
+            if (next !== shown.view) navigate({ view: next }, { view: next })
+          }}
+        >
+          <TabsList>
+            <TabsTrigger value="collection">Daily collection</TabsTrigger>
+            <TabsTrigger value="arrears">Arrears</TabsTrigger>
+          </TabsList>
+        </Tabs>
+        {pending ? <Spinner label="Loading" /> : null}
+      </div>
 
       <div className="flex flex-wrap items-end gap-4">
-        {view === 'collection' ? (
+        {shown.view === 'collection' ? (
           <>
             <div className="flex flex-col gap-2">
               <Label htmlFor="collection-date">From</Label>
               <Input
                 id="collection-date"
                 type="date"
-                value={on}
-                max={to}
-                onChange={(event) => navigate({ on: event.target.value })}
+                value={shown.on}
+                max={shown.to}
+                onChange={(event) => {
+                  // A cleared field reads as today, as it does on the server.
+                  const value = event.target.value
+                  navigate({ on: value }, { on: value || today })
+                }}
                 className="w-44"
               />
             </div>
@@ -98,9 +128,12 @@ export function PaymentsFilters({
               <Input
                 id="collection-date-to"
                 type="date"
-                value={to}
-                min={on}
-                onChange={(event) => navigate({ to: event.target.value })}
+                value={shown.to}
+                min={shown.on}
+                onChange={(event) => {
+                  const value = event.target.value
+                  navigate({ to: value }, { to: value || shown.on })
+                }}
                 className="w-44"
               />
             </div>
@@ -113,7 +146,11 @@ export function PaymentsFilters({
                   size="sm"
                   onClick={() => {
                     const end = today
-                    navigate({ on: addDays(end, -(range.days - 1)), to: range.days === 1 ? null : end })
+                    const start = addDays(end, -(range.days - 1))
+                    navigate(
+                      { on: start, to: range.days === 1 ? null : end },
+                      { on: start, to: end }
+                    )
                   }}
                 >
                   {range.label}
@@ -126,8 +163,11 @@ export function PaymentsFilters({
         <div className="flex flex-col gap-2">
           <Label htmlFor="payments-branch">Branch</Label>
           <Select
-            value={branchId ?? ALL}
-            onValueChange={(value) => navigate({ branch: String(value) })}
+            value={shown.branchId ?? ALL}
+            onValueChange={(value) => {
+              const next = String(value)
+              navigate({ branch: next }, { branchId: next === ALL ? null : next })
+            }}
           >
             <SelectTrigger id="payments-branch" className="w-56">
               <SelectValue>{branchName}</SelectValue>
@@ -143,15 +183,21 @@ export function PaymentsFilters({
           </Select>
         </div>
 
-        {view === 'arrears' ? (
+        {shown.view === 'arrears' ? (
           <div className="flex flex-col gap-2">
             <Label htmlFor="arrears-bucket">Age</Label>
             <Select
-              value={bucket ?? ALL}
-              onValueChange={(value) => navigate({ bucket: String(value) })}
+              value={shown.bucket ?? ALL}
+              onValueChange={(value) => {
+                const next = String(value)
+                navigate(
+                  { bucket: next },
+                  { bucket: next === ALL ? null : (next as ArrearsBucket) }
+                )
+              }}
             >
               <SelectTrigger id="arrears-bucket" className="w-40">
-                <SelectValue>{bucket ? `${bucket} days` : 'Any age'}</SelectValue>
+                <SelectValue>{shown.bucket ? `${shown.bucket} days` : 'Any age'}</SelectValue>
               </SelectTrigger>
               <SelectContent>
                 <SelectItem value={ALL}>Any age</SelectItem>

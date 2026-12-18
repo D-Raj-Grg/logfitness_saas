@@ -4,6 +4,7 @@ import { Search } from 'lucide-react'
 import { usePathname, useRouter, useSearchParams } from 'next/navigation'
 import { createContext, useContext, useEffect, useRef, useState, useTransition } from 'react'
 
+import { PendingNavContext } from '@/components/app/pending-nav'
 import { Spinner } from '@/components/app/spinner'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
@@ -67,9 +68,13 @@ export function SearchScope({ children }: { children: React.ReactNode }) {
     })
   }
 
+  // Shared with <PendingLink> / usePendingNav(), so a pager or sort link inside
+  // the scope runs in this transition and <SearchResults> covers it too.
   return (
     <ScopeContext.Provider value={{ navigate, pending, busy: pending || typing, setTyping }}>
-      {children}
+      <PendingNavContext.Provider value={{ pending, start: startTransition }}>
+        {children}
+      </PendingNavContext.Provider>
     </ScopeContext.Provider>
   )
 }
