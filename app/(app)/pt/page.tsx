@@ -12,6 +12,7 @@ import {
 import { requirePermission } from '@/lib/auth'
 import { listPtSessions, listPtTrainers } from '@/lib/db/pt'
 import { formatDateTime } from '@/lib/format'
+import { getMyPermissions } from '@/lib/permissions'
 
 import { bookPtAction, cancelPtAction, completePtAction } from './actions'
 
@@ -27,7 +28,10 @@ export default async function PtPage({
   const error = typeof params.error === 'string' ? params.error : null
 
   const branchIds = staff.role === 'owner' ? null : staff.branchIds
-  const canComplete = staff.role !== 'front_desk'
+  // Owners and managers complete anyone's session; whoever else trains, their own.
+  const perms = await getMyPermissions()
+  const senior = staff.role === 'owner' || staff.role === 'manager'
+  const trains = staff.role === 'trainer' || perms.includes('trainer_sessions.view')
 
   const [sessions, trainers] = await Promise.all([
     listPtSessions({
@@ -132,7 +136,7 @@ export default async function PtPage({
                 <TableCell className="text-right">
                   {session.status === 'scheduled' ? (
                     <div className="flex justify-end gap-2">
-                      {canComplete ? (
+                      {senior || (trains && session.trainer_id === staff.staffId) ? (
                         <form action={completePtAction}>
                           <input type="hidden" name="id" value={session.id} />
                           <Button type="submit" size="sm">Complete</Button>

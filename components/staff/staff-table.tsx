@@ -10,6 +10,7 @@ import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { EditStaffDialog } from '@/components/staff/edit-staff-dialog'
 import { ResetPasswordDialog } from '@/components/staff/reset-password-dialog'
+import { MoveToTrashButton, TrashRowActions } from '@/components/staff/staff-trash-actions'
 import {
   Table,
   TableBody,
@@ -28,15 +29,17 @@ export type StaffListRow = {
   email: string
   phone: string | null
   role: StaffRole
-  /** The role they hold (built-in or custom); `role` is its base role. */
+  /** The role they hold (built-in or custom); `role` is its access level. */
   role_id: string | null
   branch_ids: string[]
   status: 'invited' | 'active' | 'inactive'
   accepted_at: string | null
+  /** Set when they are in the trash. */
+  deleted_at: string | null
 }
 
 export const STATUS_LABELS: Record<StaffListRow['status'], string> = {
-  invited: 'Awaiting signup',
+  invited: 'Invited',
   active: 'Active',
   inactive: 'Deactivated',
 }
@@ -70,6 +73,28 @@ export function StatusToggle({ row }: { row: StaffListRow }) {
   )
 }
 
+/**
+ * The invitation as text, for WhatsApp or SMS: the gym may have no email set
+ * up, and then nothing else tells the person where to sign up.
+ */
+function CopyInviteButton({ row, orgName }: { row: StaffListRow; orgName: string }) {
+  async function copy() {
+    const text = `Hi ${row.full_name}, you have been added to the ${orgName} team. Sign up at ${window.location.origin}/signup using this email: ${row.email}`
+    try {
+      await navigator.clipboard.writeText(text)
+      toast.success('Invite copied. Paste it into a message to them.')
+    } catch {
+      toast.error('Could not copy the invite.')
+    }
+  }
+
+  return (
+    <Button type="button" variant="ghost" size="sm" onClick={copy}>
+      Copy invite
+    </Button>
+  )
+}
+
 /** Clicks that belong to a button, link or open dialog must not also open the row. */
 function isInteractiveTarget(target: EventTarget | null) {
   return target instanceof Element && target.closest('button, a, input, [role="dialog"]') !== null
@@ -82,9 +107,11 @@ export function StaffTable({
   branchNames,
   branches,
   currentStaffId,
+  orgName,
   actorRole,
   actorBranchIds,
   canEdit,
+  trash = false,
 }: {
   rows: StaffListRow[]
   /** Every role in the gym, to name and colour each row's role. */
@@ -94,10 +121,13 @@ export function StaffTable({
   branchNames: Record<string, string>
   branches: { id: string; name: string }[]
   currentStaffId: string
+  orgName: string
   actorRole: StaffRole
   actorBranchIds: string[]
   /** staff.edit: without it the table is a read-only roll. */
   canEdit: boolean
+  /** The trash: restore, or delete for good (owners). */
+  trash?: boolean
 }) {
   const router = useRouter()
   const roleById = new Map(roles.map((role) => [role.id, role]))
@@ -105,7 +135,7 @@ export function StaffTable({
   if (rows.length === 0) {
     return (
       <p className="rounded-lg border border-dashed p-8 text-center text-sm text-muted-foreground">
-        No staff yet.
+        {trash ? 'The trash is empty.' : 'No staff yet.'}
       </p>
     )
   }
@@ -162,12 +192,24 @@ export function StaffTable({
                     .join(', ') || '--'}
             </TableCell>
             <TableCell>
-              <Badge variant={row.status === 'active' ? 'default' : 'secondary'}>
-                {STATUS_LABELS[row.status]}
+              <Badge
+                variant={
+                  row.status === 'active'
+                    ? 'default'
+                    : row.status === 'invited'
+                      ? 'outline'
+                      : 'secondary'
+                }
+              >
+                {row.deleted_at ? 'In trash' : STATUS_LABELS[row.status]}
               </Badge>
             </TableCell>
             <TableCell className="text-right">
-              {row.id === currentStaffId ? (
+              {trash ? (
+                canEdit && assignableRoles(actorRole).includes(row.role) ? (
+                  <TrashRowActions row={row} canDeleteForever={actorRole === 'owner'} />
+                ) : null
+              ) : row.id === currentStaffId ? (
                 <span className="text-xs text-muted-foreground">You</span>
               ) : !canEdit ? null : (
                 <div className="flex justify-end gap-2">
@@ -176,6 +218,9 @@ export function StaffTable({
                       action enforces, so a disabled path is never shown. */}
                   {assignableRoles(actorRole).includes(row.role) ? (
                     <>
+                      {row.status === 'invited' ? (
+                        <CopyInviteButton row={row} orgName={orgName} />
+                      ) : null}
                       <EditStaffDialog
                         row={row}
                         roles={assignable}
@@ -187,6 +232,9 @@ export function StaffTable({
                     </>
                   ) : null}
                   <StatusToggle row={row} />
+                  {assignableRoles(actorRole).includes(row.role) ? (
+                    <MoveToTrashButton row={row} />
+                  ) : null}
                 </div>
               )}
             </TableCell>

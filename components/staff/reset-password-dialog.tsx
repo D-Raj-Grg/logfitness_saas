@@ -18,11 +18,6 @@ import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import type { StaffListRow } from '@/components/staff/staff-table'
 
-/** The long "linked an existing account, emailed a reset link instead" result. */
-function isLinkedNotice(message: string) {
-  return message.includes('already had an account')
-}
-
 function ResetPasswordForm({
   row,
   onDone,
@@ -33,18 +28,17 @@ function ResetPasswordForm({
   const [state, formAction, pending] = useActionState<StaffFormState, FormData>(
     async (prev, formData) => {
       const result = await resetStaffPassword(prev, formData)
-      if (result.success && !isLinkedNotice(result.success)) toast.success(result.success)
+      if (result.success && !result.sticky) toast.success(result.success)
       return result
     },
     {}
   )
   // The password they typed was not set, so that explanation stays on screen
   // until they close the dialog.
-  const linkedNotice =
-    state.success && isLinkedNotice(state.success) ? state.success : undefined
+  const linkedNotice = state.sticky ? state.success : undefined
 
   useEffect(() => {
-    if (state.success && !isLinkedNotice(state.success)) onDone()
+    if (state.success && !state.sticky) onDone()
   }, [state, onDone])
 
   return (
@@ -99,7 +93,9 @@ export function ResetPasswordDialog({ row }: { row: StaffListRow }) {
 
   return (
     <Dialog open={open} onOpenChange={setOpen}>
-      <DialogTrigger render={<Button variant="ghost" size="sm" />}>
+      <DialogTrigger
+        render={<Button variant={row.status === 'invited' ? 'default' : 'ghost'} size="sm" />}
+      >
         {row.status === 'invited' ? 'Activate' : 'Reset password'}
       </DialogTrigger>
       <DialogContent className="sm:max-w-md">

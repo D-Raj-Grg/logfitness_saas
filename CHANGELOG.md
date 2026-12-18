@@ -17,6 +17,19 @@ Two conventions worth knowing while reading:
 
 ---
 
+## 2026-12-18 — Staff trash
+
+- Staff: a bin icon on each row (and on their page) moves a person to the trash. They lose access, cannot sign in, and leave the team list; their payments, check-ins and sessions stay. "Trash (n)" lists them with Restore (they come back Deactivated) and, for owners, Delete forever, which only works for someone with no history.
+- Adding someone whose email belongs to a trashed person says to restore them instead.
+- Database: `staff.deleted_at` / `deleted_by`, trigger `a_staff_trash` (forces inactive, refuses self, needs staff.edit, same reach as other staff edits: non-owners only front desk/trainer at their branches, never the last owner), `guard_staff_hard_delete` (delete only from the trash).
+
+## 2026-12-17 — Custom roles without a base role, and activating staff directly
+
+- Roles: a custom role is any mix of permissions, so one person can be trainer and front desk. "Add all from" copies a default role's ticks. Managers can now edit front desk and trainer level roles; owners edit every role but Owner.
+- Anyone whose role has "My sessions" can be picked as a trainer and completes or marks their own sessions.
+- Staff: the list is the page now; "Add staff" opens a side panel, where "Activate now" sets a password so they are active at once, and unticked leaves them Invited. Invited people are listed first, with Activate and Copy invite. The form no longer claims an email was sent when the gym has no email set up.
+- Database: `staff_role_level`, `can_manage_role`, `save_staff_role` (ignores the base role it is sent), role policies. Managers cannot edit a role used at a branch they do not run, or delete one that still has people (`role_within_reach`).
+
 ## 2026-12-11 — When each message goes
 
 - Notifications: "Waiting" is now Queued (place and rough wait), Sending, Retrying, Scheduled or On hold; sent rows show sent and delivered times. A line above the table says how long the queue takes.

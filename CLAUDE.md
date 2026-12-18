@@ -60,10 +60,12 @@ opt-outs from offers. It is not a CRM: no voice on the SIM, no inbound through t
 gateways, no campaigns beyond the existing announcements. Contract: `docs/sms-modem.md` § Phone.
 
 **Custom staff roles and permissions came in on 2026-12-10**, a fifth explicit scope decision.
-An owner can make roles beyond the fixed four, but every role is built on one of the four base
-roles (owner, manager, front desk, trainer) and the base role is the ceiling: RLS and the JWT
-keep checking `staff.role`, and permission keys only narrow access inside it -- `requirePermission`
-in Server Actions, `has_permission(key)` in RPCs. It is per role only (no per-person overrides),
+A custom role is any mix of permission keys (since 2026-12-17; before that it was built on a base
+role). Its **access level** (`staff_roles.base_role`, copied to `staff.role`) is worked out by the
+database: the lowest of trainer < front desk < manager that may carry all its keys. RLS and the JWT
+check that level; the keys are checked by `requirePermission` in Server Actions and
+`has_permission(key)` in RPCs. People edit only roles below their own (owner: all but Owner;
+manager: front desk and trainer level). It is per role only (no per-person overrides),
 and web first: the Flutter staff app still uses its fixed capability table. Model: `PLANNING.md` §4.
 
 

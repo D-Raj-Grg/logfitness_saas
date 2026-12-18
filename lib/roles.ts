@@ -43,6 +43,38 @@ export const canViewMembers = (perms: Permissions) => perms.includes('members.vi
 /** The gym SIM's inbox and call log (/phone): phone.view, owner and managers at most. */
 export const canUsePhone = (perms: Permissions) => perms.includes('phone.view')
 
+/** Custom roles have no base role to show, only the level their permissions add up to. */
+export const LEVEL_LABELS: Record<StaffRole, string> = {
+  owner: 'Owner',
+  manager: 'Manager level',
+  front_desk: 'Front desk level',
+  trainer: 'Trainer level',
+}
+
+/**
+ * Levels whose roles this person may edit: strictly below their own. Mirrors
+ * public.can_manage_role(), which is what enforces it.
+ */
+export function manageableLevels(actorRole: StaffRole): StaffRole[] {
+  return actorRole === 'owner'
+    ? ['manager', 'front_desk', 'trainer']
+    : actorRole === 'manager'
+      ? ['front_desk', 'trainer']
+      : []
+}
+
+/**
+ * The lowest level that may carry every one of these permissions, or null when
+ * one is for owners only. Mirrors public.staff_role_level(), which decides.
+ */
+export function levelFor(permissions: { allowed_roles: StaffRole[] }[]): StaffRole | null {
+  return (
+    (['trainer', 'front_desk', 'manager'] as const).find((level) =>
+      permissions.every((p) => p.allowed_roles.includes(level))
+    ) ?? null
+  )
+}
+
 /**
  * Roles a staff member may hand out. Owners appoint anyone; managers staff
  * their own floor but cannot create peers or superiors. The RLS insert policy

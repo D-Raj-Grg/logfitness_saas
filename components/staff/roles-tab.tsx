@@ -20,11 +20,12 @@ import {
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent } from '@/components/ui/card'
-import { ROLE_LABELS } from '@/lib/roles'
+import { LEVEL_LABELS, ROLE_LABELS } from '@/lib/roles'
 
 export function RolesTab({
   systemRoles,
   customRoles,
+  canManageAny,
   canManage,
   pending,
   onOpen,
@@ -32,7 +33,9 @@ export function RolesTab({
 }: {
   systemRoles: TeamRole[]
   customRoles: TeamRole[]
-  canManage: boolean
+  canManageAny: boolean
+  /** Whether this person may edit this role: only ones below their own. */
+  canManage: (role: TeamRole) => boolean
   pending: boolean
   onOpen: (role: TeamRole) => void
   onDelete: (role: TeamRole) => void
@@ -41,23 +44,24 @@ export function RolesTab({
     <div className="flex flex-col gap-8">
       <RoleGrid
         title="Default roles"
-        description="Built in — the name and base role are fixed, but you can change what each one reaches."
+        description="Built in. The name stays, but you can change what each one reaches."
         roles={systemRoles}
         pending={pending}
         onOpen={onOpen}
       />
       <RoleGrid
         title="Custom roles"
-        description="Roles you define for this gym."
+        description="Any mix of permissions you like."
         roles={customRoles}
         emptyText={
-          canManage
-            ? "No custom roles yet. Add one when a default doesn't fit — a Senior front desk who can reverse payments, or a Head trainer who sees reports, say. A custom role always sits inside its base role's limits."
-            : 'No custom roles yet. The owner can add them here.'
+          canManageAny
+            ? 'No custom roles yet. Add one when a default does not fit, such as someone who is both trainer and front desk.'
+            : 'No custom roles yet.'
         }
         pending={pending}
         onOpen={onOpen}
-        onDelete={canManage ? onDelete : undefined}
+        canDelete={canManage}
+        onDelete={onDelete}
       />
     </div>
   )
@@ -70,6 +74,7 @@ function RoleGrid({
   emptyText,
   pending,
   onOpen,
+  canDelete,
   onDelete,
 }: {
   title: string
@@ -78,6 +83,7 @@ function RoleGrid({
   emptyText?: string
   pending: boolean
   onOpen: (role: TeamRole) => void
+  canDelete?: (role: TeamRole) => boolean
   onDelete?: (role: TeamRole) => void
 }) {
   return (
@@ -125,7 +131,8 @@ function RoleGrid({
                     ) : null}
                   </span>
                   <span className="mt-1 block text-xs text-muted-foreground">
-                    Based on {ROLE_LABELS[role.base_role]} · {role.permissions.length}{' '}
+                    {role.is_system ? null : `${LEVEL_LABELS[role.base_role]} · `}
+                    {role.permissions.length}{' '}
                     {role.permissions.length === 1 ? 'permission' : 'permissions'}
                   </span>
                   {role.description ? (
@@ -139,7 +146,7 @@ function RoleGrid({
                   <span className="text-sm text-muted-foreground">
                     {role.userCount} {role.userCount === 1 ? 'person' : 'people'}
                   </span>
-                  {onDelete ? (
+                  {onDelete && canDelete?.(role) ? (
                     <DeleteRoleButton role={role} pending={pending} onDelete={onDelete} />
                   ) : null}
                 </div>

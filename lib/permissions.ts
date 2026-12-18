@@ -5,9 +5,9 @@ import { createClient } from '@/lib/supabase/server'
 /**
  * Permission keys, mirrored from public.permissions (migration
  * 20261210100000_staff_permissions.sql). The database is the source of truth:
- * a role carries a key only if its base role is in that key's allowed_roles,
- * so a permission narrows a base role and never widens it. RLS still checks
- * the base role; these keys gate the app (sidebar, pages, Server Actions) and
+ * a custom role is any mix of keys, and its access level (staff_roles.base_role)
+ * is the lowest one whose allowed_roles hold them all. RLS still checks that
+ * level; these keys gate the app (sidebar, pages, Server Actions) and
  * the RPCs that call public.has_permission().
  *
  * Adding a permission: insert the row in a migration (with allowed_roles),
@@ -72,7 +72,7 @@ export function hasPermission(perms: Permissions, key: PermissionKey): boolean {
 
 /**
  * The signed-in staff member's permission keys, resolved by the database
- * (role_id's set, inside the base role's ceiling). One RPC per request.
+ * (role_id's set, inside their access level). One RPC per request.
  * Empty for anyone without an active staff row.
  */
 export const getMyPermissions = cache(async function getMyPermissions(): Promise<PermissionKey[]> {

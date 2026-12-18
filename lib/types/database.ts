@@ -3339,6 +3339,8 @@ export type Database = {
           auth_user_id: string | null
           branch_ids: string[]
           created_at: string
+          deleted_at: string | null
+          deleted_by: string | null
           email: string
           email_attached_at: string
           full_name: string
@@ -3358,6 +3360,8 @@ export type Database = {
           auth_user_id?: string | null
           branch_ids?: string[]
           created_at?: string
+          deleted_at?: string | null
+          deleted_by?: string | null
           email: string
           email_attached_at?: string
           full_name: string
@@ -3377,6 +3381,8 @@ export type Database = {
           auth_user_id?: string | null
           branch_ids?: string[]
           created_at?: string
+          deleted_at?: string | null
+          deleted_by?: string | null
           email?: string
           email_attached_at?: string
           full_name?: string
@@ -4368,12 +4374,12 @@ export type Database = {
       has_permission: { Args: { _key: string }; Returns: boolean }
       save_staff_role: {
         Args: {
-          _base_role: Database["public"]["Enums"]["staff_role"]
+          _base_role?: Database["public"]["Enums"]["staff_role"]
           _color: string
           _description: string
           _id: string
           _name: string
-          _permission_keys: string[]
+          _permission_keys?: string[]
         }
         Returns: string
       }

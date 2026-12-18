@@ -43,7 +43,7 @@ export default async function StaffPage() {
     permsByRole.set(rp.role_id, list)
   }
 
-  // Built-in role per base role: where someone with no role_id actually sits.
+  // Built-in role per access level: where someone with no role_id actually sits.
   const systemByBase = new Map(
     rolesRes.data.filter((role) => role.is_system).map((role) => [role.base_role, role.id])
   )
@@ -53,6 +53,9 @@ export default async function StaffPage() {
     ...row,
     role_id: roleIdByStaff.get(row.id) ?? systemByBase.get(row.role) ?? null,
   }))
+  // Invitations wait for someone to act on them, so they come first. The sort
+  // is stable: listStaff's order holds within each half.
+  staffRows.sort((a, b) => Number(b.status === 'invited') - Number(a.status === 'invited'))
 
   const countByRole = new Map<string, number>()
   for (const row of staffRows) {
@@ -102,6 +105,8 @@ export default async function StaffPage() {
         rows={staffRows}
         branches={branches}
         currentStaffId={actor.staffId}
+        orgName={actor.orgName}
+        myPermissions={perms}
         actorRole={actor.role}
         actorBranchIds={actor.branchIds}
         canEditStaff={perms.includes('staff.edit')}

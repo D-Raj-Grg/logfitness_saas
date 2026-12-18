@@ -7,7 +7,7 @@ export type PermissionDef = {
   grp: string
   label: string
   sort: number
-  /** The base roles allowed to carry this key: the ceiling. */
+  /** The access levels that may carry this key. */
   allowed_roles: StaffRole[]
 }
 
@@ -17,6 +17,7 @@ export type TeamRole = {
   name: string
   description: string | null
   color: string
+  /** Access level: fixed for a built-in role, worked out from the ticks for a custom one. */
   base_role: StaffRole
   is_system: boolean
   permissions: string[]
@@ -28,12 +29,6 @@ export type TeamRole = {
 
 /** What a role picker needs to show and submit a role. */
 export type RoleChoice = Pick<TeamRole, 'id' | 'name' | 'color' | 'base_role' | 'is_system'>
-
-/**
- * Keys an owner-based role always carries: without them nobody could get back
- * into this screen. get_my_permissions() and save_staff_role() pin them too.
- */
-export const OWNER_PINNED_KEYS = ['staff.view', 'staff.edit', 'roles.manage'] as const
 
 export type RoleColorName = (typeof ROLE_COLOR_NAMES)[number]
 

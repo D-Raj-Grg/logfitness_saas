@@ -20,6 +20,7 @@ import { StaffCardAccess } from '@/components/staff/staff-card-access'
 import { RoleChip } from '@/components/staff/role-chip'
 import type { RoleChoice } from '@/components/staff/role-types'
 import { STATUS_LABELS, StatusToggle, type StaffListRow } from '@/components/staff/staff-table'
+import { MoveToTrashButton, TrashRowActions } from '@/components/staff/staff-trash-actions'
 import { StatTile } from '@/components/app/stat-tile'
 import { Avatar, AvatarFallback } from '@/components/ui/avatar'
 import { Badge } from '@/components/ui/badge'
@@ -148,6 +149,7 @@ export default async function StaffProfilePage({
     branch_ids: target.branch_ids,
     status: target.status,
     accepted_at: target.accepted_at,
+    deleted_at: target.deleted_at,
   }
 
   // --- Which tabs, which one is open, and the date window they share -----
@@ -354,7 +356,7 @@ export default async function StaffProfilePage({
             <div className="flex flex-wrap items-center gap-2">
               <h1 className="text-xl font-semibold sm:text-2xl">{target.full_name}</h1>
               <Badge variant={target.status === 'active' ? 'default' : 'secondary'}>
-                {STATUS_LABELS[target.status]}
+                {target.deleted_at ? 'In trash' : STATUS_LABELS[target.status]}
               </Badge>
             </div>
             <p className="flex flex-wrap gap-x-3 text-sm text-muted-foreground">
@@ -368,7 +370,13 @@ export default async function StaffProfilePage({
 
         {isSelf ? (
           <span className="text-sm text-muted-foreground">This is you</span>
-        ) : !canEditStaff ? null : (
+        ) : !canEditStaff ? null : target.deleted_at ? (
+          canEdit ? (
+            <div className="print:hidden">
+              <TrashRowActions row={row} canDeleteForever={actor.role === 'owner'} />
+            </div>
+          ) : null
+        ) : (
           <div className="flex flex-wrap items-center gap-2 print:hidden">
             {canEdit ? (
               <>
@@ -383,6 +391,7 @@ export default async function StaffProfilePage({
               </>
             ) : null}
             <StatusToggle row={row} />
+            {canEdit ? <MoveToTrashButton row={row} /> : null}
           </div>
         )}
       </div>
