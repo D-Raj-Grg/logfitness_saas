@@ -15,6 +15,7 @@ import {
   convertVisitor,
   listVisitorMemberMatches,
   dismissVisitorMemberMatch as dismissVisitorMemberMatchRow,
+  MATCH_WINDOW_DAYS,
 } from '@/lib/db/visitors'
 import type { CurrentStaff } from '@/lib/roles'
 import {
@@ -32,6 +33,12 @@ export type VisitorFormState = {
   fieldErrors?: Record<string, string[]>
   /** Typed text echoed back on a refusal; React resets the form after every action. */
   values?: Record<string, string>
+  /**
+   * The number is a current member's (the database refused the visitor with
+   * hint `visitor_is_member`): `message` is "Already a member: <name> (<code>)",
+   * `memberId` the profile to open.
+   */
+  alreadyMember?: { memberId: string; message: string }
 }
 
 function readVisitorFields(formData: FormData) {
@@ -58,6 +65,23 @@ function readVisitorFields(formData: FormData) {
  */
 function branchAllowed(staff: CurrentStaff, branchId: string) {
   return staff.role === 'owner' || staff.branchIds.includes(branchId)
+}
+
+/**
+ * refuse_visitor_member_phone (20261218140000_visitor_is_member.sql) refuses a
+ * desk visitor on a current member's number with hint `visitor_is_member`, the
+ * member's id in `details` and a ready sentence as the message. The Flutter
+ * staff app reads the same three fields.
+ */
+function alreadyMemberFrom(error: unknown): VisitorFormState['alreadyMember'] {
+  const { hint, details, message } = (error ?? {}) as {
+    hint?: string
+    details?: string
+    message?: string
+  }
+  if (hint !== 'visitor_is_member' || !details || !message) return undefined
+  const memberId = z.uuid().safeParse(details)
+  return memberId.success ? { memberId: memberId.data, message } : undefined
 }
 
 function dbErrorMessage(error: unknown) {
@@ -133,6 +157,10 @@ async function createVisitorImpl(
       interested_plan_id: parsed.data.interestedPlanId,
     })
   } catch (error) {
+    // A member's number is not a visitor: the form shows a toast that opens
+    // the member instead, and stays open.
+    const alreadyMember = alreadyMemberFrom(error)
+    if (alreadyMember) return { alreadyMember }
     return { error: dbErrorMessage(error) }
   }
 
@@ -355,10 +383,18 @@ export async function linkVisitorMembers(
 
   let linked = 0
   try {
-    const matches = await listVisitorMemberMatches(null)
-    for (const match of matches) {
+    // The tab lists the windowed pick (recent joiners only), which can differ
+    // from the unwindowed one on a shared number; a pair from either is current.
+    const [recent, all] = await Promise.all([
+      listVisitorMemberMatches(null, addDays(todayInTimezone(), -MATCH_WINDOW_DAYS)),
+      listVisitorMemberMatches(null),
+    ])
+    const done = new Set<string>()
+    for (const match of [...recent, ...all]) {
+      if (done.has(match.visitor_id)) continue
       if (!asked.has(`${match.visitor_id}:${match.member_id}`)) continue
       await convertVisitor(match.visitor_id, match.member_id)
+      done.add(match.visitor_id)
       linked += 1
     }
   } catch (error) {

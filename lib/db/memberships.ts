@@ -1,5 +1,6 @@
 import { createClient } from '@/lib/supabase/server'
 import type { Database } from '@/lib/types/database'
+import { toRpcPayments, type SplitPaymentLine } from '@/lib/validation/payments'
 
 type DiscountReason = Database['public']['Enums']['discount_reason']
 
@@ -94,6 +95,8 @@ export async function renewMembership(args: {
   method?: PaymentMethod
   referenceNo?: string | null
   notes?: string | null
+  /** Money split across two methods; sent as p_payments. */
+  payments?: SplitPaymentLine[] | null
 }) {
   const supabase = await createClient()
 
@@ -102,6 +105,7 @@ export async function renewMembership(args: {
     invoice_id: string
     invoice_no: string
     payment_id: string | null
+    payment_ids: string[]
     start_date: string
     end_date: string | null
     total_paisa: number
@@ -113,12 +117,13 @@ export async function renewMembership(args: {
       p_branch_id: args.branchId,
       p_start_date: args.startDate ?? undefined,
       p_discount_paisa: args.discountPaisa ?? 0,
-    p_discount_reason: args.discountReason ?? undefined,
-    p_discount_note: args.discountNote ?? undefined,
+      p_discount_reason: args.discountReason ?? undefined,
+      p_discount_note: args.discountNote ?? undefined,
       p_amount_paid_paisa: args.amountPaidPaisa ?? 0,
       p_method: args.method ?? 'cash',
       p_reference_no: args.referenceNo ?? undefined,
       p_notes: args.notes ?? undefined,
+      p_payments: args.payments ? toRpcPayments(args.payments) : undefined,
     })
   )
 }

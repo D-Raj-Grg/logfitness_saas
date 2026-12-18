@@ -46,6 +46,7 @@ import {
   type MemberInput,
 } from '@/lib/validation/members'
 import { revokeMemberCardSchema } from '@/lib/validation/member-cards'
+import { readSplitPayments, splitPaymentErrors } from '@/lib/validation/payments'
 import { assignByCardNoSchema } from '@/lib/validation/cards'
 import { assignCardStockToMember } from '@/lib/db/card-stock'
 import { handleRenewalRequest as handleRenewalRequestRpc } from '@/lib/db/renewal-requests'
@@ -72,6 +73,8 @@ const ECHOED_MEMBER_FIELDS = [
   'emergencyContactName',
   'emergencyContactPhone',
   'notes',
+  'profession',
+  'bloodGroup',
 ] as const
 
 /** Hands the typed text back with a refusal so the form can refill itself. */
@@ -105,6 +108,8 @@ function readMemberFields(formData: FormData) {
     emergencyContactName: text('emergencyContactName'),
     emergencyContactPhone: text('emergencyContactPhone'),
     notes: text('notes'),
+    profession: text('profession'),
+    bloodGroup: text('bloodGroup'),
     notificationsOptOut: formData.get('notificationsOptOut') === 'on',
   }
 }
@@ -131,6 +136,8 @@ function toMemberColumns(input: MemberInput): Omit<MemberInsert, 'org_id'> {
     emergency_contact_name: input.emergencyContactName,
     emergency_contact_phone: input.emergencyContactPhone,
     notes: input.notes,
+    profession: input.profession,
+    blood_group: input.bloodGroup,
     notifications_opt_out: input.notificationsOptOut,
   }
 }
@@ -190,7 +197,7 @@ function readSaleFields(formData: FormData) {
  * member's phone number. Within the sale half the sentence picks the field --
  * those messages live in the RPC and are the only copy of the rule.
  */
-function mapRegisterError(error: unknown): MemberFormState {
+function mapRegisterError(error: unknown, split = false): MemberFormState {
   const { code, message, hint } = (error ?? {}) as DbError
   const text = (message ?? 'Something went wrong. Please try again.').replace(
     /^[A-Z0-9]{5}:\s*/,
@@ -204,12 +211,18 @@ function mapRegisterError(error: unknown): MemberFormState {
       }
     }
     if (code === '42501') return { fieldErrors: { homeBranchId: [text] } }
+    if (/blood group/i.test(text)) return { fieldErrors: { bloodGroup: [text] } }
+    if (/profession/i.test(text)) return { fieldErrors: { profession: [text] } }
     return { error: text }
   }
 
   if (hint === 'sale') {
     if (/start date/i.test(text)) return { fieldErrors: { startDate: [text] } }
     if (/discount/i.test(text)) return { fieldErrors: { discountPaisa: [text] } }
+    // A split sale has no single amount box to hang the message on.
+    if (split && /payment|method|reference/i.test(text)) {
+      return { fieldErrors: { splitPayments: [text] } }
+    }
     if (/payment/i.test(text)) return { fieldErrors: { amountPaidPaisa: [text] } }
     if (/plan/i.test(text)) return { fieldErrors: { planId: [text] } }
     return { error: text }
@@ -233,17 +246,21 @@ async function createMemberImpl(
 
   const parsed = memberSchema.safeParse(readMemberFields(formData))
   const sale = memberSaleSchema.safeParse(readSaleFields(formData))
+  // Money taken by two methods. Only read when a plan is being sold.
+  const split = sale.success && sale.data.sell ? readSplitPayments(formData) : null
 
   // Both halves report at once. Fixing one field per round trip is exactly the
   // back-and-forth this form exists to remove.
-  if (!parsed.success || !sale.success) {
+  if (!parsed.success || !sale.success || (split && !split.success)) {
     return {
       fieldErrors: {
         ...(parsed.success ? {} : z.flattenError(parsed.error).fieldErrors),
         ...(sale.success ? {} : z.flattenError(sale.error).fieldErrors),
+        ...(split && !split.success ? { splitPayments: splitPaymentErrors(split.error) } : {}),
       },
     }
   }
+  const splitPayments = split?.success ? split.data : null
 
   if (!branchAllowed(staff, parsed.data.homeBranchId)) {
     return {
@@ -286,17 +303,21 @@ async function createMemberImpl(
       emergencyContactName: parsed.data.emergencyContactName,
       emergencyContactPhone: parsed.data.emergencyContactPhone,
       notes: parsed.data.notes,
+      profession: parsed.data.profession,
+      bloodGroup: parsed.data.bloodGroup,
       planId: selling ? sale.data.planId : null,
       discountPaisa: selling ? sale.data.discountPaisa : 0,
       discountReason: selling ? sale.data.discountReason : null,
       discountNote: selling ? sale.data.discountNote : null,
-      amountPaidPaisa: selling ? sale.data.amountPaidPaisa : 0,
-      method: selling ? sale.data.method : 'cash',
-      referenceNo: selling ? sale.data.referenceNo : null,
+      // A split replaces the single amount: its lines are the whole payment.
+      amountPaidPaisa: selling && !splitPayments ? sale.data.amountPaidPaisa : 0,
+      method: selling && !splitPayments ? sale.data.method : 'cash',
+      referenceNo: selling && !splitPayments ? sale.data.referenceNo : null,
       startDate: selling ? sale.data.startDate : null,
+      payments: selling ? splitPayments : null,
     })
   } catch (error) {
-    return mapRegisterError(error)
+    return mapRegisterError(error, Boolean(splitPayments))
   }
 
   // The member exists either way: a photo that fails to upload is reported on

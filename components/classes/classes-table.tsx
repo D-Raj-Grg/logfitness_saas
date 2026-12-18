@@ -35,7 +35,7 @@ function ClassDialog({
 }) {
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-h-[calc(100vh-2rem)] overflow-y-auto sm:max-w-xl">
+      <DialogContent className="sm:max-w-xl">
         <DialogHeader>
           <DialogTitle>{cls ? `Edit ${cls.name}` : 'New class'}</DialogTitle>
           <DialogDescription>

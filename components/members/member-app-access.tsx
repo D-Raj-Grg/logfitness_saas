@@ -505,7 +505,7 @@ function InviteDialog({
         if (!next && !sending) onClose()
       }}
     >
-      <DialogContent className="max-h-[calc(100dvh-2rem)] overflow-y-auto sm:max-w-3xl">
+      <DialogContent className="sm:max-w-3xl">
         <DialogHeader>
           <DialogTitle>{bulk ? 'Invite members to the app' : 'Invite to the app'}</DialogTitle>
           <DialogDescription>

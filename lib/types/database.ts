@@ -1434,6 +1434,7 @@ export type Database = {
           archived_by: string | null
           archived_reason: string | null
           auth_user_id: string | null
+          blood_group: string | null
           created_at: string
           created_by: string | null
           date_of_birth: string | null
@@ -1455,6 +1456,7 @@ export type Database = {
           org_id: string
           phone: string
           photo_path: string | null
+          profession: string | null
           status: Database["public"]["Enums"]["member_status"]
           updated_at: string
         }
@@ -1469,6 +1471,7 @@ export type Database = {
           archived_by?: string | null
           archived_reason?: string | null
           auth_user_id?: string | null
+          blood_group?: string | null
           created_at?: string
           created_by?: string | null
           date_of_birth?: string | null
@@ -1490,6 +1493,7 @@ export type Database = {
           org_id: string
           phone: string
           photo_path?: string | null
+          profession?: string | null
           status?: Database["public"]["Enums"]["member_status"]
           updated_at?: string
         }
@@ -1504,6 +1508,7 @@ export type Database = {
           archived_by?: string | null
           archived_reason?: string | null
           auth_user_id?: string | null
+          blood_group?: string | null
           created_at?: string
           created_by?: string | null
           date_of_birth?: string | null
@@ -1525,6 +1530,7 @@ export type Database = {
           org_id?: string
           phone?: string
           photo_path?: string | null
+          profession?: string | null
           status?: Database["public"]["Enums"]["member_status"]
           updated_at?: string
         }
@@ -5106,6 +5112,7 @@ export type Database = {
         Args: {
           p_address?: string
           p_amount_paid_paisa?: number
+          p_blood_group?: string
           p_date_of_birth?: string
           p_discount_note?: string
           p_discount_paisa?: number
@@ -5118,8 +5125,10 @@ export type Database = {
           p_home_branch_id: string
           p_method?: Database["public"]["Enums"]["payment_method"]
           p_notes?: string
+          p_payments?: Json
           p_phone: string
           p_plan_id?: string
+          p_profession?: string
           p_reference_no?: string
           p_start_date?: string
         }
@@ -5140,6 +5149,7 @@ export type Database = {
           p_member_id: string
           p_method?: Database["public"]["Enums"]["payment_method"]
           p_notes?: string
+          p_payments?: Json
           p_plan_id: string
           p_reference_no?: string
           p_start_date?: string
@@ -5466,7 +5476,7 @@ export type Database = {
       }
       try_jsonb: { Args: { p_text: string }; Returns: Json }
       visitor_member_matches: {
-        Args: { p_branch_ids?: string[] }
+        Args: { p_branch_ids?: string[]; p_joined_since?: string }
         Returns: {
           joined_on: string
           member_code: string
@@ -5577,6 +5587,7 @@ export type Database = {
         | "staff_referral"
         | "friend_referral"
         | "corporate"
+        | "requested"
         | "other"
       fee_charge_rule: "once" | "every_sale"
       invoice_status: "unpaid" | "partial" | "paid" | "void"
@@ -5794,6 +5805,7 @@ export const Constants = {
         "staff_referral",
         "friend_referral",
         "corporate",
+        "requested",
         "other",
       ],
       fee_charge_rule: ["once", "every_sale"],

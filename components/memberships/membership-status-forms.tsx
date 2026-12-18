@@ -25,7 +25,7 @@ import {
 import { addDays, daysBetween, formatDate, formatMoney } from '@/lib/format'
 import { paisaOrZero, rupees } from '@/lib/plan-pricing'
 import {
-  DISCOUNT_REASONS,
+  DISCOUNT_REASON_CHOICES,
   DISCOUNT_REASON_LABELS,
   type DiscountReason,
 } from '@/lib/members'
@@ -235,7 +235,7 @@ export function AdjustDiscountForm({
             </SelectValue>
           </SelectTrigger>
           <SelectContent>
-            {DISCOUNT_REASONS.map((reason) => (
+            {DISCOUNT_REASON_CHOICES.map((reason) => (
               <SelectItem key={reason} value={reason}>
                 {DISCOUNT_REASON_LABELS[reason]}
               </SelectItem>

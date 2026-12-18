@@ -310,6 +310,8 @@ Context: `PLANNING.md` (architecture) · `docs/PRD.md` (product).
 - [x] **2026-12-08** Women-gate ESP8266 sync OOM: `SYNC_PAGE_LIMIT` 100 → 25 (flashed OTA, 81 cards).
 - [ ] Women-gate board reboots when the SIM transmits (registration, SMS) — suspected 5 V brownout; confirm on serial (reset reason) and fix power (cap at SIM, short thick wires).
 - [ ] Run `supabase/tests/sim_only_sms.sql` against a DB (not run yet; manual test passed).
+- [x] **2026-12-18** A member's number is not a visitor: desk/Flutter inserts (and moving a visitor onto a member's number) are refused by trigger `visitors_refuse_member_phone` (23505, hint `visitor_is_member`, detail = member id); the console toasts "Already a member: <name> (<code>)" with Open. Left/archived members and app bookings are not refused. "Already members" tab: 14-day window moved into `visitor_member_matches(p_joined_since)` before the one-per-visitor pick. Migration `20261218140000_visitor_is_member`; gate `supabase/tests/visitor_is_member.sql`.
+- [ ] Flutter staff app: map hint `visitor_is_member` on a visitor insert to "Already a member" + open the member (details = member id).
 - [x] Settings: route-based tab bar (General, Notifications, Fees, Gym schedule, Devices) in a shared `settings/layout.tsx`, role-filtered; replaces the link cards and per-page back links.
 
 ### Custom staff roles and permissions (2026-12-10)
@@ -1979,6 +1981,21 @@ Order matters: the web code reads new columns, so the database goes first.
 - [ ] Already members: apply the 14-day window in SQL before DISTINCT ON (a same-name older member on a shared number can hide a new joiner)
 - [ ] Dialog close X scrolls away in long dialogs (needs inner scroll area in components/ui/dialog.tsx)
 - [ ] Owner checks every screen signed in on the live site
+
+## Ship: Quick registration, split payments, member details (built 2026-12-18, branch `feat/registration-quick`)
+
+- [x] Discount reason "Asked for a discount": `20261218150000_discount_reason_requested` applied (`discount_reason` gains `requested`, before `other`, no note needed); `DISCOUNT_REASON_LABELS` updated (every picker, invoice, receipt and the discount report read it)
+- [x] New member form is quick: name, phone, branch (picker hidden when there is only one), then the plan + payment; email, birthday, gender, profession, blood group, address, emergency contact, notes and photo sit behind a closed "More details" that opens itself on a field error
+- [x] Split payment across two methods on registration and renewal: `20261218150100_split_payment_methods` applied (`renew_membership` / `register_member` take optional `p_payments` jsonb, one payments row per method, one receipt SMS quoting the total); `split_payment.sql` passed (rolled back)
+- [x] Profession + blood group on members (`members.profession`, `members.blood_group`, check constraint A+..O-), `register_member` `p_profession` / `p_blood_group`, edit form + profile
+- [ ] Remove the retired `renew_membership_pre_split_20261218` / `register_member_pre_split_20261218` (execute revoked; the applying session could not confirm a DROP)
+- [ ] Flutter staff app: `requested` discount reason (enum added in the app repo; regenerate `membership_rpc_results.g.dart`), `p_payments` split, `p_profession` / `p_blood_group`
+- [ ] Standalone record-payment dialog has no split (one payment row per entry already; two entries do the same job)
+- [ ] Signed-in check of registration + renewal split on the live site
+- [ ] Offer "Asked for a discount" in the pickers once Gym Tross 2.2 is live (drop the filter in `DISCOUNT_REASON_CHOICES`, lib/members.ts)
+- [ ] Decide: expired (lapsed) members also block a visitor entry today -- only left/archived are let through; the migration comment says former members can come back as leads
+- [ ] `visitor_member_matches` does not skip left members while the visitor trigger lets them through
+- [ ] Drop `register_member_pre_split_20261218` and `renew_membership_pre_split_20261218` (needs confirm)
 
 ## Open questions (from the PRD)
 

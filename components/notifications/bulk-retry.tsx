@@ -148,7 +148,7 @@ export function RetryFailedPill({
       </button>
 
       <Dialog open={open} onOpenChange={setOpen}>
-        <DialogContent className="flex max-h-[85dvh] flex-col gap-4 overflow-y-auto sm:max-w-lg">
+        <DialogContent className="max-h-[85dvh] sm:max-w-lg" bodyClassName="flex flex-col gap-4">
           <DialogHeader>
             <DialogTitle>Retry failed messages</DialogTitle>
             <DialogDescription>

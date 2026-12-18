@@ -88,7 +88,10 @@ export function NewAnnouncementButton({
       <Dialog open={open} onOpenChange={setOpen}>
         {/* A flex column that scrolls its middle: the header and the Send
             button stay on screen however long the form gets. */}
-        <DialogContent className="flex max-h-[calc(100dvh-1rem)] max-w-[calc(100%-1rem)] flex-col gap-0 overflow-hidden p-0 sm:max-h-[calc(100dvh-2rem)] sm:max-w-2xl">
+        <DialogContent
+          className="max-h-[calc(100dvh-1rem)] max-w-[calc(100%-1rem)] sm:max-h-[calc(100dvh-2rem)] sm:max-w-2xl"
+          bodyClassName="flex flex-col gap-0 overflow-hidden p-0"
+        >
           <DialogHeader className="px-4 pt-5 pr-14 pb-4 sm:px-6 sm:pt-6">
             <DialogTitle>Announce something</DialogTitle>
             <DialogDescription>

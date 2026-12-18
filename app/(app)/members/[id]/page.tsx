@@ -271,6 +271,8 @@ export default async function MemberProfilePage({
             />
             <Detail label="Gender" value={member.gender ? GENDER_LABELS[member.gender] : null} />
             <Detail label="Address" value={member.address} />
+            <Detail label="Profession" value={member.profession} />
+            <Detail label="Blood group" value={member.blood_group} />
             <Detail
               label="Emergency contact"
               value={

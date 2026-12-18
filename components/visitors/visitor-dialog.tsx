@@ -30,7 +30,7 @@ export function NewVisitorButton({ context }: { context: VisitorFormContext }) {
     <>
       <Button onClick={() => setOpen(true)}>Log a visitor</Button>
       <Dialog open={open} onOpenChange={setOpen}>
-        <DialogContent className="max-h-[calc(100vh-2rem)] overflow-y-auto sm:max-w-lg">
+        <DialogContent className="sm:max-w-lg">
           <DialogHeader>
             <DialogTitle>Log a visitor</DialogTitle>
             <DialogDescription>

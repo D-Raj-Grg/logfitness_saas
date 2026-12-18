@@ -106,7 +106,7 @@ export default async function VisitorsPage({
   rawMatchesPromise.catch(() => {})
   const matchesPromise = rawMatchesPromise.catch((): VisitorMemberMatch[] => [])
   const rawRecentPromise: Promise<RecentVisitorMemberMatch[]> = canReviewMatches
-    ? rawMatchesPromise.then((all) => recentVisitorMemberMatches(all, today))
+    ? recentVisitorMemberMatches(scope.branchIds, today)
     : Promise.resolve([])
   rawRecentPromise.catch(() => {})
   const recentPromise = rawRecentPromise.catch((): RecentVisitorMemberMatch[] => [])
