@@ -14,10 +14,12 @@ import {
   updateVisitor,
   convertVisitor,
   listVisitorMemberMatches,
+  dismissVisitorMemberMatch as dismissVisitorMemberMatchRow,
 } from '@/lib/db/visitors'
 import type { CurrentStaff } from '@/lib/roles'
 import {
   visitorIdSchema,
+  visitorMemberPairSchema,
   visitorSchema,
   visitorEditSchema,
   visitorCallSchema,
@@ -370,3 +372,27 @@ export async function linkVisitorMembers(
   return { success: `${linked} marked as joined.` }
 }
 
+/**
+ * "Not the same person": hides one visitor <-> member suggestion for good, on
+ * the "Already members" tab and in the list's "Already a member" badge. The
+ * RPC checks visitors.manage too (for the Flutter app) and is idempotent, so a
+ * double click is harmless.
+ */
+export async function dismissVisitorMemberMatch(input: {
+  visitorId: string
+  memberId: string
+}): Promise<VisitorFormState> {
+  await requirePermission('visitors.manage')
+
+  const parsed = visitorMemberPairSchema.safeParse(input)
+  if (!parsed.success) return { error: 'That match could not be read. Refresh and try again.' }
+
+  try {
+    await dismissVisitorMemberMatchRow(parsed.data.visitorId, parsed.data.memberId)
+  } catch (error) {
+    return { error: dbErrorMessage(error) }
+  }
+
+  revalidatePath('/visitors')
+  return { success: 'Marked as not the same person.' }
+}

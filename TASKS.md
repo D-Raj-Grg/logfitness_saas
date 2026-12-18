@@ -1973,7 +1973,8 @@ Order matters: the web code reads new columns, so the database goes first.
 - [x] Announcements: table fits the screen, "More" shows the full message, message templates, dialogs never taller than the screen
 - [x] Gym logo in the sidebar; running-total compare charts on Revenue and Attendance
 - [x] Payments tabs + filters, check-in, cards, staff, member pages: instant pending state (`components/app/pending-nav.tsx`), skeletons matched, parallel reads
-- [ ] "Not the same person" dismiss on Already members (needs a migration)
+- [x] "Not the same person" dismiss on Already members: `20261218130000_visitor_member_dismissals` applied (`visitor_member_dismissals` + `dismiss_visitor_member_match`, visitors.manage, audited, idempotent; per pair, also hides the "Already a member" badge), `visitor_member_dismissals.sql` passed (rolled back)
+- [ ] No undo for "Not the same person" yet (owner could delete the row via SQL only); Flutter staff app not wired to `dismiss_visitor_member_match` yet
 - [ ] Dashboard "Money this month" card onto the shared `period-compare-chart`
 - [ ] Owner checks every screen signed in on the live site
 

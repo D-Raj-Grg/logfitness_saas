@@ -89,3 +89,60 @@ export function compareSummary({
   if (percent === 0) return `${currentText}, level with ${before} (${previousText}).`
   return `${currentText}, ${percent > 0 ? 'up' : 'down'} ${Math.abs(percent)}% on ${before} (${previousText}).`
 }
+
+/**
+ * The dashboard's month to date: running totals by day of the month, this
+ * month against last. Rows come from the dashboard_today RPC, already summed;
+ * `current` is null past today and `previous` is null past the end of a
+ * shorter last month, so this month stops at today while last month runs out.
+ */
+export function monthToDate(
+  month: { day: number; this_paisa: number | null; last_paisa: number | null }[],
+  today: string
+) {
+  const day = Number(today.slice(8, 10))
+  const points: ComparePoint[] = month.map((point) => ({
+    day: String(point.day),
+    current: point.this_paisa,
+    previous: point.last_paisa,
+    currentDate: null,
+    previousDate: null,
+  }))
+
+  // A shorter last month has no such day, so its final total stands in.
+  const previous = month.findLast((point) => point.day <= day && point.last_paisa !== null)
+  const hasPrevious = month.some((point) => point.last_paisa)
+
+  return {
+    points,
+    currentTotal: month.find((point) => point.day === day)?.this_paisa ?? 0,
+    previousTotal: previous?.last_paisa ?? 0,
+    sameDay: previous?.day === day,
+    hasPrevious,
+    empty: !hasPrevious && !month.some((point) => point.this_paisa),
+  }
+}
+
+/**
+ * The card's line under the title:
+ * "NPR 1,48,950 so far, up 29% on the same day last month."
+ */
+export function monthToDateSummary({
+  currentText,
+  previousText,
+  currentTotal,
+  previousTotal,
+  sameDay,
+  hasPrevious,
+}: {
+  currentText: string
+  previousText: string
+} & Pick<ReturnType<typeof monthToDate>, 'currentTotal' | 'previousTotal' | 'sameDay' | 'hasPrevious'>) {
+  if (!hasPrevious) return `${currentText}. No money recorded last month to compare.`
+  const when = sameDay ? 'the same day last month' : 'the whole of last month'
+  // A percentage of nothing (or of a net refund) means nothing.
+  if (previousTotal <= 0) return `${currentText}, against ${previousText} by ${when}.`
+  const percent = Math.round(((currentTotal - previousTotal) / previousTotal) * 100)
+  if (percent === 0) return `${currentText}, level with ${when}.`
+  return `${currentText}, ${percent > 0 ? 'up' : 'down'} ${Math.abs(percent)}% on ${when}.`
+}

@@ -340,13 +340,25 @@ export async function listAppBookingHints(
       }
     }
 
+    // A pair the desk marked "Not the same person" is no hint either. The
+    // bookings come from one page of the list, so one query covers them.
+    const { data: dismissed, error: dismissedError } = await supabase
+      .from('visitor_member_dismissals')
+      .select('visitor_id, member_id')
+      .in('visitor_id', bookings.map((booking) => booking.id))
+    if (dismissedError) throw dismissedError
+    const notThem = new Set(
+      (dismissed ?? []).map((row) => `${row.visitor_id}:${row.member_id}`)
+    )
+
     const hints: Record<string, AppBookingHint> = {}
     for (const booking of bookings) {
       const phone = normaliseMsisdn(booking.phone)
       if (!phone) continue
 
+      const member = members.get(phone)
       hints[booking.id] = {
-        member: members.get(phone) ?? null,
+        member: member && !notThem.has(`${booking.id}:${member.id}`) ? member : null,
         visitedBefore: others.some(
           (other) =>
             other.phone === phone &&
@@ -396,6 +408,19 @@ export async function listVisitorMemberMatches(branchIds: string[] | null) {
 }
 
 export type VisitorMemberMatch = Awaited<ReturnType<typeof listVisitorMemberMatches>>[number]
+
+/**
+ * "Not the same person": the pair stops being suggested, for good. Idempotent
+ * (a second call is a no-op); the RPC checks visitors.manage and audits.
+ */
+export async function dismissVisitorMemberMatch(visitorId: string, memberId: string) {
+  const supabase = await createClient()
+  const { error } = await supabase.rpc('dismiss_visitor_member_match', {
+    p_visitor_id: visitorId,
+    p_member_id: memberId,
+  })
+  if (error) throw error
+}
 
 /**
  * How long a match stays on the "Already members" list: days since the member

@@ -9,8 +9,9 @@ function PlotSkeleton() {
   return <Skeleton className="h-[180px] w-full rounded-lg" />
 }
 
-export const MonthMoneyChart = dynamic(
-  () => import('@/components/dashboard/month-money-chart').then((mod) => mod.MonthMoneyChart),
+/** The reports' running-total chart, at the dashboard's height. */
+export const MonthCompareChart = dynamic(
+  () => import('@/components/reports/period-compare-chart').then((mod) => mod.PeriodCompareChart),
   { ssr: false, loading: PlotSkeleton }
 )
 

@@ -65,6 +65,12 @@ export type VisitorListQuery = z.infer<typeof visitorListQuerySchema>
 
 export const visitorIdSchema = z.object({ visitorId: z.uuid() })
 
+/** One visitor <-> member suggestion on the "Already members" tab. */
+export const visitorMemberPairSchema = z.object({
+  visitorId: z.uuid(),
+  memberId: z.uuid(),
+})
+
 export const visitorStatusSchema = z.object({
   visitorId: z.uuid(),
   status: visitorStatusChoiceSchema,

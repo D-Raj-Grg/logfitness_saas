@@ -5,7 +5,7 @@ import Link from 'next/link'
 import { useState, useTransition } from 'react'
 import { toast } from 'sonner'
 
-import { linkVisitorMembers } from '@/app/(app)/visitors/actions'
+import { dismissVisitorMemberMatch, linkVisitorMembers } from '@/app/(app)/visitors/actions'
 import { AuthFormMessage } from '@/components/auth/auth-form-message'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -47,8 +47,8 @@ export function MemberMatchesIntro({ windowDays }: { windowDays: number }) {
     <p className="text-sm text-muted-foreground">
       These visitors&apos; mobile numbers match a member who joined in the last{' '}
       {windowDays} days. Mark only the same person; families often share a number.
-      Not the same person? Leave it: a match drops off {windowDays} days after the
-      member joined.
+      Not the same person? Say so and that pair is never suggested again. Anything
+      left drops off {windowDays} days after the member joined.
     </p>
   )
 }
@@ -58,7 +58,7 @@ export function MemberMatchesIntro({ windowDays }: { windowDays: number }) {
  * in a batch.
  */
 export function MemberMatches({
-  matches,
+  matches: listed,
   today,
   branchNames,
   showBranch,
@@ -72,10 +72,17 @@ export function MemberMatches({
   branchNames: Record<string, string>
   showBranch: boolean
 }) {
-  const [ticked, setTicked] = useState(() => likelyPairs(matches))
+  const [ticked, setTicked] = useState(() => likelyPairs(listed))
   const [busy, setBusy] = useState<Set<string>>(new Set())
+  // "Not the same person": pairs on their way out, and pairs already gone. A
+  // dismissed pair is hidden at once; the refresh that follows may list the
+  // same visitor again against another member on that number, which is a new pair.
+  const [dismissing, setDismissing] = useState<Set<string>>(new Set())
+  const [dismissed, setDismissed] = useState<Set<string>>(new Set())
   const [error, setError] = useState<string>()
   const [, startTransition] = useTransition()
+
+  const matches = listed.filter((match) => !dismissed.has(pairOf(match)))
 
   // A refresh after linking drops the linked rows; only what is still listed counts.
   const chosen = matches.filter((match) => ticked.has(pairOf(match)))
@@ -104,11 +111,43 @@ export function MemberMatches({
       done.add(match.visitor_id)
     }
     for (const match of matches) {
-      if (done.has(match.visitor_id)) continue
+      if (done.has(match.visitor_id) || dismissing.has(pairOf(match))) continue
       next.add(pairOf(match))
       done.add(match.visitor_id)
     }
     setTicked(next)
+  }
+
+  function dismiss(match: RecentVisitorMemberMatch) {
+    const pair = pairOf(match)
+    if (working || dismissing.has(pair)) return
+    setError(undefined)
+    // Out of any batch at once, so "Mark N as joined" never sends it.
+    setTicked((prev) => {
+      const next = new Set(prev)
+      next.delete(pair)
+      return next
+    })
+    setDismissing((prev) => new Set(prev).add(pair))
+    startTransition(async () => {
+      const result = await dismissVisitorMemberMatch({
+        visitorId: match.visitor_id,
+        memberId: match.member_id,
+      })
+      if (result.success) {
+        toast.success(
+          `Won't suggest ${match.member_name} (${match.member_code}) for ${match.visitor_name} again.`
+        )
+        setDismissed((prev) => new Set(prev).add(pair))
+      } else {
+        setError(result.error)
+      }
+      setDismissing((prev) => {
+        const next = new Set(prev)
+        next.delete(pair)
+        return next
+      })
+    })
   }
 
   function link(pairs: string[]) {
@@ -179,13 +218,18 @@ export function MemberMatches({
           const pair = pairOf(match)
           const namesMatch = sameFirstName(match)
           const saving = busy.has(pair)
+          const hiding = dismissing.has(pair)
           return (
-            <li key={pair} className="flex items-start gap-3 px-3 py-3">
+            <li
+              key={pair}
+              className="flex items-start gap-3 px-3 py-3 aria-busy:opacity-60"
+              aria-busy={hiding || undefined}
+            >
               <Checkbox
                 className="mt-1"
                 checked={ticked.has(pair)}
                 onCheckedChange={(on) => toggle(match, on)}
-                disabled={working}
+                disabled={working || hiding}
                 aria-label={`Select ${match.visitor_name}`}
               />
 
@@ -235,15 +279,26 @@ export function MemberMatches({
                   </p>
                 </div>
 
-                <Button
-                  variant="outline"
-                  size="sm"
-                  className="self-start @3xl:self-center"
-                  disabled={working}
-                  onClick={() => link([pair])}
-                >
-                  {saving && busy.size === 1 ? 'Saving…' : 'Same person, mark joined'}
-                </Button>
+                <div className="flex flex-wrap items-center gap-2 self-start @3xl:flex-col @3xl:items-stretch @3xl:self-center">
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    disabled={working || hiding}
+                    onClick={() => link([pair])}
+                  >
+                    {saving && busy.size === 1 ? 'Saving…' : 'Same person, mark joined'}
+                  </Button>
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    className="text-muted-foreground"
+                    disabled={working || hiding}
+                    onClick={() => dismiss(match)}
+                    title="Stops suggesting this member for this visitor. It cannot be undone here."
+                  >
+                    {hiding ? 'Hiding…' : 'Not the same person'}
+                  </Button>
+                </div>
               </div>
             </li>
           )

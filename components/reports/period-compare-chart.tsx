@@ -43,20 +43,27 @@ const compactCount = new Intl.NumberFormat('en-IN', {
 })
 
 /**
- * The running-total comparison the dashboard's "Money this month" card draws,
- * generalised: solid line for this period, dashed for the equally long one
- * before it. Same marks and colours as MonthMoneyChart, so the two read alike.
+ * Two running totals: a solid line for this period, dashed for the one before
+ * it. Drawn by the revenue and attendance reports and the dashboard's "Money
+ * this month" card. `current` may stop early (null past today) while
+ * `previous` runs its full length.
  */
 export function PeriodCompareChart({
   points,
   unit,
   currentLabel,
   previousLabel,
+  showPrevious = true,
+  compact = false,
 }: {
   points: ComparePoint[]
   unit: CompareUnit
   currentLabel: string
   previousLabel: string
+  /** False when the previous period holds nothing, so no flat zero line is drawn. */
+  showPrevious?: boolean
+  /** The dashboard's shorter plot (180px against the reports' 220px). */
+  compact?: boolean
 }) {
   const chartConfig = {
     current: { label: currentLabel, color: 'var(--chart-1)', icon: SolidLineKey },
@@ -69,7 +76,7 @@ export function PeriodCompareChart({
     unit === 'money' ? compactRupees(value) : compactCount.format(value)
 
   return (
-    <ChartContainer config={chartConfig} className="h-[220px] w-full">
+    <ChartContainer config={chartConfig} className={`${compact ? 'h-[180px]' : 'h-[220px]'} w-full`}>
       <LineChart data={points} margin={{ left: 4, right: 8, top: 4 }}>
         <CartesianGrid vertical={false} />
         <XAxis dataKey="day" tickLine={false} axisLine={false} tickMargin={8} minTickGap={16} />
@@ -105,20 +112,23 @@ export function PeriodCompareChart({
           }
         />
         <ChartLegend content={<ChartLegendContent />} />
-        <Line
-          dataKey="previous"
-          type="monotone"
-          stroke="var(--color-previous)"
-          strokeWidth={2}
-          strokeDasharray="5 4"
-          dot={false}
-          isAnimationActive={false}
-        />
+        {showPrevious ? (
+          <Line
+            dataKey="previous"
+            type="monotone"
+            stroke="var(--color-previous)"
+            strokeWidth={2}
+            strokeDasharray="5 4"
+            dot={false}
+            isAnimationActive={false}
+          />
+        ) : null}
         <Line
           dataKey="current"
           type="monotone"
           stroke="var(--color-current)"
           strokeWidth={2}
+          // On day 1 there is one point, which a line alone would not show.
           dot={points.filter((point) => point.current !== null).length === 1}
           isAnimationActive={false}
         />
