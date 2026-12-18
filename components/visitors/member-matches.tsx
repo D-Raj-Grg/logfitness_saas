@@ -88,7 +88,9 @@ export function MemberMatches({
   const chosen = matches.filter((match) => ticked.has(pairOf(match)))
   const visitors = new Set(matches.map((match) => match.visitor_id)).size
   const allTicked = chosen.length > 0 && chosen.length === visitors
-  const working = busy.size > 0
+  // A link or a dismiss in flight: one at a time, so a pair being dismissed is
+  // never linked under it (or the other way round).
+  const working = busy.size > 0 || dismissing.size > 0
 
   function toggle(match: RecentVisitorMemberMatch, on: boolean) {
     const next = new Set(ticked)
@@ -203,7 +205,7 @@ export function MemberMatches({
           disabled={working || chosen.length === 0}
           onClick={() => link(chosen.map(pairOf))}
         >
-          {working && busy.size > 1
+          {busy.size > 1
             ? 'Saving…'
             : chosen.length === 0
               ? 'Mark selected as joined'

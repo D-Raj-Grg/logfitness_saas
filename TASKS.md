@@ -1976,6 +1976,8 @@ Order matters: the web code reads new columns, so the database goes first.
 - [x] "Not the same person" dismiss on Already members: `20261218130000_visitor_member_dismissals` applied (`visitor_member_dismissals` + `dismiss_visitor_member_match`, visitors.manage, audited, idempotent; per pair, also hides the "Already a member" badge), `visitor_member_dismissals.sql` passed (rolled back)
 - [ ] No undo for "Not the same person" yet (owner could delete the row via SQL only); Flutter staff app not wired to `dismiss_visitor_member_match` yet
 - [ ] Dashboard "Money this month" card onto the shared `period-compare-chart`
+- [ ] Already members: apply the 14-day window in SQL before DISTINCT ON (a same-name older member on a shared number can hide a new joiner)
+- [ ] Dialog close X scrolls away in long dialogs (needs inner scroll area in components/ui/dialog.tsx)
 - [ ] Owner checks every screen signed in on the live site
 
 ## Open questions (from the PRD)

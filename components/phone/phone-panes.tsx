@@ -5,6 +5,7 @@ import { useRouter } from 'next/navigation'
 import { createContext, useContext, useOptimistic, useTransition } from 'react'
 
 import { ThreadSkeleton } from '@/components/phone/phone-skeletons'
+import { normaliseMsisdn } from '@/lib/phone/format'
 import { cn } from '@/lib/utils'
 
 /**
@@ -14,6 +15,15 @@ import { cn } from '@/lib/utils'
  * lights up at once (optimistic), the thread pane shows its skeleton, and on
  * a phone the pane switches to the thread straight away.
  */
+
+/**
+ * One spelling per thread, so a ?n= written as +977…, 977… or with spaces (a
+ * call row, New message, a live alert) still matches the list's 98XXXXXXXX.
+ * A short code or sender name is kept as it came.
+ */
+function threadKey(value: string | null) {
+  return value ? (normaliseMsisdn(value) ?? value) : null
+}
 
 type Panes = {
   /** The thread the reader picked: the URL's ?n=, or the one on its way. */
@@ -42,18 +52,19 @@ export function PhonePanes({
 }) {
   const router = useRouter()
   const [pending, startTransition] = useTransition()
-  const [selected, setSelected] = useOptimistic(msisdn)
+  const current = threadKey(msisdn)
+  const [selected, setSelected] = useOptimistic(current)
 
   function open(next: string | null, href: string) {
     startTransition(() => {
-      setSelected(next)
+      setSelected(threadKey(next))
       router.push(href, { scroll: false })
     })
   }
 
   // A different thread is on its way: the old one must not sit there looking
   // like the answer.
-  const opening = pending && selected !== msisdn
+  const opening = pending && selected !== current
 
   return (
     <PanesContext.Provider value={{ selected, open }}>
@@ -92,7 +103,7 @@ export function ConversationLink({
   children: React.ReactNode
 }) {
   const { selected, open } = usePanes()
-  const active = msisdn === selected
+  const active = threadKey(msisdn) === selected
 
   return (
     <Link

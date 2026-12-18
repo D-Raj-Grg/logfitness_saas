@@ -1,4 +1,8 @@
 import { createClient } from '@/lib/supabase/server'
+import type { Database } from '@/lib/types/database'
+
+/** The API returns at most this many rows per request, whatever is asked for. */
+const REPORT_PAGE = 1000
 
 /** One row per branch in scope, plus a totals row where branch_id is null. */
 export async function orgSnapshot(branchIds?: string[] | null) {
@@ -29,16 +33,32 @@ export async function revenueReport(args: {
   groupBy?: ReportPeriod
 }) {
   const supabase = await createClient()
+  const rows: Database['public']['Functions']['revenue_report']['Returns'] = []
 
-  const { data, error } = await supabase.rpc('revenue_report', {
-    p_branch_ids: args.branchIds ?? undefined,
-    p_from: args.from ?? undefined,
-    p_to: args.to ?? undefined,
-    p_group_by: args.groupBy ?? 'day',
-  })
+  // Read in pages: by day, every branch and method is its own row, so a few
+  // months of a busy chain passes the API's per-request cap and the oldest
+  // days -- last in this order -- would silently drop off the totals.
+  for (let start = 0; ; start += REPORT_PAGE) {
+    const { data, error } = await supabase
+      .rpc('revenue_report', {
+        p_branch_ids: args.branchIds ?? undefined,
+        p_from: args.from ?? undefined,
+        p_to: args.to ?? undefined,
+        p_group_by: args.groupBy ?? 'day',
+      })
+      // The function's own order (newest period first, then branch name and
+      // method), plus branch_id so two branches with one name cannot swap
+      // places between pages.
+      .order('period', { ascending: false })
+      .order('branch_name')
+      .order('branch_id')
+      .order('method')
+      .range(start, start + REPORT_PAGE - 1)
 
-  if (error) throw error
-  return data ?? []
+    if (error) throw error
+    rows.push(...(data ?? []))
+    if (!data || data.length < REPORT_PAGE) return rows
+  }
 }
 
 /**

@@ -239,7 +239,6 @@ export default async function StaffProfilePage({
         page={shifts.page}
         on={on}
         to={to}
-        today={today}
         showBranch={showBranchColumn}
         hrefFor={hrefFor}
       />
@@ -264,7 +263,6 @@ export default async function StaffProfilePage({
         page={log.page}
         on={on}
         to={to}
-        today={today}
         showBranch={showBranchColumn}
         showOut={trackCheckOut}
         hrefFor={hrefFor}
@@ -289,7 +287,6 @@ export default async function StaffProfilePage({
         page={result.page}
         on={on}
         to={to}
-        today={today}
         showBranch={showBranchColumn}
         hrefFor={hrefFor}
       />
@@ -340,7 +337,6 @@ export default async function StaffProfilePage({
         sessions={inRange}
         on={on}
         to={to}
-        today={today}
       />
     )
   }
@@ -469,7 +465,7 @@ export default async function StaffProfilePage({
       </div>
 
       <Suspense>
-        <StaffActivityTabs active={active} tabs={tabs}>
+        <StaffActivityTabs active={active} tabs={tabs} range={{ on, to, today }}>
           {panel}
         </StaffActivityTabs>
       </Suspense>

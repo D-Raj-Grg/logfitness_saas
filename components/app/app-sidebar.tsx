@@ -103,8 +103,14 @@ export function AppSidebar({
             >
               {logoUrl ? (
                 // A neutral tile while the logo resolves, so a gym with a logo
-                // does not see the dumbbell flash first.
-                <Suspense fallback={<span className="size-8 shrink-0 rounded-lg bg-sidebar-accent" />}>
+                // does not see the dumbbell flash first. Logo-sized, so the
+                // name beside it does not jump when the logo lands; a gym with
+                // no logo sees it narrow to the square mark instead.
+                <Suspense
+                  fallback={
+                    <span className="h-8 w-14 shrink-0 rounded-lg bg-sidebar-accent group-data-[collapsible=icon]:w-8" />
+                  }
+                >
                   <OrgMark logoUrl={logoUrl} />
                 </Suspense>
               ) : (

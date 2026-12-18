@@ -11,7 +11,8 @@ import {
 } from '@/app/(app)/announcements/actions'
 import {
   ANNOUNCEMENT_TEMPLATES,
-  UNFILLED_PART,
+  BRACKETED_PART,
+  templatePlaceholders,
   type AnnouncementTemplate,
 } from '@/components/announcements/announcement-templates'
 import { AuthFormMessage, FieldError } from '@/components/auth/auth-form-message'
@@ -133,6 +134,18 @@ function AnnouncementForm({
   const [pendingTemplate, setPendingTemplate] = useState<AnnouncementTemplate | null>(
     null
   )
+  // Every template picked in this form, so a placeholder from any of them
+  // left in the message still blocks the send.
+  const [pickedTemplates, setPickedTemplates] = useState<AnnouncementTemplate[]>([])
+  // The audience as it was before a template chose one, so picking a template
+  // that does not (a holiday notice after "Welcome back") puts it back rather
+  // than quietly texting only expired members.
+  const [audienceBeforeTemplate, setAudienceBeforeTemplate] = useState<{
+    audience: Audience
+    statuses: string[]
+    /** What the template set it to, to tell whether the desk changed it since. */
+    setTo: { audience: Audience; statuses: string[] }
+  } | null>(null)
   const [later, setLater] = useState(false)
   const [scheduledLocal, setScheduledLocal] = useState('')
   const [testPhone, setTestPhone] = useState('')
@@ -204,16 +217,56 @@ function AnnouncementForm({
   }, [later, scheduledLocal])
 
   const nothingToSend = count !== null && count.reachable === 0
-  const unfilled = UNFILLED_PART.test(body)
+  // A template's own placeholder ("[date]") still in the message blocks the
+  // send; any other [bracket] -- a sample value, or one typed on purpose --
+  // only warns.
+  const unfilled = useMemo(
+    () =>
+      pickedTemplates.some((template) =>
+        templatePlaceholders(template).some((part) => body.includes(part))
+      ),
+    [pickedTemplates, body]
+  )
+  const bracketed = !unfilled && BRACKETED_PART.test(body)
 
   function applyTemplate(template: AnnouncementTemplate) {
     setTitle(template.title)
     setBody(template.body)
     setPendingTemplate(null)
+    setPickedTemplates((picked) =>
+      picked.some((item) => item.id === template.id) ? picked : [...picked, template]
+    )
+
     if (template.audience) {
+      // Remember only the desk's own choice, not one a template already set.
+      const before = audienceBeforeTemplate ?? { audience, statuses }
+      setAudienceBeforeTemplate({
+        audience: before.audience,
+        statuses: before.statuses,
+        setTo: template.audience,
+      })
       setAudience(template.audience.audience)
       setStatuses(template.audience.statuses)
       toast.info('Set to expired members only. You can change it below.')
+      return
+    }
+
+    if (audienceBeforeTemplate) {
+      setAudienceBeforeTemplate(null)
+      // Changed by hand since? Then it is the desk's choice -- leave it.
+      const { setTo } = audienceBeforeTemplate
+      const untouched =
+        audience === setTo.audience &&
+        statuses.length === setTo.statuses.length &&
+        statuses.every((status) => setTo.statuses.includes(status))
+      if (untouched) {
+        const label =
+          AUDIENCES.find((item) => item.value === audienceBeforeTemplate.audience)?.label ??
+          'what it was'
+        setAudience(audienceBeforeTemplate.audience)
+        setStatuses(audienceBeforeTemplate.statuses)
+        toast.info(`Send to is back to ${label.toLowerCase()}. You can change it below.`)
+      }
     }
   }
 
@@ -426,6 +479,10 @@ function AnnouncementForm({
           {unfilled ? (
             <p className="text-xs text-amber-700 dark:text-amber-400">
               Fill in the parts in [brackets] before you send.
+            </p>
+          ) : bracketed ? (
+            <p className="text-xs text-amber-700 dark:text-amber-400">
+              The [brackets] will be sent as written. Fill them in if they are meant to be.
             </p>
           ) : null}
           <p className="text-xs text-muted-foreground">

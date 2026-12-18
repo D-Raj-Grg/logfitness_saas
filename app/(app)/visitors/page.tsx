@@ -96,13 +96,20 @@ export default async function VisitorsPage({
   // failure from counting as unhandled; the components awaiting these still see it.
   const countsPromise = countVisitorsByStatus(scope.branchIds)
   countsPromise.catch(() => {})
-  // A courtesy: a failed match must not take the call list down.
-  const matchesPromise: Promise<VisitorMemberMatch[]> = canOpenMember
-    ? listVisitorMemberMatches(scope.branchIds).catch(() => [])
+  // The raw matches reject on an RPC error. The badge on the call list and the
+  // tab's count take the caught copies -- a courtesy must not take the call
+  // list down -- but the "Already members" tab gets the raw one, so a failure
+  // shows as an error there instead of "Nothing to review".
+  const rawMatchesPromise: Promise<VisitorMemberMatch[]> = canOpenMember
+    ? listVisitorMemberMatches(scope.branchIds)
     : Promise.resolve([])
-  const recentPromise: Promise<RecentVisitorMemberMatch[]> = canReviewMatches
-    ? matchesPromise.then((all) => recentVisitorMemberMatches(all, today)).catch(() => [])
+  rawMatchesPromise.catch(() => {})
+  const matchesPromise = rawMatchesPromise.catch((): VisitorMemberMatch[] => [])
+  const rawRecentPromise: Promise<RecentVisitorMemberMatch[]> = canReviewMatches
+    ? rawMatchesPromise.then((all) => recentVisitorMemberMatches(all, today))
     : Promise.resolve([])
+  rawRecentPromise.catch(() => {})
+  const recentPromise = rawRecentPromise.catch((): RecentVisitorMemberMatch[] => [])
 
   const branchNames = Object.fromEntries(branches.map((branch) => [branch.id, branch.name]))
 
@@ -171,7 +178,7 @@ export default async function VisitorsPage({
               instead of leaving the last tab's rows on screen. */}
           <Suspense key="members" fallback={<MemberMatchesSkeleton />}>
             <MatchesSection
-              recent={recentPromise}
+              recent={rawRecentPromise}
               today={today}
               branchNames={branchNames}
               showBranch={branches.length > 1}
@@ -245,7 +252,19 @@ async function MatchesSection({
   branchNames: Record<string, string>
   showBranch: boolean
 }) {
-  const matches = await recent
+  let matches: RecentVisitorMemberMatch[]
+  try {
+    matches = await recent
+  } catch {
+    return (
+      <p
+        role="alert"
+        className="rounded-lg border border-dashed p-6 text-center text-sm text-destructive"
+      >
+        The matches could not be loaded. Reload the page to try again.
+      </p>
+    )
+  }
   // Keyed on the set listed: after a link the server sends fewer rows, and the
   // first-name pre-ticks are worked out again for what is left.
   return (

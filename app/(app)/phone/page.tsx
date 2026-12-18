@@ -125,6 +125,15 @@ async function MessagesTab({
   n: string | null
   canReply: boolean
 }) {
+  // Start the thread before waiting on the list, so both queries run side by
+  // side. The catch turns a failure into a value (no unhandled rejection while
+  // the list is awaited); ThreadPane shows it.
+  const threadPromise: Promise<ThreadResult> | null = n
+    ? getPhoneThread(n).then(
+        (thread) => ({ ok: true as const, thread }),
+        (error: unknown) => ({ ok: false as const, error })
+      )
+    : null
   const conversations = await listPhoneConversations(q)
 
   return (
@@ -143,11 +152,11 @@ async function MessagesTab({
         </SearchScope>
       }
     >
-      {n ? (
+      {n && threadPromise ? (
         // Keyed on the number: a new thread gets a fresh boundary, so the
         // list is never held back waiting for the thread.
         <Suspense key={n} fallback={<ThreadSkeleton composer={canReply} />}>
-          <ThreadPane n={n} canReply={canReply} />
+          <ThreadPane thread={threadPromise} canReply={canReply} />
         </Suspense>
       ) : (
         <div className="m-auto p-6 text-center">
@@ -161,11 +170,18 @@ async function MessagesTab({
   )
 }
 
-async function ThreadPane({ n, canReply }: { n: string; canReply: boolean }) {
-  let thread: PhoneThread
-  try {
-    thread = await getPhoneThread(n)
-  } catch (error) {
+type ThreadResult = { ok: true; thread: PhoneThread } | { ok: false; error: unknown }
+
+async function ThreadPane({
+  thread: threadPromise,
+  canReply,
+}: {
+  thread: Promise<ThreadResult>
+  canReply: boolean
+}) {
+  const result = await threadPromise
+  if (!result.ok) {
+    const { error } = result
     return (
       <div className="m-auto flex flex-col items-center gap-2 p-6 text-center">
         <p className="text-sm font-medium">
@@ -177,6 +193,7 @@ async function ThreadPane({ n, canReply }: { n: string; canReply: boolean }) {
       </div>
     )
   }
+  const { thread } = result
 
   const waiting = thread.messages.filter(
     (message) =>

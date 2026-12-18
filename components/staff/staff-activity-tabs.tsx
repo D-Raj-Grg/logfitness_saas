@@ -5,6 +5,7 @@ import { useOptimistic, type ReactNode } from 'react'
 import { PendingContent, PendingNavScope, usePendingNav } from '@/components/app/pending-nav'
 import { TableSkeleton } from '@/components/app/skeletons'
 import { Spinner } from '@/components/app/spinner'
+import { DayRangePicker } from '@/components/attendance/day-range-picker'
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs'
 
 export type StaffTabKey = 'attendance' | 'checkins' | 'payments' | 'trainer'
@@ -26,11 +27,16 @@ export const STAFF_TAB_LABELS: Record<StaffTabKey, string> = {
  *
  * The tabs, the panel's date picker and its pager all navigate inside one
  * <PendingNavScope>: a new tab highlights on the click and the panel turns to
- * a skeleton; a new date range or page dims the panel in place.
+ * a skeleton; a new date range or page dims the panel in place. The date
+ * picker sits outside the dimmed panel, so From then To can be set while the
+ * first change is still loading.
  */
+type Range = { on: string; to: string; today: string }
+
 export function StaffActivityTabs(props: {
   active: StaffTabKey
   tabs: StaffTabKey[]
+  range: Range
   children: ReactNode
 }) {
   return (
@@ -43,10 +49,12 @@ export function StaffActivityTabs(props: {
 function StaffActivityTabsInner({
   active,
   tabs,
+  range,
   children,
 }: {
   active: StaffTabKey
   tabs: StaffTabKey[]
+  range: Range
   children: ReactNode
 }) {
   const { pending, setParams } = usePendingNav()
@@ -74,6 +82,7 @@ function StaffActivityTabsInner({
         </Tabs>
         {pending ? <Spinner label="Loading" /> : null}
       </div>
+      <DayRangePicker on={range.on} to={range.to} today={range.today} />
       {shown !== active ? (
         <TableSkeleton rows={8} columns={5} />
       ) : (

@@ -36,7 +36,10 @@ export function BranchPicker({
 
   function choose(value: string) {
     const next = value === ALL ? null : value
-    setParams({ branch: next }, { replace: true, scroll: true, optimistic: () => setShownId(next) })
+    setParams(
+      { branch: next },
+      { drop: ['page'], replace: true, scroll: true, optimistic: () => setShownId(next) }
+    )
   }
 
   const branchName = shownId

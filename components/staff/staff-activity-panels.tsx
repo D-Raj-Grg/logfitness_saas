@@ -1,10 +1,9 @@
 import Link from 'next/link'
-import { Suspense, type ReactNode } from 'react'
+import type { ReactNode } from 'react'
 
 import { PendingLink } from '@/components/app/pending-nav'
 import { StatTile } from '@/components/app/stat-tile'
 import { AttendanceLogTable } from '@/components/attendance/attendance-log-table'
-import { DayRangePicker } from '@/components/attendance/day-range-picker'
 import { Badge } from '@/components/ui/badge'
 import {
   Table,
@@ -108,7 +107,6 @@ export function AttendancePanel({
   page,
   on,
   to,
-  today,
   showBranch,
   hrefFor,
 }: {
@@ -119,7 +117,6 @@ export function AttendancePanel({
   page: number
   on: string
   to: string
-  today: string
   showBranch: boolean
   hrefFor: (page: number) => string
 }) {
@@ -130,10 +127,6 @@ export function AttendancePanel({
 
   return (
     <div className="flex flex-col gap-4">
-      <Suspense>
-        <DayRangePicker on={on} to={to} today={today} />
-      </Suspense>
-
       <p className="text-sm text-muted-foreground">
         {name} worked{' '}
         <span className="font-medium text-foreground tabular-nums">
@@ -231,7 +224,6 @@ export function CheckinsPanel({
   page,
   on,
   to,
-  today,
   showBranch,
   showOut,
   hrefFor,
@@ -242,16 +234,12 @@ export function CheckinsPanel({
   page: number
   on: string
   to: string
-  today: string
   showBranch: boolean
   showOut: boolean
   hrefFor: (page: number) => string
 }) {
   return (
     <div className="flex flex-col gap-4">
-      <Suspense>
-        <DayRangePicker on={on} to={to} today={today} />
-      </Suspense>
       <p className="text-sm text-muted-foreground">
         Members {name} checked in at the front desk {rangeText(on, to)}:{' '}
         <span className="font-medium text-foreground tabular-nums">{total}</span>. Card taps at
@@ -286,7 +274,6 @@ export function PaymentsPanel({
   page,
   on,
   to,
-  today,
   showBranch,
   hrefFor,
 }: {
@@ -298,16 +285,11 @@ export function PaymentsPanel({
   page: number
   on: string
   to: string
-  today: string
   showBranch: boolean
   hrefFor: (page: number) => string
 }) {
   return (
     <div className="flex flex-col gap-4">
-      <Suspense>
-        <DayRangePicker on={on} to={to} today={today} />
-      </Suspense>
-
       <div className="grid gap-3 sm:grid-cols-3">
         <StatTile label="Net collected" value={formatMoney(sums.net)} />
         <StatTile label="Taken in" value={formatMoney(sums.gross)} hint="Before refunds" />
@@ -410,7 +392,6 @@ export function TrainerPanel({
   sessions,
   on,
   to,
-  today,
 }: {
   name: string
   totals: TrainerTotals
@@ -418,7 +399,6 @@ export function TrainerPanel({
   sessions: PtSessionListRow[]
   on: string
   to: string
-  today: string
 }) {
   const fill =
     totals.seats_available > 0
@@ -427,10 +407,6 @@ export function TrainerPanel({
 
   return (
     <div className="flex flex-col gap-6">
-      <Suspense>
-        <DayRangePicker on={on} to={to} today={today} />
-      </Suspense>
-
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
         <StatTile
           label="Classes taught"

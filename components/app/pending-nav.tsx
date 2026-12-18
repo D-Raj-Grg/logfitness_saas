@@ -7,6 +7,7 @@ import {
   useContext,
   useEffect,
   useRef,
+  useState,
   useTransition,
   type ComponentProps,
   type TransitionStartFunction,
@@ -40,16 +41,60 @@ import { cn } from '@/lib/utils'
  * <PendingLink> or usePendingNav() inside it drives its <SearchResults>.
  */
 
+/**
+ * The query string the URL is about to have (no leading `?`), or null when
+ * nothing is in flight. Shared by every control in a scope, so two quick
+ * changes (a date, then a branch) build on each other rather than both on the
+ * URL still on screen. Functions rather than the ref itself, so a context
+ * consumer never writes to a value it was handed.
+ */
+export type NextQuery = {
+  get: () => string | null
+  set: (query: string | null) => void
+}
+
 type PendingNavContextValue = {
   pending: boolean
   start: TransitionStartFunction
+  next: NextQuery
 }
 
 export const PendingNavContext = createContext<PendingNavContextValue | null>(null)
 
+/**
+ * The "URL about to be" for a scope (or a lone control). Cleared once the
+ * navigation settles or the URL changes -- ours landing, or Back pressed
+ * mid-push -- so it never outlives the navigation it describes.
+ */
+export function useNextQuery(pending: boolean): NextQuery {
+  const searchParams = useSearchParams()
+  const nextRef = useRef<string | null>(null)
+  const query = searchParams.toString()
+  useEffect(() => {
+    if (!pending) nextRef.current = null
+  }, [pending])
+  useEffect(() => {
+    // Our own navigation landed, or the URL moved under us (Back, a plain
+    // link): either way the stored value is no longer what is coming.
+    nextRef.current = null
+  }, [query])
+  const [next] = useState<NextQuery>(() => ({
+    get: () => nextRef.current,
+    set: (value) => {
+      nextRef.current = value
+    },
+  }))
+  return next
+}
+
 export function PendingNavScope({ children }: { children: React.ReactNode }) {
   const [pending, start] = useTransition()
-  return <PendingNavContext.Provider value={{ pending, start }}>{children}</PendingNavContext.Provider>
+  const next = useNextQuery(pending)
+  return (
+    <PendingNavContext.Provider value={{ pending, start, next }}>
+      {children}
+    </PendingNavContext.Provider>
+  )
 }
 
 /** True while a navigation started inside the nearest scope is in flight. */
@@ -85,14 +130,14 @@ export function usePendingNav() {
   const pending = scope ? scope.pending : ownPending
   const start = scope ? scope.start : ownStart
 
-  // What the URL is about to be. Two quick changes (a date, then a branch)
-  // must build on each other, not both on the URL still on screen.
-  const next = useRef<string | null>(null)
+  // What the URL is about to be -- the scope's, so sibling controls see each
+  // other's in-flight change; a lone control keeps its own.
+  const ownNext = useNextQuery(ownPending)
+  const next = scope?.next ?? ownNext
   const current = useRef(searchParams.toString())
   useEffect(() => {
     current.current = searchParams.toString()
-    if (!pending) next.current = null
-  }, [pending, searchParams])
+  }, [searchParams])
 
   function navigate(href: string, { replace = false, scroll = false, optimistic }: NavigateOptions = {}) {
     start(() => {
@@ -107,14 +152,14 @@ export function usePendingNav() {
     changes: Record<string, string | null | undefined>,
     { drop = [], ...options }: SetParamsOptions = {}
   ) {
-    const params = new URLSearchParams(next.current ?? current.current)
+    const params = new URLSearchParams(next.get() ?? current.current)
     for (const key of drop) params.delete(key)
     for (const [key, value] of Object.entries(changes)) {
       if (value === null || value === undefined || value === '') params.delete(key)
       else params.set(key, value)
     }
     const query = params.toString()
-    next.current = query
+    next.set(query)
     navigate(query ? `${pathname}?${query}` : pathname, options)
   }
 
@@ -195,6 +240,11 @@ export function PendingLink({
         scope
           ? (event) => {
               event.preventDefault()
+              // Later filter changes in the scope build on this link's query.
+              const target = new URL(href, window.location.href)
+              if (target.pathname === window.location.pathname) {
+                scope.next.set(target.search.replace(/^\?/, ''))
+              }
               scope.start(() => {
                 if (replace) router.replace(href, { scroll })
                 else router.push(href, { scroll })

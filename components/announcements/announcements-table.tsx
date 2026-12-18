@@ -100,9 +100,9 @@ export function AnnouncementsTable({ rows }: { rows: AnnouncementOverviewRow[] }
           <TableHeader>
             <TableRow>
               <TableHead>Announcement</TableHead>
-              <TableHead className="w-44 xl:w-52">Audience</TableHead>
-              <TableHead className="w-48 xl:w-56">Delivery</TableHead>
-              <TableHead className="w-40">When</TableHead>
+              <TableHead className="w-36 xl:w-52">Audience</TableHead>
+              <TableHead className="w-40 xl:w-56">Delivery</TableHead>
+              <TableHead className="w-32 xl:w-40">When</TableHead>
               <TableHead className="w-12">
                 <span className="sr-only">Actions</span>
               </TableHead>

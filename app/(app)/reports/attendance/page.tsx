@@ -86,7 +86,7 @@ export default async function AttendanceTrendPage({
         key={`${period.from}:${period.to}:${period.groupBy}:${scope.label}`}
         fallback={
           <>
-            <ChartSkeleton />
+            {compareWindow(period).compare ? <ChartSkeleton /> : null}
             <ChartSkeleton />
             <TableSkeleton rows={8} columns={4} />
           </>
@@ -100,6 +100,22 @@ export default async function AttendanceTrendPage({
       </Suspense>
     </div>
   )
+}
+
+/**
+ * Whether the running-total comparison is drawn, and over how many days.
+ * Shared with the loading skeleton so it only holds a place for a panel
+ * that will actually appear.
+ */
+function compareWindow(period: ResolvedPeriod) {
+  // Days of the range that have happened: a future "to" must not add flat days.
+  const today = todayInTimezone()
+  const upTo = period.to > today && period.from <= today ? today : period.to
+  const days = daysBetween(period.from, upTo) + 1
+  // One day has no shape to compare, a long range is read off the trend chart,
+  // and a range that has not started has nothing to set against the last one.
+  const compare = days >= 2 && days <= MAX_COMPARE_DAYS && period.from <= today
+  return { days, compare }
 }
 
 /**
@@ -117,11 +133,7 @@ async function AttendanceBody({
   label: string
 }) {
   const range = { branchIds, from: period.from, to: period.to }
-  // Days of the range that have happened: a future "to" must not add flat days.
-  const today = todayInTimezone()
-  const upTo = period.to > today && period.from <= today ? today : period.to
-  const days = daysBetween(period.from, upTo) + 1
-  const compare = days >= 2 && days <= MAX_COMPARE_DAYS
+  const { days, compare } = compareWindow(period)
   const [rows, visits, previous] = await Promise.all([
     attendanceTrend({ ...range, groupBy: period.groupBy }),
     visitsInPeriod(range),

@@ -68,5 +68,16 @@ export const ANNOUNCEMENT_TEMPLATES: AnnouncementTemplate[] = [
   },
 ]
 
-/** A `[part]` still waiting to be filled in. */
-export const UNFILLED_PART = /\[[^\]\n]{1,40}\]/
+/** Anything in `[brackets]`: worth a warning, since brackets are rare in a
+ * real SMS, but the desk may have typed one on purpose. */
+export const BRACKETED_PART = /\[[^\]\n]{1,40}\]/
+
+/**
+ * The parts of a template that must be replaced before it is sent: a word in
+ * brackets, like `[date]` or `[new class]`. Sample values such as `[6am-9pm]`
+ * or `[10%]` are left out -- they read fine as they are, so they only warn.
+ */
+export function templatePlaceholders(template: AnnouncementTemplate): string[] {
+  const parts = template.body.match(/\[[a-z ]+\]/g) ?? []
+  return [...new Set(parts)]
+}

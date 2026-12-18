@@ -47,21 +47,23 @@ async function RevenueBody({
   const upTo = period.to > today && period.from <= today ? today : period.to
   const days = spanDays(period.from, upTo)
   // The running-total comparison needs both periods day by day. A one-day
-  // range has no shape to compare, and a very long one is drawn by the
-  // net-by-week/month chart instead.
-  const compare = days >= 2 && days <= MAX_COMPARE_DAYS
-  const [rows, previous, currentDaily] = await Promise.all([
+  // range has no shape to compare, a very long one is drawn by the
+  // net-by-week/month chart instead, and a range that has not started yet has
+  // nothing to set against the last one.
+  const compare = days >= 2 && days <= MAX_COMPARE_DAYS && period.from <= today
+  const previousFrom = addDays(period.from, -days)
+  const previousTo = addDays(period.from, -1)
+  const [rows, previousMonthly, previousDaily, currentDaily] = await Promise.all([
     revenueReport({ branchIds, from: period.from, to: period.to, groupBy: period.groupBy }),
-    // The same number of days just before, for the comparison on the first tile
-    // and, by day, for the running-total chart.
-    revenueReport({
-      branchIds,
-      from: addDays(period.from, -days),
-      to: addDays(period.from, -1),
-      groupBy: compare ? 'day' : 'month',
-    }),
+    // The same number of days just before, for the comparison on the first
+    // tile: by month, a handful of rows whatever the range.
+    revenueReport({ branchIds, from: previousFrom, to: previousTo, groupBy: 'month' }),
+    // The same days again, by day, for the running-total chart.
+    compare
+      ? revenueReport({ branchIds, from: previousFrom, to: previousTo, groupBy: 'day' })
+      : null,
     // Already in hand when the table is by day; otherwise one more daily read,
-    // in parallel with the other two.
+    // in parallel with the others.
     compare && period.groupBy !== 'day'
       ? revenueReport({ branchIds, from: period.from, to: upTo, groupBy: 'day' })
       : null,
@@ -73,7 +75,7 @@ async function RevenueBody({
           from: period.from,
           days,
           current: sumByDate(currentDaily ?? rows, (row) => row.period, (row) => row.net_paisa),
-          previous: sumByDate(previous, (row) => row.period, (row) => row.net_paisa),
+          previous: sumByDate(previousDaily ?? [], (row) => row.period, (row) => row.net_paisa),
         })
         return {
           points: built.points,
@@ -112,7 +114,7 @@ async function RevenueBody({
     <div className="flex flex-col gap-6">
       <RevenueSummary
         rows={rows}
-        previousNet={previous.reduce((sum, row) => sum + row.net_paisa, 0)}
+        previousNet={previousMonthly.reduce((sum, row) => sum + row.net_paisa, 0)}
         period={{ ...period, to: upTo }}
         runningTotal={comparison}
       />
