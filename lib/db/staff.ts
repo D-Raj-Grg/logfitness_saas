@@ -34,7 +34,7 @@ export async function listStaff() {
 
   const { data, error } = await supabase
     .from('staff')
-    .select('id, full_name, email, phone, role, branch_ids, status, accepted_at')
+    .select('id, full_name, email, phone, role, branch_ids, status, accepted_at, deleted_at')
     .order('role')
     .order('full_name')
 
@@ -54,7 +54,7 @@ export async function getStaff(id: string) {
   const { data, error } = await supabase
     .from('staff')
     .select(
-      'id, full_name, email, phone, role, branch_ids, status, invited_at, accepted_at, created_at'
+      'id, full_name, email, phone, role, branch_ids, status, invited_at, accepted_at, created_at, deleted_at'
     )
     .eq('id', id)
     .maybeSingle()

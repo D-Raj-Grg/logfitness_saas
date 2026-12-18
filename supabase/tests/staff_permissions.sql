@@ -713,6 +713,48 @@ begin
   from public.permissions p where 'front_desk' = any (p.allowed_roles) and p.key <> 'trainer_sessions.view';
   assert v_got = v_expected, 'after its role was deleted the desk did not get the built-in front desk set';
 
+  -- (s) trash: soft delete first, hard delete only from the trash -------------------------
+  perform set_config('request.jwt.claims', json_build_object(
+    'sub', gen_random_uuid()::text, 'role', 'authenticated',
+    'org_id', org_a::text, 'staff_id', st_owner::text,
+    'staff_role', 'owner', 'branch_ids', json_build_array()
+  )::text, true);
+  execute 'set local role authenticated';
+
+  v_state := null;
+  begin
+    delete from public.staff where id = st_desk2;
+  exception when others then v_state := sqlstate;
+  end;
+  select count(*) into n from public.staff where id = st_desk2;
+  assert n = 1, format('a staff row was deleted without the trash (%s)', v_state);
+
+  update public.staff set deleted_at = now() where id = st_desk2;
+  select count(*) into n from public.staff
+  where id = st_desk2 and status = 'inactive'::public.staff_status and deleted_by = st_owner;
+  assert n = 1, 'trash did not force inactive and record who did it';
+
+  v_state := null;
+  begin
+    update public.staff set status = 'active' where id = st_desk2;
+  exception when others then v_state := sqlstate;
+  end;
+  assert v_state = '23514', format('a trashed person was reactivated (%s)', v_state);
+
+  v_state := null;
+  begin
+    update public.staff set deleted_at = now() where id = st_owner;
+  exception when others then v_state := sqlstate;
+  end;
+  assert v_state = '42501', format('the owner trashed themselves (%s)', v_state);
+
+  update public.staff set deleted_at = null where id = st_desk2;
+  select count(*) into n from public.staff
+  where id = st_desk2 and status = 'inactive'::public.staff_status and deleted_by is null;
+  assert n = 1, 'restore did not come back as deactivated';
+
+  execute 'reset role';
+
   -- teardown -------------------------------------------------------------------------
   execute 'reset role';
   perform set_config('request.jwt.claims', null, true);

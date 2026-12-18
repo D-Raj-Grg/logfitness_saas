@@ -10,6 +10,7 @@ import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { EditStaffDialog } from '@/components/staff/edit-staff-dialog'
 import { ResetPasswordDialog } from '@/components/staff/reset-password-dialog'
+import { MoveToTrashButton, TrashRowActions } from '@/components/staff/staff-trash-actions'
 import {
   Table,
   TableBody,
@@ -33,6 +34,8 @@ export type StaffListRow = {
   branch_ids: string[]
   status: 'invited' | 'active' | 'inactive'
   accepted_at: string | null
+  /** Set when they are in the trash. */
+  deleted_at: string | null
 }
 
 export const STATUS_LABELS: Record<StaffListRow['status'], string> = {
@@ -108,6 +111,7 @@ export function StaffTable({
   actorRole,
   actorBranchIds,
   canEdit,
+  trash = false,
 }: {
   rows: StaffListRow[]
   /** Every role in the gym, to name and colour each row's role. */
@@ -122,6 +126,8 @@ export function StaffTable({
   actorBranchIds: string[]
   /** staff.edit: without it the table is a read-only roll. */
   canEdit: boolean
+  /** The trash: restore, or delete for good (owners). */
+  trash?: boolean
 }) {
   const router = useRouter()
   const roleById = new Map(roles.map((role) => [role.id, role]))
@@ -129,7 +135,7 @@ export function StaffTable({
   if (rows.length === 0) {
     return (
       <p className="rounded-lg border border-dashed p-8 text-center text-sm text-muted-foreground">
-        No staff yet.
+        {trash ? 'The trash is empty.' : 'No staff yet.'}
       </p>
     )
   }
@@ -195,11 +201,15 @@ export function StaffTable({
                       : 'secondary'
                 }
               >
-                {STATUS_LABELS[row.status]}
+                {row.deleted_at ? 'In trash' : STATUS_LABELS[row.status]}
               </Badge>
             </TableCell>
             <TableCell className="text-right">
-              {row.id === currentStaffId ? (
+              {trash ? (
+                canEdit && assignableRoles(actorRole).includes(row.role) ? (
+                  <TrashRowActions row={row} canDeleteForever={actorRole === 'owner'} />
+                ) : null
+              ) : row.id === currentStaffId ? (
                 <span className="text-xs text-muted-foreground">You</span>
               ) : !canEdit ? null : (
                 <div className="flex justify-end gap-2">
@@ -222,6 +232,9 @@ export function StaffTable({
                     </>
                   ) : null}
                   <StatusToggle row={row} />
+                  {assignableRoles(actorRole).includes(row.role) ? (
+                    <MoveToTrashButton row={row} />
+                  ) : null}
                 </div>
               )}
             </TableCell>

@@ -68,6 +68,8 @@ export const setStaffStatusSchema = z.object({
   status: staffStatusSchema,
 })
 
+export const staffIdSchema = z.object({ staffId: z.uuid() })
+
 export const updateStaffAssignmentSchema = z
   .object({
     staffId: z.uuid(),

@@ -324,6 +324,7 @@ Roles built on a base role (the ceiling); permission keys narrow inside it. Mode
 
 - [x] 2026-12-17: custom roles are a free mix of permissions with a derived access level; managers edit the roles below theirs; the trainer view works on any role (migration `20261217100000`).
 - [x] 2026-12-17: staff form activates directly with a password; invited people listed first with Activate and Copy invite.
+- [x] 2026-12-18: staff trash -- move to trash (soft delete, signs them out), restore, owner-only delete forever for people with no history (migration `20261218100000`).
 - [ ] The gym has no email gateway, so staff invite emails are always skipped. Set one up in Settings -> Notifications or keep using Activate.
 
 Discovered follow-ups:

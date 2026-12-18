@@ -28,6 +28,7 @@ import {
   resetStaffPasswordSchema,
   saveRoleSchema,
   setStaffStatusSchema,
+  staffIdSchema,
   updateStaffAssignmentSchema,
   type SaveRoleInput,
 } from '@/lib/validation/staff'
@@ -136,6 +137,18 @@ export async function inviteStaff(
 
   if (error) {
     if (error.code === '23505') {
+      const { data: trashed } = await supabase
+        .from('staff')
+        .select('full_name')
+        .eq('org_id', staff.orgId)
+        .eq('email', parsed.data.email)
+        .not('deleted_at', 'is', null)
+        .maybeSingle()
+      if (trashed) {
+        return {
+          error: `${trashed.full_name} has that email and is in the trash. Restore them from the trash instead.`,
+        }
+      }
       return { error: 'Someone with that email address is already on your team.' }
     }
     return { error: error.message }
@@ -747,6 +760,122 @@ export async function deleteRole(id: string): Promise<RoleActionResult> {
 
   if (error) return { error: rpcErrorMessage(error, 'That role could not be deleted.') }
   if (!deleted || deleted.length === 0) return { error: 'That role could not be deleted.' }
+
+  revalidatePath('/staff')
+  return { ok: true }
+}
+
+/**
+ * Trash: the person leaves the team list and cannot sign in, and everything
+ * that names them (payments, check-ins, sessions) stays as it was. The
+ * a_staff_trash trigger forces them inactive and repeats the checks here.
+ */
+async function loadTrashTarget(actor: CurrentStaff, staffId: string) {
+  const supabase = await createClient()
+  const { data: target } = await supabase
+    .from('staff')
+    .select('id, full_name, role, branch_ids, deleted_at')
+    .eq('id', staffId)
+    .eq('org_id', actor.orgId)
+    .maybeSingle()
+  return { supabase, target }
+}
+
+export async function trashStaff(staffId: string): Promise<RoleActionResult> {
+  const actor = await requirePermission('staff.edit')
+  const parsed = staffIdSchema.safeParse({ staffId })
+  if (!parsed.success) return { error: 'That staff member could not be found.' }
+  if (parsed.data.staffId === actor.staffId) {
+    return { error: 'You cannot move yourself to the trash.' }
+  }
+
+  const { supabase, target } = await loadTrashTarget(actor, parsed.data.staffId)
+  if (!target) return { error: 'That staff member could not be found.' }
+  if (target.deleted_at) return { ok: true }
+  if (!assignableRoles(actor.role).includes(target.role)) {
+    return { error: 'You cannot remove someone at or above your own level.' }
+  }
+  if (actor.role !== 'owner' && !coversBranches(actor, target.branch_ids)) {
+    return { error: 'They work at a branch you do not run.' }
+  }
+
+  const { data: updated, error } = await supabase
+    .from('staff')
+    .update({ deleted_at: new Date().toISOString(), status: 'inactive' })
+    .eq('id', target.id)
+    .eq('org_id', actor.orgId)
+    .select('id')
+
+  if (error) return { error: rpcErrorMessage(error, 'They could not be moved to the trash.') }
+  if (!updated || updated.length === 0) {
+    return { error: 'They could not be moved to the trash.' }
+  }
+
+  revalidatePath('/staff')
+  revalidatePath(`/staff/${target.id}`)
+  return { ok: true }
+}
+
+/** Back from the trash as Deactivated; Reactivate is a separate, deliberate step. */
+export async function restoreStaff(staffId: string): Promise<RoleActionResult> {
+  const actor = await requirePermission('staff.edit')
+  const parsed = staffIdSchema.safeParse({ staffId })
+  if (!parsed.success) return { error: 'That staff member could not be found.' }
+
+  const { supabase, target } = await loadTrashTarget(actor, parsed.data.staffId)
+  if (!target) return { error: 'That staff member could not be found.' }
+  if (!target.deleted_at) return { ok: true }
+  if (target.role === 'owner' && actor.role !== 'owner') {
+    return { error: 'Only an owner can restore an owner.' }
+  }
+
+  const { data: updated, error } = await supabase
+    .from('staff')
+    .update({ deleted_at: null })
+    .eq('id', target.id)
+    .eq('org_id', actor.orgId)
+    .select('id')
+
+  if (error) return { error: rpcErrorMessage(error, 'They could not be restored.') }
+  if (!updated || updated.length === 0) return { error: 'They could not be restored.' }
+
+  revalidatePath('/staff')
+  revalidatePath(`/staff/${target.id}`)
+  return { ok: true }
+}
+
+/**
+ * Owners only (RLS), and only from the trash (guard_staff_hard_delete). Anyone
+ * with history -- payments taken, members checked in, sessions -- is still
+ * named by it, so the database refuses and they stay in the trash.
+ */
+export async function deleteStaffForever(staffId: string): Promise<RoleActionResult> {
+  const actor = await requirePermission('staff.edit')
+  if (actor.role !== 'owner') return { error: 'Only an owner can delete someone for good.' }
+  const parsed = staffIdSchema.safeParse({ staffId })
+  if (!parsed.success) return { error: 'That staff member could not be found.' }
+  if (parsed.data.staffId === actor.staffId) return { error: 'You cannot delete yourself.' }
+
+  const { supabase, target } = await loadTrashTarget(actor, parsed.data.staffId)
+  if (!target) return { error: 'That staff member could not be found.' }
+  if (!target.deleted_at) return { error: 'Move them to the trash first.' }
+
+  const { data: deleted, error } = await supabase
+    .from('staff')
+    .delete()
+    .eq('id', target.id)
+    .eq('org_id', actor.orgId)
+    .select('id')
+
+  if (error) {
+    if (error.code === '23503') {
+      return {
+        error: `${target.full_name} has history here (payments, check-ins or sessions), so they stay in the trash. They cannot sign in and do not show in any list.`,
+      }
+    }
+    return { error: rpcErrorMessage(error, 'They could not be deleted.') }
+  }
+  if (!deleted || deleted.length === 0) return { error: 'They could not be deleted.' }
 
   revalidatePath('/staff')
   return { ok: true }

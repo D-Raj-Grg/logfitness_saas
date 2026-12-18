@@ -17,6 +17,12 @@ Two conventions worth knowing while reading:
 
 ---
 
+## 2026-12-18 — Staff trash
+
+- Staff: a bin icon on each row (and on their page) moves a person to the trash. They lose access, cannot sign in, and leave the team list; their payments, check-ins and sessions stay. "Trash (n)" lists them with Restore (they come back Deactivated) and, for owners, Delete forever, which only works for someone with no history.
+- Adding someone whose email belongs to a trashed person says to restore them instead.
+- Database: `staff.deleted_at` / `deleted_by`, trigger `a_staff_trash` (forces inactive, refuses self, needs staff.edit), `guard_staff_hard_delete` (delete only from the trash).
+
 ## 2026-12-17 — Custom roles without a base role, and activating staff directly
 
 - Roles: a custom role is any mix of permissions, so one person can be trainer and front desk. "Add all from" copies a default role's ticks. Managers can now edit front desk and trainer level roles; owners edit every role but Owner.

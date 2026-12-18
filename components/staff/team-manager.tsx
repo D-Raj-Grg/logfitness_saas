@@ -1,6 +1,6 @@
 'use client'
 
-import { PlusIcon } from 'lucide-react'
+import { ArrowLeftIcon, PlusIcon, Trash2Icon } from 'lucide-react'
 import { useState, useTransition } from 'react'
 import { toast } from 'sonner'
 
@@ -49,9 +49,15 @@ export function TeamManager({
 }) {
   const [tab, setTab] = useState<string>('staff')
   const [adding, setAdding] = useState(false)
+  const [showTrash, setShowTrash] = useState(false)
   const [editorOpen, setEditorOpen] = useState(false)
   const [editing, setEditing] = useState<TeamRole | null>(null)
   const [pending, startTransition] = useTransition()
+
+  const teamRows = rows.filter((row) => !row.deleted_at)
+  const trashRows = rows.filter((row) => row.deleted_at)
+  // Leave the trash view once it empties (the last one restored or deleted).
+  const inTrash = showTrash && trashRows.length > 0
 
   const systemRoles = roles.filter((role) => role.is_system)
   const customRoles = roles.filter((role) => !role.is_system)
@@ -95,11 +101,26 @@ export function TeamManager({
             <TabsTrigger value="staff">Staff</TabsTrigger>
             <TabsTrigger value="roles">Roles</TabsTrigger>
           </TabsList>
-          {tab === 'staff' && canEditStaff ? (
-            <Button size="sm" onClick={() => setAdding(true)}>
-              <PlusIcon data-icon="inline-start" />
-              Add staff
-            </Button>
+          {tab === 'staff' ? (
+            <div className="flex items-center gap-2">
+              {inTrash ? (
+                <Button size="sm" variant="outline" onClick={() => setShowTrash(false)}>
+                  <ArrowLeftIcon data-icon="inline-start" />
+                  Back to team
+                </Button>
+              ) : trashRows.length > 0 ? (
+                <Button size="sm" variant="ghost" onClick={() => setShowTrash(true)}>
+                  <Trash2Icon data-icon="inline-start" />
+                  Trash ({trashRows.length})
+                </Button>
+              ) : null}
+              {canEditStaff && !inTrash ? (
+                <Button size="sm" onClick={() => setAdding(true)}>
+                  <PlusIcon data-icon="inline-start" />
+                  Add staff
+                </Button>
+              ) : null}
+            </div>
           ) : null}
           {tab === 'roles' && canManageRoles ? (
             <Button size="sm" onClick={() => openEditor(null)}>
@@ -122,8 +143,16 @@ export function TeamManager({
         </TabsContent>
 
         <TabsContent value="staff" className="flex flex-col gap-6 pt-2">
+          {inTrash ? (
+            <p className="text-sm text-muted-foreground">
+              People in the trash cannot sign in and do not show anywhere else. Their
+              payments, check-ins and sessions are kept.
+            </p>
+          ) : null}
           <StaffTable
-            rows={rows}
+            key={inTrash ? 'trash' : 'team'}
+            rows={inTrash ? trashRows : teamRows}
+            trash={inTrash}
             roles={allRoles}
             assignable={assignable}
             branchNames={Object.fromEntries(branches.map((b) => [b.id, b.name]))}

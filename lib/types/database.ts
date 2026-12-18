@@ -3339,6 +3339,8 @@ export type Database = {
           auth_user_id: string | null
           branch_ids: string[]
           created_at: string
+          deleted_at: string | null
+          deleted_by: string | null
           email: string
           email_attached_at: string
           full_name: string
@@ -3358,6 +3360,8 @@ export type Database = {
           auth_user_id?: string | null
           branch_ids?: string[]
           created_at?: string
+          deleted_at?: string | null
+          deleted_by?: string | null
           email: string
           email_attached_at?: string
           full_name: string
@@ -3377,6 +3381,8 @@ export type Database = {
           auth_user_id?: string | null
           branch_ids?: string[]
           created_at?: string
+          deleted_at?: string | null
+          deleted_by?: string | null
           email?: string
           email_attached_at?: string
           full_name?: string
