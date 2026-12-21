@@ -17,6 +17,15 @@ Two conventions worth knowing while reading:
 
 ---
 
+## 2026-12-21 — Front desk reader keeps its card list up to date (fw 1.4.5)
+
+- **Fixed** The front desk reader saved the card list only once after each restart, so a removed
+  card or a frozen member could still get in until the next one. It held a file open during the
+  request, and a bug in the ESP32 network library closed that file. Files are now never open
+  during a request.
+- **Fixed** The same mistake in the tap upload could drop waiting taps when more than 50 were queued.
+- **Added** The reader's page and `status.json` say why the last list update failed.
+
 ## 2026-12-21 — A new reader key no longer locks the door
 
 - **Fixed** Turning the SIM modem on, or making a new key, no longer stops the reader. The new

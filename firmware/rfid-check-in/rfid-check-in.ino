@@ -147,7 +147,7 @@
 // ---------------------------------------------------------------------------
 // Behaviour
 // ---------------------------------------------------------------------------
-#define FW_VERSION            "1.4.3"
+#define FW_VERSION            "1.4.5"
 #define TZ_OFFSET_SEC         (5 * 3600 + 45 * 60)  // Nepal, UTC+5:45, no DST
 #define HTTP_TIMEOUT_MS       8000
 #define HTTP_TIMEOUT_DOWN_MS  5000UL   // after a failure, fail faster (TLS alone can take 2-3 s)
@@ -459,13 +459,20 @@ bool syncEverDone = false;
 bool syncDue = true;              // sync as soon as WiFi is up, then every syncIntervalMs()
 bool syncBackoffOn = false;       // a failed sync waits until syncBackoffUntilMs
 uint32_t syncBackoffUntilMs = 0;
+// What the last card-list request did (web page and status.json): the only way to
+// see why a sync failed without a serial cable.
+char syncLastError[64] = "";      // reason of the last failed sync, "" after a good one
+int syncLastCode = 0;             // HTTP status, or a negative HTTPClient error
+uint32_t syncLastBytes = 0;       // body length received
+uint32_t syncLastTookMs = 0;      // request + body
+uint32_t syncHeapFree = 0;        // heap just before the request...
+uint32_t syncHeapBlock = 0;       // ...and its largest free block (TLS needs about 2 x 17 KB)
 uint8_t syncFailStreak = 0;       // failed syncs in a row (backoff, web page)  // (a flag, not "0 = none": signed millis() compares flip at ~25 days)
 uint32_t uploadRetryMs = UPLOAD_RETRY_MS;
 uint32_t lastSyncOkMs = 0;
 char syncAfter[UID_HEX_MAX + 1] = "";  // keyset cursor for the next page
 uint32_t syncPages = 0;
 uint32_t syncCount = 0;
-File syncFile;
 
 uint32_t lastUploadAttemptMs = 0;
 uint32_t eventsQueued = 0;        // mirror of /events.bin, refreshed on change
@@ -1888,7 +1895,7 @@ void applyOfflineFallback(const char *uid, CheckResult &r) {
 
 void abortSyncFor(const char *why, uint32_t retryMs) {
   Serial.printf("[sync] aborted: %s\n", why);
-  if (syncFile) syncFile.close();
+  snprintf(syncLastError, sizeof(syncLastError), "%s", why);
   LittleFS.remove(CARDS_TMP_FILE);
   syncActive = false;
   syncBackoffOn = true;
@@ -1910,6 +1917,12 @@ void abortSync(const char *why) {
 // than one page. Pages stream into /cards.new; on the last page it replaces
 // /cards.bin, so a power cut or a bad page never leaves half a list in use.
 // Returns true if it used the network this call.
+//
+// NEVER keep a LittleFS file open across an HTTPS request (fw 1.4.5). In
+// arduino-esp32 2.0.17 WiFiClientSecure::stop() leaves its socket number at 0, so
+// the next stop() on the same client closes descriptor 0. Once 0 is free, the next
+// file opened gets it and is closed behind our back (writes fail with errno 9).
+// That made every sync after the first one since boot fail.
 bool syncStep() {
   if (!fsOk || WiFi.status() != WL_CONNECTED || serverRecentlyDown()) return false;
   uint32_t now = millis();
@@ -1922,8 +1935,6 @@ bool syncStep() {
     }
     if (!syncDue) return false;
     LittleFS.remove(CARDS_TMP_FILE);
-    syncFile = LittleFS.open(CARDS_TMP_FILE, "w");
-    if (!syncFile) { abortSync("cannot open temp file"); return false; }
     syncAfter[0] = '\0';
     syncPages = 0;
     syncCount = 0;
@@ -1937,6 +1948,12 @@ bool syncStep() {
   String url = String(RFID_SYNC_ENDPOINT) + "?limit=" + String(SYNC_PAGE_LIMIT);
   if (syncAfter[0] != '\0') url += String("&after=") + syncAfter;
 
+  syncHeapFree = ESP.getFreeHeap();
+  syncHeapBlock = ESP.getMaxAllocHeap();
+  syncLastCode = 0;
+  syncLastBytes = 0;
+  uint32_t reqStartMs = millis();
+
   WiFiClientSecure client;
   client.setInsecure();  // see README "Security"
   client.setHandshakeTimeout(SYNC_TIMEOUT_MS / 1000);
@@ -1948,6 +1965,8 @@ bool syncStep() {
   http.addHeader("x-device-ip", WiFi.localIP().toString());
 
   int code = http.GET();
+  syncLastCode = code;
+  syncLastTookMs = millis() - reqStartMs;
   if (code != 200) {
     http.end();
     char why[32];
@@ -1964,7 +1983,15 @@ bool syncStep() {
   noteServerOk();
   String body = http.getString();
   http.end();
+  syncLastBytes = body.length();
+  syncLastTookMs = millis() - reqStartMs;
   bool writeFailed = false;
+  int writeErrno = 0;
+  uint32_t writeFailedAt = 0;
+
+  // Opened only now, with the request finished, and closed before the next one.
+  File syncFile = LittleFS.open(CARDS_TMP_FILE, "a");
+  if (!syncFile) { abortSync("cannot open temp file"); return true; }
 
   bool sawEnd = false;
   bool sawMore = false;
@@ -2021,12 +2048,20 @@ bool syncStep() {
     if (syncHavePrev && memcmp(syncPrevUid, rec.uid, UID_HEX_MAX) >= 0) syncSorted = false;
     memcpy(syncPrevUid, rec.uid, UID_HEX_MAX);
     syncHavePrev = true;
-    if (syncFile.write((const uint8_t *)&rec, sizeof(rec)) != sizeof(rec)) writeFailed = true;
+    errno = 0;
+    if (syncFile.write((const uint8_t *)&rec, sizeof(rec)) != sizeof(rec) && !writeFailed) {
+      writeFailed = true;
+      writeErrno = errno;
+      writeFailedAt = syncCount;
+    }
     syncCount++;
   }
 
+  syncFile.close();
   if (writeFailed) {
-    abortSync("flash write failed");
+    char why[64];
+    snprintf(why, sizeof(why), "flash write failed at card %lu, errno %d", (unsigned long)writeFailedAt, writeErrno);
+    abortSync(why);
     return true;
   }
 
@@ -2041,7 +2076,6 @@ bool syncStep() {
     return true;
   }
 
-  syncFile.close();
   // The temp file must hold exactly what we counted, or it is a truncated list.
   File chk = LittleFS.open(CARDS_TMP_FILE, "r");
   bool intact = chk && chk.size() == (size_t)syncCount * sizeof(CardRec);
@@ -2065,6 +2099,7 @@ bool syncStep() {
   syncEverDone = true;
   syncDue = false;
   syncFailStreak = 0;
+  syncLastError[0] = '\0';
   lastSyncOkMs = millis();
   Serial.printf("[sync] done: %lu cards in %lu page(s), org day %lu\n",
                 (unsigned long)syncCount, (unsigned long)(syncPages + 1),
@@ -2102,7 +2137,8 @@ bool uploadStep() {
     body += '}';
   }
   body += "]}";
-  if (take == 0) { f.close(); return false; }
+  f.close();  // never open across the request, see syncStep()
+  if (take == 0) return false;
 
   qrPollClient.stop();  // one TLS session at a time (heap)
   WiFiClientSecure client;
@@ -2111,7 +2147,7 @@ bool uploadStep() {
   HTTPClient http;
   http.setConnectTimeout(BG_TIMEOUT_MS);
   http.setTimeout(BG_TIMEOUT_MS);
-  if (!http.begin(client, RFID_SYNC_ENDPOINT)) { f.close(); return true; }
+  if (!http.begin(client, RFID_SYNC_ENDPOINT)) return true;
   http.addHeader("Content-Type", "application/json");
   http.addHeader("x-device-key", DEVICE_KEY);  // never logged
   http.addHeader("x-device-ip", WiFi.localIP().toString());
@@ -2123,13 +2159,11 @@ bool uploadStep() {
   if (code == 401 || code == 403) {
     // Unknown or disabled reader: the queue cannot upload, and the cached list
     // must stop opening the door. Keep the queue; retry slowly.
-    f.close();
     uploadRetryMs = UPLOAD_RETRY_BADKEY_MS;
     invalidateCache("upload refused");
     return true;
   }
   if (code != 200) {
-    f.close();
     noteServerFail();
     uploadRetryMs = UPLOAD_RETRY_MS;
     return true;
@@ -2137,22 +2171,28 @@ bool uploadStep() {
   noteServerOk();
   uploadRetryMs = UPLOAD_RETRY_MS;
 
-  // Keep whatever was not in this batch.
+  // Keep whatever was not in this batch. If that fails the whole queue stays;
+  // sending a tap twice is harmless, losing one is not.
   uint32_t remaining = total - take;
   if (remaining == 0) {
-    f.close();
     LittleFS.remove(EVENTS_FILE);
   } else {
+    File in = LittleFS.open(EVENTS_FILE, "r");
+    if (!in || !in.seek(take * sizeof(EventRec))) return true;
     File out = LittleFS.open(EVENTS_TMP_FILE, "w");
-    if (!out) { f.close(); return true; }  // stays queued; duplicates are harmless
+    if (!out) return true;
     EventRec buf[16];
     for (;;) {
-      size_t got = f.read((uint8_t *)buf, sizeof(buf)) / sizeof(EventRec);
+      size_t got = in.read((uint8_t *)buf, sizeof(buf)) / sizeof(EventRec);
       if (got == 0) break;
       out.write((const uint8_t *)buf, got * sizeof(EventRec));
     }
     out.close();
-    f.close();
+    in.close();
+    File chk = LittleFS.open(EVENTS_TMP_FILE, "r");
+    bool intact = chk && chk.size() == (size_t)remaining * sizeof(EventRec);
+    if (chk) chk.close();
+    if (!intact) { LittleFS.remove(EVENTS_TMP_FILE); return true; }
     LittleFS.remove(EVENTS_FILE);
     LittleFS.rename(EVENTS_TMP_FILE, EVENTS_FILE);
     lastUploadAttemptMs = 0;  // more to send: next batch right away
@@ -2792,7 +2832,7 @@ void webRoot() {
   h += "<tr><td>Last good sync</td><td>";
   if (lastSyncOkMs == 0) h += "not since boot";
   else { h += String((unsigned long)((millis() - lastSyncOkMs) / 60000UL)); h += " min ago"; }
-  if (syncFailStreak > 0) { h += " <span class=warn>("; h += String((unsigned)syncFailStreak); h += " failed in a row)</span>"; }
+  if (syncFailStreak > 0) { h += " <span class=warn>("; h += String((unsigned)syncFailStreak); h += " failed in a row: "; h += syncLastError; h += ")</span>"; }
   h += "</td></tr>";
   h += "<tr><td>Cache-first taps</td><td>";
   h += cacheTrustedForFastPath(todayYmd()) ? "ON (no server wait)" : "<span class=warn>OFF: list too old or clock not set</span>";
@@ -3036,6 +3076,16 @@ void webStatus() {
   j += "\"last_sync_day\":"; j += String((unsigned long)cacheSyncDay); j += ",";
   j += "\"last_sync_ok_s_ago\":"; j += lastSyncOkMs ? String((unsigned long)((millis() - lastSyncOkMs) / 1000UL)) : String("null"); j += ",";
   j += "\"sync_fail_streak\":"; j += String((unsigned)syncFailStreak); j += ",";
+  j += "\"sync_last_error\":\""; j += syncLastError; j += "\",";
+  j += "\"sync_http\":"; j += String(syncLastCode); j += ",";
+  j += "\"sync_bytes\":"; j += String((unsigned long)syncLastBytes); j += ",";
+  j += "\"sync_took_ms\":"; j += String((unsigned long)syncLastTookMs); j += ",";
+  j += "\"sync_heap_free\":"; j += String((unsigned long)syncHeapFree); j += ",";
+  j += "\"sync_heap_block\":"; j += String((unsigned long)syncHeapBlock); j += ",";
+  j += "\"heap_free\":"; j += String((unsigned long)ESP.getFreeHeap()); j += ",";
+  j += "\"heap_block\":"; j += String((unsigned long)ESP.getMaxAllocHeap()); j += ",";
+  j += "\"fs_used\":"; j += String((unsigned long)(fsOk ? LittleFS.usedBytes() : 0)); j += ",";
+  j += "\"fs_total\":"; j += String((unsigned long)(fsOk ? LittleFS.totalBytes() : 0)); j += ",";
   j += "\"fast_path\":"; j += cacheTrustedForFastPath(todayYmd()) ? "true" : "false"; j += ",";
   j += "\"taps_queued\":"; j += String((unsigned long)eventsQueued); j += ",";
   j += "\"rc522_version\":"; j += String((unsigned)rc522Version); j += ",";
