@@ -56,9 +56,9 @@ begin
   today_a := public.org_today(org_a);
 
   -- an enabled SIM modem, no paid gateway: the org can send SMS
-  insert into public.devices (org_id, branch_id, name, key_hash, key_prefix, created_by, sms_modem)
+  insert into public.devices (org_id, branch_id, name, key_hash, key_prefix, created_by, sms_modem, key_owner_only)
   values (org_a, br_a1, 'Send now gate', encode(extensions.digest(v_key, 'sha256'), 'hex'),
-          left(v_key, 8), st_owner, true)
+          left(v_key, 8), st_owner, true, true)
   returning id into dev;
   insert into public.sms_modems (device_id, org_id) values (dev, org_a);
   assert public.org_can_send(org_a, 'sms'), 'precondition: the modem org cannot send SMS';

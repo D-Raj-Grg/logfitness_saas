@@ -4,6 +4,11 @@ import { requirePermission } from '@/lib/auth'
 import { listBranches } from '@/lib/db/branches'
 import { listDevices } from '@/lib/db/devices'
 
+/** The instant this rendered, for judging which readers have gone quiet. */
+function renderTime() {
+  return Date.now()
+}
+
 export default async function DeviceSettingsPage() {
   // Managers set up the reader at their own door, so this page is open to them
   // even though the rest of /settings is owner-only; they reach it from the
@@ -41,7 +46,12 @@ export default async function DeviceSettingsPage() {
 
       <RegisterDeviceForm branches={registrable} />
 
-      <DevicesTable rows={devices} branchNames={branchNames} isOwner={staff.role === 'owner'} />
+      <DevicesTable
+        rows={devices}
+        branchNames={branchNames}
+        isOwner={staff.role === 'owner'}
+        now={renderTime()}
+      />
     </div>
   )
 }

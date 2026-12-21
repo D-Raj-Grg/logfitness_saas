@@ -1995,6 +1995,10 @@ Order matters: the web code reads new columns, so the database goes first.
 - [ ] Offer "Asked for a discount" in the pickers once Gym Tross 2.2 is live (drop the filter in `DISCOUNT_REASON_CHOICES`, lib/members.ts)
 - [ ] Decide: expired (lapsed) members also block a visitor entry today -- only left/archived are let through; the migration comment says former members can come back as leads
 - [ ] `visitor_member_matches` does not skip left members while the visitor trigger lets them through
+- [x] Device keys wait until first used; SIM switch and rotate no longer lock the door (`20261221100000_safe_device_keys`)
+- [ ] Gym Tross: Devices screen still says the old key stops at once; add the waiting state, cancel and block-now
+- [ ] Firmware (fw 1.4.2, Front Desk): only the first card sync after a boot is saved; later ones get HTTP 200 from the server but fail on the reader and back off to 10 min (6/h on 2026-12-20 too, before any key trouble). Known cards stay instant for 3 days, then taps go to the server. Read the abort reason from serial.
+- [ ] `sms_single_route.sql` ("give-up with the modem online") fails on `main` in a local PGlite replay: a trigger seems to overwrite the `retry_window_started_at` the test inserts
 - [ ] Drop `register_member_pre_split_20261218` and `renew_membership_pre_split_20261218` (needs confirm)
 
 ## Open questions (from the PRD)

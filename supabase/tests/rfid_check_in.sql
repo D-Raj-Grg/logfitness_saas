@@ -151,10 +151,24 @@ begin
   end;
   assert failed, 'org A registered a device at an org B branch';
 
-  -- rotate: the old key stops existing.
+  -- rotate: the new key waits; the old one stops existing once the new one is used.
   result := public.rotate_device_key(dev_a2);
   assert result ->> 'key' <> key_a2, 'rotation returned the same key';
   key_a2 := result ->> 'key';
+  select count(*) into n from public.devices d
+  where d.id = dev_a2 and d.key_hash = hash_a2
+    and d.pending_key_hash = encode(extensions.digest(key_a2, 'sha256'), 'hex');
+  assert n = 1, 'the new key is not waiting beside the current one';
+  execute 'reset role';
+  execute 'set local role service_role';
+  result := public.rfid_poll_unlock(hash_a2);
+  assert result ->> 'decision' = 'ok', format('the current key stopped before the new one was used: %s', result);
+  result := public.rfid_poll_unlock(encode(extensions.digest(key_a2, 'sha256'), 'hex'));
+  assert result ->> 'decision' = 'ok', format('the rotated-in key gave %s', result);
+  result := public.rfid_poll_unlock(hash_a2);
+  assert result ->> 'reason' = 'device_unknown', format('the rotated-out key gave %s', result);
+  execute 'reset role';
+  execute 'set local role authenticated';
   select count(*) into n from public.devices d where d.key_hash = hash_a2;
   assert n = 0, 'the rotated-out key hash is still live';
   hash_a2 := encode(extensions.digest(key_a2, 'sha256'), 'hex');

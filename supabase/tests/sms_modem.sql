@@ -24,7 +24,7 @@ declare
   st_b_owner uuid := 'd6000000-0000-0000-0000-00000000000f';
 
   dev_a uuid; dev_plain uuid; dev_off uuid; dev_b uuid;
-  hash_a text; hash_plain text; hash_off text; hash_b text;
+  hash_a text; hash_a_mgr text; hash_plain text; hash_plain_old text; hash_off text; hash_b text;
   m1 uuid; m2 uuid; m3 uuid; m4 uuid; m5 uuid; m_old uuid; m_badno uuid; m_b uuid;
   cmd_bal uuid; cmd_sms uuid; cmd_old uuid;
   result jsonb;
@@ -52,6 +52,18 @@ begin
   values (org_a, 'sms', 'log_only', 'SimGym');
 
   -- 1. console: register readers, flag one as a modem ----------------------------
+  -- a manager registers the reader that becomes the modem, so has seen its key
+  perform set_config('request.jwt.claims', json_build_object(
+    'sub', gen_random_uuid()::text, 'role', 'authenticated',
+    'org_id', org_a::text, 'staff_id', st_mgr::text,
+    'staff_role', 'manager', 'branch_ids', json_build_array(br_a1)
+  )::text, true);
+  execute 'set local role authenticated';
+  result := public.register_device(br_a1, 'Women gate');
+  dev_a := (result ->> 'device_id')::uuid;
+  hash_a_mgr := encode(extensions.digest(result ->> 'key', 'sha256'), 'hex');
+  execute 'reset role';
+
   perform set_config('request.jwt.claims', json_build_object(
     'sub', gen_random_uuid()::text, 'role', 'authenticated',
     'org_id', org_a::text, 'staff_id', st_owner::text,
@@ -59,9 +71,6 @@ begin
   )::text, true);
   execute 'set local role authenticated';
 
-  result := public.register_device(br_a1, 'Women gate');
-  dev_a := (result ->> 'device_id')::uuid;
-  hash_a := encode(extensions.digest(result ->> 'key', 'sha256'), 'hex');
   result := public.register_device(br_a1, 'Main door');
   dev_plain := (result ->> 'device_id')::uuid;
   hash_plain := encode(extensions.digest(result ->> 'key', 'sha256'), 'hex');
@@ -87,8 +96,9 @@ begin
   result := public.set_device_sms_modem(dev_a, true);
   assert (result ->> 'sms_modem')::boolean and not (result ? 'key_hash'),
     format('set_device_sms_modem returned %s', result);
-  -- becoming a modem replaces the key (a manager may have seen the old one)
-  assert result ? 'key' and encode(extensions.digest(result ->> 'key', 'sha256'), 'hex') <> hash_a,
+  -- becoming a modem needs a new key (a manager has seen the old one); it waits
+  -- until the reader first uses it
+  assert result ? 'key' and encode(extensions.digest(result ->> 'key', 'sha256'), 'hex') <> hash_a_mgr,
     'turning sms_modem on did not issue a new key';
   hash_a := encode(extensions.digest(result ->> 'key', 'sha256'), 'hex');
   select count(*) into n from public.sms_modems where device_id = dev_a;
@@ -155,11 +165,11 @@ begin
 
   select count(*) into n from public.audit_log
   where org_id = org_a and entity = 'devices' and entity_id = dev_a::text
-    and after = '{"sms_modem": true, "key_rotated": true}'::jsonb and actor_staff_id = st_owner;
+    and after = '{"sms_modem": true, "new_key_waiting": true}'::jsonb and actor_staff_id = st_owner;
   assert n = 1, 'the sms_modem toggle was not audited';
   select count(*) into n from public.audit_log
   where org_id = org_a and entity = 'sms_modems' and entity_id = dev_a::text
-    and (after ->> 'daily_limit')::int = 3;
+    and (before ->> 'daily_limit')::int = 300 and (after ->> 'daily_limit')::int = 3;
   assert n = 1, 'the settings change was not audited';
 
   -- desk staff: may read, may not change
@@ -219,6 +229,7 @@ begin
   -- a plain door reader's key is still the manager's to rotate
   result := public.rotate_device_key(dev_plain);
   assert result ? 'key', 'a manager could not rotate a door reader key';
+  hash_plain_old := hash_plain;
   hash_plain := encode(extensions.digest(result ->> 'key', 'sha256'), 'hex');
   execute 'reset role';
 
@@ -232,8 +243,9 @@ begin
   result := public.register_device(br_b1, 'Other gate');
   dev_b := (result ->> 'device_id')::uuid;
   hash_b := encode(extensions.digest(result ->> 'key', 'sha256'), 'hex');
+  -- registered by the owner: the key is already owner-only and stays
   result := public.set_device_sms_modem(dev_b, true);
-  hash_b := encode(extensions.digest(result ->> 'key', 'sha256'), 'hex');
+  assert not (result ? 'key'), 'turning sms_modem on replaced an owner-only key';
 
   select count(*) into n from public.sms_modems where org_id = org_a;
   assert n = 0, 'org B can read org A''s sms_modems';
@@ -286,6 +298,12 @@ begin
   assert result ->> 'reason' = 'device_unknown', 'claim with an unknown key';
   result := public.sms_modem_heartbeat(hash_plain, status_ok);
   assert result ->> 'reason' = 'not_modem', format('a plain reader: %s', result);
+  result := public.sms_modem_heartbeat(hash_plain_old, status_ok);
+  assert result ->> 'reason' = 'device_unknown', format('a rotated-out key after the new one was used: %s', result);
+  result := public.sms_modem_heartbeat(hash_a_mgr, status_ok);
+  assert result ->> 'reason' = 'not_modem', format('the manager''s key on the modem: %s', result);
+  result := public.sms_modem_claim(hash_a_mgr, 5);
+  assert result ->> 'reason' = 'not_modem', format('the manager''s key claimed SMS: %s', result);
   result := public.sms_modem_heartbeat(hash_off, status_ok);
   assert result ->> 'reason' = 'device_disabled', format('a disabled reader: %s', result);
 
@@ -301,7 +319,10 @@ begin
      and (result ->> 'server_time')::bigint > 1700000000
      and result -> 'commands' = '[]'::jsonb,
     format('heartbeat: %s', result);
+  result := public.sms_modem_heartbeat(hash_a_mgr, status_ok);
+  assert result ->> 'reason' = 'device_unknown', format('the manager''s key outlived the owner''s: %s', result);
   result := public.sms_modem_heartbeat(hash_b, status_ok);
+  assert result ->> 'decision' = 'ok', format('org B heartbeat: %s', result);
   execute 'reset role';
 
   select sm.csq, sm.operator, sm.sim_state, sm.fw, sm.sent_day into rec

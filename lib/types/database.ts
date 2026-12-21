@@ -996,11 +996,20 @@ export type Database = {
           created_by: string | null
           id: string
           key_hash: string
+          key_owner_only: boolean
           key_prefix: string
+          key_replaced_at: string | null
           lan_ip: string | null
           last_seen_at: string | null
           name: string
+          old_key_seen_at: string | null
           org_id: string
+          pending_for: string | null
+          pending_key_hash: string | null
+          pending_key_prefix: string | null
+          pending_owner_only: boolean | null
+          pending_since: string | null
+          previous_key_hash: string | null
           qr_id: number
           sms_modem: boolean
           status: Database["public"]["Enums"]["device_status"]
@@ -1012,11 +1021,20 @@ export type Database = {
           created_by?: string | null
           id?: string
           key_hash: string
+          key_owner_only?: boolean
           key_prefix: string
+          key_replaced_at?: string | null
           lan_ip?: string | null
           last_seen_at?: string | null
           name: string
+          old_key_seen_at?: string | null
           org_id: string
+          pending_for?: string | null
+          pending_key_hash?: string | null
+          pending_key_prefix?: string | null
+          pending_owner_only?: boolean | null
+          pending_since?: string | null
+          previous_key_hash?: string | null
           qr_id: number
           sms_modem?: boolean
           status?: Database["public"]["Enums"]["device_status"]
@@ -1028,11 +1046,20 @@ export type Database = {
           created_by?: string | null
           id?: string
           key_hash?: string
+          key_owner_only?: boolean
           key_prefix?: string
+          key_replaced_at?: string | null
           lan_ip?: string | null
           last_seen_at?: string | null
           name?: string
+          old_key_seen_at?: string | null
           org_id?: string
+          pending_for?: string | null
+          pending_key_hash?: string | null
+          pending_key_prefix?: string | null
+          pending_owner_only?: boolean | null
+          pending_since?: string | null
+          previous_key_hash?: string | null
           qr_id?: number
           sms_modem?: boolean
           status?: Database["public"]["Enums"]["device_status"]
@@ -4358,6 +4385,10 @@ export type Database = {
       }
       cancel_notification: { Args: { p_id: string }; Returns: undefined }
       prioritise_notification: { Args: { p_id: string }; Returns: undefined }
+      cancel_pending_device_key: {
+        Args: { p_device_id: string }
+        Returns: Json
+      }
       cancel_pt_session: {
         Args: { p_pt_session_id: string; p_reason?: string }
         Returns: Json
@@ -5156,6 +5187,7 @@ export type Database = {
         }
         Returns: Json
       }
+      replace_device_key_now: { Args: { p_device_id: string }; Returns: Json }
       report_period: {
         Args: { p_group_by: string; p_on: string }
         Returns: string

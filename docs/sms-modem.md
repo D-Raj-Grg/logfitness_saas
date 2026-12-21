@@ -250,6 +250,9 @@ Managers keep every other door-reader action.
   flashed with it, and refuses cards until then. So the setup order is: register the reader,
   turn on its SIM modem, copy the key, flash. No device was a modem when this was applied, so
   no existing modem key needed a one-off rotation.
+- Since 20261221100000 the new key *waits*: the door keeps its current key until the reader first
+  connects with the new one. SMS also needs `devices.key_owner_only`, so a key a manager has seen
+  opens the door but never reads SMS. A key only an owner has seen needs no replacement at all.
 
 ## Firmware deviations
 These are the places where door-lock-8266 fw 8266-1.1.0 differs from, or adds to, the text above.

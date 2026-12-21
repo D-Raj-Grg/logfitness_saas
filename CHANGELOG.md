@@ -17,6 +17,17 @@ Two conventions worth knowing while reading:
 
 ---
 
+## 2026-12-21 — A new reader key no longer locks the door
+
+- **Fixed** Turning the SIM modem on, or making a new key, no longer stops the reader. The new
+  key waits and the old one works until the reader first connects with the new one. On
+  2026-12-20 a 14 second on/off shut the front desk reader out for 20 hours.
+- **Security** SMS now needs a key only an owner has seen (`devices.key_owner_only`), whatever the
+  SIM switch says.
+- **Added** *Block old key now* for a leaked key or stolen reader, *Cancel* for a waiting key, and
+  a dashboard and Devices warning for a reader that is offline or still uses a replaced key.
+- **Database** `20261221100000_safe_device_keys`.
+
 ## 2026-12-18 — Faster-feeling screens, announcement templates, auto app invite
 
 - Phone, Payments, Visitors, Cards, Check-in, Staff and member pages answer a click at once: the tab or filter moves straight away and the body shows a skeleton until the server replies.
