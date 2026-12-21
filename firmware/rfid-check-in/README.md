@@ -358,6 +358,17 @@ default while the chip still answers. Before 1.4.1 only a dead chip was noticed
   card list and queued taps live in LittleFS and survive an update. Needs the
   default partition scheme (two app slots).
 
+## Card list sync fix (fw 1.4.5)
+
+Up to 1.4.3 only the first card list sync after a boot was saved; later ones got
+HTTP 200 but failed with `errno 9` when writing. In arduino-esp32 2.0.17,
+`WiFiClientSecure::stop()` leaves its socket number at 0, so a second `stop()` closes
+descriptor 0, which by then belonged to the open card file. **Rule: never keep a
+LittleFS file open across an HTTPS request.**
+
+`status.json` shows the last sync: `sync_last_error`, `sync_http` (negative = no
+connection, e.g. -1), `sync_bytes`, `sync_took_ms`, plus heap and storage use.
+
 ## LAN address report (fw 1.4.3)
 
 Every `rfid-sync` request (card list, tap upload, QR secret) carries the reader's
