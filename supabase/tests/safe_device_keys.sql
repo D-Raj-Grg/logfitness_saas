@@ -507,6 +507,28 @@ begin
   assert (select x.key_hash from public.devices x where x.id = dev_off) = k_new,
     'the disabled reader''s key was not promoted';
 
+  -- a manager whose role lacks settings.devices (20261221110000) -----------------------
+  delete from public.staff_role_permissions rp using public.staff st
+  where st.id = st_mgr and rp.role_id = st.role_id and rp.permission_key = 'settings.devices';
+  perform set_config('request.jwt.claims', claims_mgr, true);
+  execute 'set local role authenticated';
+  foreach fn in array array[
+    format('select public.rotate_device_key(%L)', dev_door),
+    format('select public.replace_device_key_now(%L)', dev_door),
+    format('select public.cancel_pending_device_key(%L)', dev_door),
+    format('select public.update_device(%L, %L)', dev_door, 'Renamed'),
+    format('select public.register_device(%L, %L)', br_a1, 'Sneaky')
+  ] loop
+    failed := false;
+    begin
+      execute fn;
+    exception when insufficient_privilege then
+      failed := sqlerrm = 'You do not have permission to do this.';
+    end;
+    assert failed, format('a manager without settings.devices could run: %s', fn);
+  end loop;
+  execute 'reset role';
+
   -- teardown -----------------------------------------------------------------------------
   perform set_config('request.jwt.claims', null, true);
   delete from public.orgs where id in (org_a, org_b);
