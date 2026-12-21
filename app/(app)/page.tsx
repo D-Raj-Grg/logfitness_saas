@@ -5,6 +5,7 @@ import { BranchTable } from '@/components/dashboard/branch-table'
 import { DoToday } from '@/components/dashboard/do-today'
 import { LatestActivity } from '@/components/dashboard/latest-activity'
 import { MonthMoneyCard } from '@/components/dashboard/month-money-card'
+import { ReaderAlert } from '@/components/dashboard/reader-alert'
 import { TodayHoursCard } from '@/components/dashboard/today-hours-card'
 import { TodayTiles } from '@/components/dashboard/today-tiles'
 import { requireStaff } from '@/lib/auth'
@@ -108,6 +109,19 @@ export default async function DashboardPage({
           {staff.orgName} · {scope.label}
         </p>
       </div>
+
+      {perms.includes('settings.devices') ? (
+        <Suspense key={`readers-${scope.label}`} fallback={null}>
+          <ReaderAlert
+            branchIds={scope.branchIds}
+            branchNames={
+              scope.canSwitch && !scope.selectedId
+                ? Object.fromEntries(scope.options.map((branch) => [branch.id, branch.name]))
+                : null
+            }
+          />
+        </Suspense>
+      ) : null}
 
       <Suspense
         key={scope.label}

@@ -23,8 +23,8 @@ begin
   insert into public.branches (id, org_id, name) values (br, org_a, 'One');
   insert into public.staff (id, org_id, full_name, email, role, branch_ids, status)
     values (st_owner, org_a, 'UT Owner', 'owner@unsent.test', 'owner', '{}', 'active');
-  insert into public.devices (org_id, branch_id, name, key_hash, key_prefix, created_by, sms_modem)
-    values (org_a, br, 'Gate', v_hash, 'lgd_unse', st_owner, true)
+  insert into public.devices (org_id, branch_id, name, key_hash, key_prefix, created_by, sms_modem, key_owner_only)
+    values (org_a, br, 'Gate', v_hash, 'lgd_unse', st_owner, true, true)
     returning id into dev;
   insert into public.sms_modems (device_id, org_id) values (dev, org_a);
   insert into public.notification_messages (org_id, channel, event, to_address, body, dedupe_key)

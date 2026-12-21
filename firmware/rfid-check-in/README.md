@@ -553,9 +553,12 @@ Going forward again, 1.4.0 reads the 1.3.0 settings file and turns the QR on.
   but treat a leaked key as compromised. A follow-up is to pin the CA with the
   ESP32 certificate bundle.
 - **Rotating a key**: in the console open **Settings -> Devices**, find
-  the reader, choose **Rotate key**, copy the new key, update `DEVICE_KEY` in
-  `config.h` and re-flash. The old key stops working immediately, so the reader
-  shows `DEVICE KEY UNKNOWN` until it is re-flashed.
+  the reader, choose **New key**, copy the new key, update `DEVICE_KEY` in
+  `config.h` and re-flash. The old key keeps
+  working until the reader first connects with the new one, so the door stays
+  open to cards meanwhile. For a leaked key or a stolen reader use *Block old
+  key now*: then the reader shows `DEVICE KEY UNKNOWN` until it is re-flashed.
+  If *Cards cached* stays 0 after a refusal, reboot the reader from its web page.
 - **Disabling a reader** (lost or stolen) with **Disable** in **Settings -> Devices** makes it show
   `READER DISABLED`; nothing it sends is recorded.
 

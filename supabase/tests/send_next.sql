@@ -24,8 +24,8 @@ begin
     (st_owner, org_a, 'SN Owner', 'owner@sendnext.test', 'owner', '{}', 'active'),
     (st_desk, org_a, 'SN Desk', 'desk@sendnext.test', 'front_desk', array[br], 'active');
   with d as (
-    insert into public.devices (org_id, branch_id, name, key_hash, key_prefix, created_by, sms_modem)
-      values (org_a, br, 'Gate', v_hash, 'lgd_send', st_owner, true) returning id
+    insert into public.devices (org_id, branch_id, name, key_hash, key_prefix, created_by, sms_modem, key_owner_only)
+      values (org_a, br, 'Gate', v_hash, 'lgd_send', st_owner, true, true) returning id
   )
   insert into public.sms_modems (device_id, org_id) select id, org_a from d;
 

@@ -37,8 +37,8 @@ begin
 
   -- a modem, never seen online, no paid gateway
   v_hash := encode(extensions.digest(v_key, 'sha256'), 'hex');
-  insert into public.devices (org_id, branch_id, name, key_hash, key_prefix, created_by, sms_modem)
-  values (org_a, br_a1, 'Women gate', v_hash, left(v_key, 8), st_owner, true)
+  insert into public.devices (org_id, branch_id, name, key_hash, key_prefix, created_by, sms_modem, key_owner_only)
+  values (org_a, br_a1, 'Women gate', v_hash, left(v_key, 8), st_owner, true, true)
   returning id into dev;
   insert into public.sms_modems (device_id, org_id) values (dev, org_a);
 

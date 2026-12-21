@@ -567,7 +567,7 @@ begin
   result := public.rfid_qr_config('nope');
   assert result ->> 'reason' = 'device_unknown', 'rfid_qr_config with an unknown key';
 
-  -- 13. rotate_device_key rotates the QR secret too ---------------------------------------
+  -- 13. rotate_device_key rotates the QR secret too, once the new key is used ---------------
   execute 'reset role';
   perform set_config('request.jwt.claims', json_build_object(
     'sub', gen_random_uuid()::text, 'role', 'authenticated',
@@ -577,7 +577,15 @@ begin
   execute 'set local role authenticated';
   result := public.rotate_device_key(dev_a2);
   assert result ->> 'key' is not null, 'rotate_device_key returned no key';
+  key_a2 := result ->> 'key';
   execute 'reset role';
+  assert (select s.qr_secret from public.device_qr_secrets s where s.device_id = dev_a2) = sec_a2,
+    'rotate_device_key changed the QR secret while the reader still shows the old one';
+  execute 'set local role service_role';
+  result := public.rfid_qr_config(encode(extensions.digest(key_a2, 'sha256'), 'hex'));
+  execute 'reset role';
+  assert result ->> 'decision' = 'ok' and decode(result #>> '{qr,secret_b64}', 'base64') <> sec_a2,
+    'the first use of the new key did not hand out a new QR secret';
   assert (select s.qr_secret from public.device_qr_secrets s where s.device_id = dev_a2) <> sec_a2,
     'rotate_device_key kept the old QR secret';
   w := floor(extract(epoch from now()) / 30);

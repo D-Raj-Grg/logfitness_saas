@@ -62,8 +62,10 @@ begin
   execute 'set local role authenticated';
   result := public.register_device(br_a1, 'Women gate');
   dev_a := (result ->> 'device_id')::uuid;
-  result := public.set_device_sms_modem(dev_a, true);
   hash_a := encode(extensions.digest(result ->> 'key', 'sha256'), 'hex');
+  -- the owner's own key is good enough for the SIM: no new one to flash
+  result := public.set_device_sms_modem(dev_a, true);
+  assert not (result ? 'key'), 'turning the SIM on replaced an owner-only key';
   execute 'reset role';
 
   -- 1. heartbeat carries the new fields ---------------------------------------------

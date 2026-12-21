@@ -24,7 +24,7 @@ const selectClass =
 /**
  * The device key, on screen for the one moment it exists in plaintext. It is
  * held only in the component state of whoever rendered it: closing the panel
- * or leaving the page loses it, and the only way back is rotating the key.
+ * or leaving the page loses it, and the only way back is making a new key.
  */
 export function DeviceKeyReveal({ deviceKey }: { deviceKey: string }) {
   const [copied, setCopied] = useState(false)
@@ -59,7 +59,7 @@ export function DeviceKeyReveal({ deviceKey }: { deviceKey: string }) {
       </div>
       <p className="text-xs text-muted-foreground">
         Paste it into the reader&apos;s <span className="font-mono">config.h</span> and
-        flash it. Lost it? Rotate the key from the list of readers and flash the new one.
+        flash it. Lost it? Make a new key from the list of readers and flash that one.
       </p>
     </div>
   )

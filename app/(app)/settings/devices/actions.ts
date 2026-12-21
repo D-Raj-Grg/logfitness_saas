@@ -5,7 +5,9 @@ import { z } from 'zod'
 
 import { requirePermission } from '@/lib/auth'
 import {
+  cancelPendingDeviceKey as cancelPendingDeviceKeyRpc,
   registerDevice as registerDeviceRpc,
+  replaceDeviceKeyNow as replaceDeviceKeyNowRpc,
   rotateDeviceKey as rotateDeviceKeyRpc,
   updateDevice,
 } from '@/lib/db/devices'
@@ -24,8 +26,8 @@ export type DeviceFormState = {
   success?: string
   fieldErrors?: Record<string, string[] | undefined>
   /**
-   * The plaintext device key, present only in the response to the register or
-   * rotate that minted it. It lives in this one action result and the client
+   * The plaintext device key, present only in the response to the action
+   * that minted it. It lives in this one action result and the client
    * state holding it -- never in the database, a cookie, or the URL -- so once
    * the screen is closed it is gone for good.
    */
@@ -76,11 +78,62 @@ export async function rotateDeviceKey(
   try {
     rotated = await rotateDeviceKeyRpc(parsed.data.deviceId)
   } catch (error) {
-    return { error: rpcErrorMessage(error, 'The key could not be replaced.') }
+    return { error: rpcErrorMessage(error, 'The new key could not be made.') }
   }
 
   revalidatePath('/settings/devices')
-  return { success: 'New key issued. The old one stopped working just now.', key: rotated.key }
+  return {
+    success:
+      'The door keeps working with the old key. Once the reader connects with this new key, the old one stops.',
+    key: rotated.key,
+  }
+}
+
+/** For a leaked key or a stolen reader: the old key stops now. */
+export async function replaceDeviceKeyNow(
+  _prevState: DeviceFormState,
+  formData: FormData
+): Promise<DeviceFormState> {
+  await requirePermission('settings.devices')
+
+  const parsed = deviceIdSchema.safeParse({ deviceId: formData.get('deviceId') })
+  if (!parsed.success) return { error: 'That reader does not exist.' }
+
+  let replaced
+  try {
+    replaced = await replaceDeviceKeyNowRpc(parsed.data.deviceId)
+  } catch (error) {
+    return { error: rpcErrorMessage(error, 'The old key could not be blocked.') }
+  }
+
+  revalidatePath('/settings/devices')
+  revalidatePath('/')
+  return {
+    success: 'The old key is blocked. The door refuses every card until the reader is flashed with this key.',
+    key: replaced.key,
+  }
+}
+
+export async function cancelPendingDeviceKey(
+  _prevState: DeviceFormState,
+  formData: FormData
+): Promise<DeviceFormState> {
+  await requirePermission('settings.devices')
+
+  const parsed = deviceIdSchema.safeParse({ deviceId: formData.get('deviceId') })
+  if (!parsed.success) return { error: 'That reader does not exist.' }
+
+  try {
+    await cancelPendingDeviceKeyRpc(parsed.data.deviceId)
+  } catch (error) {
+    return { error: rpcErrorMessage(error, 'The new key could not be cancelled.') }
+  }
+
+  revalidatePath('/settings/devices')
+  // Cancelling a key that waited for the SIM turns the SIM modem off.
+  revalidatePath('/settings/notifications')
+  revalidatePath('/')
+  return { success: 'New key cancelled. The reader keeps its current key.' }
 }
 
 export async function renameDevice(
@@ -128,6 +181,7 @@ export async function setDeviceStatus(
   }
 
   revalidatePath('/settings/devices')
+  revalidatePath('/')
   return {
     success: parsed.data.status === 'disabled' ? 'Reader disabled.' : 'Reader enabled.',
   }
@@ -157,13 +211,13 @@ export async function setDeviceSmsModem(
 
   revalidatePath('/settings/devices')
   revalidatePath('/settings/notifications')
-  // Becoming a modem replaces the reader's key (anyone who saw the old one
-  // must not read the org's SMS); the new key is returned once, here.
+  // SMS needs a key only an owner has seen. If the current one is not, a new
+  // key waits to be flashed; it is returned once, here.
   const row = (result ?? {}) as { key?: unknown; name?: unknown }
   if (parsed.data.on && typeof row.key === 'string') {
     return {
       success:
-        'SIM modem on. The reader has a new key: flash it, then set the SIM up under Settings → Notifications.',
+        'New key made. SMS starts after the reader is flashed with it. Set the SIM up under Settings → Notifications.',
       key: row.key,
       deviceName: typeof row.name === 'string' ? row.name : undefined,
     }
