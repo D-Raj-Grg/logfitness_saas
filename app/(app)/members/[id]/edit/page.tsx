@@ -1,6 +1,6 @@
-import Link from 'next/link'
 import { notFound } from 'next/navigation'
 
+import { BreadcrumbLabel } from '@/components/app/breadcrumb-label'
 import { MemberForm } from '@/components/members/member-form'
 import { requirePermission } from '@/lib/auth'
 import { listBranches } from '@/lib/db/branches'
@@ -33,15 +33,10 @@ export default async function EditMemberPage({
 
   return (
     <div className="mx-auto flex w-full max-w-3xl flex-col gap-6">
+      <BreadcrumbLabel segment={id} label={member.full_name} />
       <div>
         <h1 className="text-2xl font-semibold">Edit {member.full_name}</h1>
-        <p className="text-sm text-muted-foreground">
-          <span className="font-mono">{member.member_code}</span>
-          {' · '}
-          <Link href={`/members/${member.id}`} className="underline-offset-4 hover:underline">
-            Back to profile
-          </Link>
-        </p>
+        <p className="font-mono text-sm text-muted-foreground">{member.member_code}</p>
       </div>
 
       <MemberForm member={member} branches={branches} photoUrl={photoUrl} />

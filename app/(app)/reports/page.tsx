@@ -14,6 +14,11 @@ const REPORTS: {
   permission?: PermissionKey
 }[] = [
   {
+    title: 'Expired members',
+    href: '/reports/expired',
+    description: 'Who did not renew, and how long ago.',
+  },
+  {
     title: 'Absent members',
     href: '/reports/absent',
     description: 'Active members who stopped coming.',

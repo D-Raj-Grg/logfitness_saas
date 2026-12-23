@@ -1,8 +1,9 @@
 import { Suspense } from 'react'
 
+import { AppBreadcrumbs } from '@/components/app/app-breadcrumbs'
 import { AppSidebar } from '@/components/app/app-sidebar'
+import { BreadcrumbLabelProvider } from '@/components/app/breadcrumb-label'
 import { FlashToast } from '@/components/app/flash-toast'
-import { BranchSwitcher } from '@/components/app/branch-switcher'
 import { Separator } from '@/components/ui/separator'
 import {
   SidebarInset,
@@ -12,7 +13,6 @@ import {
 import { PhoneLiveAlerts } from '@/components/phone/phone-live-alerts'
 import { PinResetLiveAlerts } from '@/components/pin-reset/pin-reset-live-alerts'
 import { RenewalLiveAlerts } from '@/components/renewals/renewal-live-alerts'
-import { Skeleton } from '@/components/ui/skeleton'
 import { requireStaff, type CurrentStaff } from '@/lib/auth'
 import { phoneUnreadCounts } from '@/lib/db/phone'
 import { countPendingPinResetRequests } from '@/lib/db/pin-reset-requests'
@@ -38,25 +38,10 @@ function sidebarLogoUrl(orgId: string): Promise<string | null> {
 }
 
 /**
- * The switcher's options cost a branches query, and the shell has nothing to do
- * with the answer. Resolving it here instead of in the layout body keeps the
- * sidebar, header and page boundary in the static shell -- they flush while
- * this is still in flight.
- */
-async function BranchSwitcherSlot({ staff }: { staff: CurrentStaff }) {
-  // The layout has no searchParams of its own -- the switcher's current
-  // value comes from the client's own useSearchParams. This only supplies
-  // the options.
-  const scope = await resolveBranchScope({}, staff)
-  return <BranchSwitcher scope={scope} />
-}
-
-/**
  * The sidebar paints at once with no badge; this swaps in the same sidebar with
- * the pending member-request (renewal + PIN reset) and new app-booking counts once they land. The counts
- * follow the branch the header switcher remembers (its cookie), like every
- * other list. A failed count shows no badge rather than taking the navigation
- * down.
+ * the pending member-request (renewal + PIN reset) and new app-booking counts
+ * once they land. The counts follow the viewer's own branches, like every other
+ * list. A failed count shows no badge rather than taking the navigation down.
  */
 async function AppSidebarSlot({
   staff,
@@ -106,7 +91,7 @@ export default async function AppLayout({
   return (
     <SidebarProvider>
       {/* The console is a screen, not a document: on paper the navigation and
-          the org header are furniture around whatever was actually being
+          the top bar are furniture around whatever was actually being
           printed. The drawer sheet at /payments gets printed at the end of
           every shift, and until now it came out with the sidebar down the
           left. */}
@@ -123,19 +108,18 @@ export default async function AppLayout({
       {canViewMembers(perms) ? <PinResetLiveAlerts /> : null}
       {canUsePhone(perms) ? <PhoneLiveAlerts /> : null}
       <SidebarInset>
-        <header className="flex h-14 min-w-0 shrink-0 items-center gap-2 border-b px-4 print:hidden">
-          <SidebarTrigger className="-ml-1" />
-          <Separator orientation="vertical" className="mr-2 h-4" />
-          <span className="text-sm font-medium">{staff.orgName}</span>
-          <Suspense fallback={<Skeleton className="h-8 w-40 rounded-lg" />}>
-            <BranchSwitcherSlot staff={staff} />
-          </Suspense>
-        </header>
-        {/* min-w-0 all the way down: the inset is a flex child, and without
-            it any wide child -- a table that scrolls inside its own box, a
-            long unbroken string -- sets the minimum width of the whole page
-            and scrolls the layout sideways on a phone. */}
-        <main className="flex min-w-0 flex-1 flex-col gap-4 p-4 print:p-0">{children}</main>
+        <BreadcrumbLabelProvider>
+          <header className="flex h-14 min-w-0 shrink-0 items-center gap-2 border-b px-4 print:hidden">
+            <SidebarTrigger className="-ml-1" />
+            <Separator orientation="vertical" className="h-4 data-vertical:self-center sm:mr-2" />
+            <AppBreadcrumbs perms={perms} />
+          </header>
+          {/* min-w-0 all the way down: the inset is a flex child, and without
+              it any wide child -- a table that scrolls inside its own box, a
+              long unbroken string -- sets the minimum width of the whole page
+              and scrolls the layout sideways on a phone. */}
+          <main className="flex min-w-0 flex-1 flex-col gap-4 p-4 print:p-0">{children}</main>
+        </BreadcrumbLabelProvider>
         <Suspense fallback={null}>
           <FlashToast />
         </Suspense>

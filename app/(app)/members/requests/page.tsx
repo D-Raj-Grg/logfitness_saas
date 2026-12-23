@@ -195,8 +195,8 @@ export default async function RenewalRequestsPage({
 }) {
   const staff = await requirePermission('members.view')
   const raw = await searchParams
-  // The header's branch switcher narrows this list the way it narrows the
-  // member list; RLS already keeps it to branches the caller covers.
+  // `?branch=` narrows this list the way it narrows the member list;
+  // RLS already keeps it to branches the caller covers.
   const scope = await resolveBranchScope(raw, staff)
   const [rows, pinRows, autoSms, perms] = await Promise.all([
     listPendingRenewalRequests(scope.branchIds),
@@ -210,16 +210,11 @@ export default async function RenewalRequestsPage({
 
   return (
     <div className="flex flex-col gap-6">
-      <div className="flex items-start justify-between gap-4">
-        <div>
-          <h1 className="text-2xl font-semibold">Member requests</h1>
-          <p className="text-sm text-muted-foreground">
-            Renewals asked for on the card balance page and new PINs asked for in the app.
-          </p>
-        </div>
-        <Button variant="outline" size="sm" render={<Link href="/members" />}>
-          Back to members
-        </Button>
+      <div>
+        <h1 className="text-2xl font-semibold">Member requests</h1>
+        <p className="text-sm text-muted-foreground">
+          Renewals asked for on the card balance page and new PINs asked for in the app.
+        </p>
       </div>
 
       <section className="flex flex-col gap-3">

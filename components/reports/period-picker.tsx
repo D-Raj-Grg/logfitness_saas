@@ -19,8 +19,8 @@ const GROUPS = Object.keys(GROUP_LABELS) as ReportPeriod[]
 
 /**
  * Writes `?period=`, `?from=`, `?to=`, `?group=` while preserving every other
- * search param -- `branch` above all, since the branch switcher lives in the
- * header and must survive a period change (and vice versa).
+ * search param -- `branch` above all, since the branch filter must
+ * survive a period change (and vice versa).
  */
 export function PeriodPicker({ period }: { period: ResolvedPeriod }) {
   const router = useRouter()

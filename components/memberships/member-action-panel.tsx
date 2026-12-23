@@ -282,15 +282,15 @@ export function MemberActionPanel({
       <Card>
         <CardHeader>
           <CardTitle>Current plan</CardTitle>
-          <CardDescription>
-            {hasLeft
-              ? 'This member has left.'
-              : current
-                ? `Sold at ${branches.find((b) => b.id === current.branch_id)?.name ?? 'a branch'}`
+          {hasLeft || !current ? (
+            <CardDescription>
+              {hasLeft
+                ? 'This member has left.'
                 : isRenewal
                   ? 'No active plan'
                   : 'No plan on the books yet'}
-          </CardDescription>
+            </CardDescription>
+          ) : null}
         </CardHeader>
         <CardContent className="flex flex-col gap-3 text-sm">
           {current ? (
@@ -302,6 +302,8 @@ export function MemberActionPanel({
                 </Badge>
               </div>
               <dl className="grid grid-cols-[auto_1fr] gap-x-6 gap-y-1.5 [&>dd]:text-right [&>dd]:tabular-nums">
+                <dt className="text-muted-foreground">Branch</dt>
+                <dd>{branches.find((b) => b.id === current.branch_id)?.name ?? 'Unknown'}</dd>
                 <dt className="text-muted-foreground">Starts</dt>
                 <dd>{formatDate(current.start_date)}</dd>
                 <dt className="text-muted-foreground">Ends</dt>

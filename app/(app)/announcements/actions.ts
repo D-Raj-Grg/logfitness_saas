@@ -22,6 +22,8 @@ export type AnnouncementState = {
   error?: string
   success?: string
   fieldErrors?: Record<string, string[]>
+  /** No answer came back from the database: it may have gone out, or not. */
+  unsure?: boolean
 }
 
 type DbError = { code?: string; message?: string }
@@ -37,6 +39,18 @@ function dbErrorMessage(error: unknown) {
   if (code === '42501') return 'Only an owner, manager or front desk can send an announcement.'
   if (code === 'P0002') return 'That announcement no longer exists.'
   return 'Something went wrong. Try again.'
+}
+
+/**
+ * True only when Postgres or PostgREST itself said no, which means the whole
+ * transaction was undone. A dropped connection, a timeout at the gateway or a
+ * server going down has no such code, and the send may have been committed.
+ */
+function wasRefused(error: unknown) {
+  const code = String(((error ?? {}) as DbError).code ?? '')
+  if (/^PGRST[123]/.test(code)) return true
+  // Every SQLSTATE raised here has a digit in it; EPIPE and the like do not.
+  return /^(?=.*\d)[0-9A-Z]{5}$/.test(code) && !/^(08|57P|40003)/.test(code)
 }
 
 // A broadcast spends the gym's SMS credit on hundreds of messages at once, and
@@ -55,7 +69,7 @@ export type AnnouncementAudienceResult =
 
 /**
  * What the composer shows above the Send button. Not a form action: nothing is
- * written, and the dialog needs the number before it can let anybody commit
+ * written, and the page needs the number before it can let anybody commit
  * to it.
  */
 export async function previewAnnouncementAudience(input: {
@@ -63,6 +77,8 @@ export async function previewAnnouncementAudience(input: {
   branchId?: string | null
   memberStatuses?: string[]
   visitorDays?: number | null
+  expiredMinDays?: number | null
+  expiredMaxDays?: number | null
 }): Promise<AnnouncementAudienceResult> {
   await requirePermission('announcements.send')
 
@@ -71,6 +87,8 @@ export async function previewAnnouncementAudience(input: {
     branchId: input.branchId ?? undefined,
     memberStatuses: input.memberStatuses,
     visitorDays: input.visitorDays ?? undefined,
+    expiredMinDays: input.expiredMinDays ?? undefined,
+    expiredMaxDays: input.expiredMaxDays ?? undefined,
     channel: 'sms',
   })
   if (!parsed.success) return { error: 'There is nobody to count.' }
@@ -81,6 +99,8 @@ export async function previewAnnouncementAudience(input: {
       branchId: parsed.data.branchId ?? null,
       memberStatuses: (parsed.data.memberStatuses ?? []) as MemberStatus[],
       visitorDays: parsed.data.visitorDays ?? null,
+      expiredMinDays: parsed.data.expiredMinDays ?? null,
+      expiredMaxDays: parsed.data.expiredMaxDays ?? null,
       channel: parsed.data.channel,
     })
     return { count }
@@ -103,6 +123,8 @@ export async function createAnnouncement(
   const rawStatuses = formData.getAll('memberStatuses').map(String).filter(Boolean)
   const rawBranch = String(formData.get('branchId') ?? '')
   const rawDays = String(formData.get('visitorDays') ?? '')
+  const rawExpiredMin = String(formData.get('expiredMinDays') ?? '')
+  const rawExpiredMax = String(formData.get('expiredMaxDays') ?? '')
   const rawSchedule = String(formData.get('scheduledFor') ?? '')
 
   const parsed = announcementComposeSchema.safeParse({
@@ -113,7 +135,10 @@ export async function createAnnouncement(
     branchId: rawBranch === '' || rawBranch === 'all' ? null : rawBranch,
     memberStatuses: rawStatuses,
     visitorDays: rawDays === '' || rawDays === 'all' ? null : rawDays,
+    expiredMinDays: rawExpiredMin === '' ? null : rawExpiredMin,
+    expiredMaxDays: rawExpiredMax === '' ? null : rawExpiredMax,
     scheduledFor: rawSchedule === '' ? null : rawSchedule,
+    requestId: formData.get('requestId'),
   })
   if (!parsed.success) {
     return { fieldErrors: z.flattenError(parsed.error).fieldErrors }
@@ -129,10 +154,14 @@ export async function createAnnouncement(
       branchId: parsed.data.branchId ?? null,
       memberStatuses: (parsed.data.memberStatuses ?? []) as MemberStatus[],
       visitorDays: parsed.data.visitorDays ?? null,
+      expiredMinDays: parsed.data.expiredMinDays ?? null,
+      expiredMaxDays: parsed.data.expiredMaxDays ?? null,
       scheduledFor: parsed.data.scheduledFor ?? null,
+      requestId: parsed.data.requestId,
     })
     scheduled = Boolean(parsed.data.scheduledFor)
   } catch (error) {
+    if (!wasRefused(error)) return { unsure: true }
     return { error: dbErrorMessage(error) }
   }
 

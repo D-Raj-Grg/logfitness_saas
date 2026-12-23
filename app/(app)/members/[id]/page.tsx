@@ -2,6 +2,7 @@ import Link from 'next/link'
 import { notFound } from 'next/navigation'
 import { Printer } from 'lucide-react'
 
+import { BreadcrumbLabel } from '@/components/app/breadcrumb-label'
 import { MemberAppAccess } from '@/components/members/member-app-access'
 import { MemberAppLog } from '@/components/members/member-app-log'
 import { MemberCardAccess } from '@/components/members/member-card-access'
@@ -350,6 +351,7 @@ export default async function MemberProfilePage({
 
   return (
     <div className="flex flex-col gap-6">
+      <BreadcrumbLabel segment={id} label={overview.full_name} />
       <MemberHeader
         overview={overview}
         member={member}

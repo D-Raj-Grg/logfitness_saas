@@ -771,18 +771,21 @@ begin
   -- caller has already been checked. It must not be callable directly.
   assert not has_function_privilege('authenticated',
     'public.announcement_audience(uuid, uuid[], public.announcement_audience,'
-    || ' public.member_status[], integer, public.notification_channel)', 'execute'),
+    || ' public.member_status[], integer, public.notification_channel, integer, integer)',
+    'execute'),
     'the audience function is callable by a client role';
 
   assert has_function_privilege('authenticated',
     'public.send_announcement(text, text, public.announcement_audience,'
-    || ' public.notification_channel, uuid, public.member_status[], integer, timestamptz)',
+    || ' public.notification_channel, uuid, public.member_status[], integer, timestamptz,'
+    || ' integer, integer, uuid)',
     'execute'),
     'the composer is not callable by the console';
 
   assert has_function_privilege('authenticated',
     'public.announcement_audience_count(public.announcement_audience, uuid,'
-    || ' public.member_status[], integer, public.notification_channel)', 'execute'),
+    || ' public.member_status[], integer, public.notification_channel, integer, integer)',
+    'execute'),
     'the preview count is not callable by the console';
 
   assert has_function_privilege('authenticated', 'public.cancel_announcement(uuid)', 'execute'),
@@ -800,7 +803,8 @@ begin
 
   assert not has_function_privilege('anon',
     'public.send_announcement(text, text, public.announcement_audience,'
-    || ' public.notification_channel, uuid, public.member_status[], integer, timestamptz)',
+    || ' public.notification_channel, uuid, public.member_status[], integer, timestamptz,'
+    || ' integer, integer, uuid)',
     'execute'),
     'a signed-out caller can broadcast';
 

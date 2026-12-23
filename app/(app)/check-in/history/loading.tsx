@@ -3,7 +3,7 @@ import { Card, CardContent } from '@/components/ui/card'
 import { Skeleton } from '@/components/ui/skeleton'
 
 /**
- * Who came on a day: back link + heading, the From/To pickers with quick
+ * Who came on a day: heading, the From/To pickers with quick
  * ranges, two count tiles, then the log. Without this the route borrowed the
  * desk's skeleton (three tiles, no date bar), which jumped when the page landed.
  */
@@ -11,7 +11,6 @@ export default function Loading() {
   return (
     <div className="flex flex-col gap-6">
       <div className="flex flex-col gap-2">
-        <Skeleton className="h-4 w-32 rounded-md" />
         <Skeleton className="h-7 w-64 rounded-md" />
         <Skeleton className="h-4 w-72 rounded-md" />
       </div>

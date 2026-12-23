@@ -1,5 +1,3 @@
-import { cookies } from 'next/headers'
-
 import { listBranches } from '@/lib/db/branches'
 import type { CurrentStaff } from '@/lib/roles'
 
@@ -49,9 +47,11 @@ export async function resolveBranchScope(
 
   const canSwitch = options.length > 1
 
-  const cookieStore = await cookies()
-  const requested =
-    first(searchParams.branch) ?? (canSwitch ? cookieStore.get(BRANCH_SCOPE_COOKIE)?.value : undefined)
+  // Only the URL picks a branch. The remembered one (BRANCH_SCOPE_COOKIE) is not
+  // read while the switcher is out of the header (owner, 2026-12-23): it would
+  // hold someone on one branch with no control to leave it. Read it here again
+  // when the switcher finds a new home.
+  const requested = first(searchParams.branch)
 
   const selected = options.find((option) => option.id === requested) ?? null
 

@@ -3,6 +3,7 @@ import { NextRequest } from 'next/server'
 import { requirePermission } from '@/lib/auth'
 import { toCsv } from '@/lib/csv'
 import { absentMembers } from '@/lib/db/attendance'
+import { lapsedMembers } from '@/lib/db/lapsed-members'
 import {
   arrearsReport,
   dailyCollection,
@@ -16,6 +17,7 @@ import {
 } from '@/lib/db/reports'
 import { trainerUtilization } from '@/lib/db/trainer-utilization'
 import { formatDateTime, formatMoney, isRealIsoDate, todayInTimezone } from '@/lib/format'
+import { parseExpiredQuery, rowsInRange, searchRows } from '@/lib/reports/expired'
 import { resolvePeriod, type ResolvedPeriod } from '@/lib/reports/period'
 import { resolveBranchScope, type BranchScope } from '@/lib/scope'
 
@@ -339,6 +341,46 @@ const REPORTS: Record<string, ReportDefinition> = {
       { key: 'days_to_expiry', header: 'Days to expiry' },
     ],
   },
+
+  expired: {
+    fetch: async ({ scope, searchParams }) => {
+      const query = parseExpiredQuery(searchParams)
+      const allRows = await lapsedMembers(scope.branchIds)
+      const rows = searchRows(rowsInRange(allRows, query), query.q)
+      return rows.map((row) => ({
+        member_code: row.member_code,
+        full_name: row.full_name,
+        phone: row.phone,
+        home_branch_name: row.home_branch_name,
+        status: row.status,
+        last_plan_name: row.last_plan_name,
+        last_end_date: row.last_end_date,
+        days_since_end: row.days_since_end,
+        last_price: row.last_price_paisa === null ? '' : formatMoney(row.last_price_paisa),
+        due: formatMoney(row.due_paisa),
+        last_seen_on: row.last_seen_on,
+        left_on: row.left_on,
+        left_reason: row.left_reason,
+        opted_out: row.opted_out ? 'yes' : '',
+      }))
+    },
+    columns: [
+      { key: 'member_code', header: 'Member code' },
+      { key: 'full_name', header: 'Name' },
+      { key: 'phone', header: 'Phone' },
+      { key: 'home_branch_name', header: 'Branch' },
+      { key: 'status', header: 'Status' },
+      { key: 'last_plan_name', header: 'Last plan' },
+      { key: 'last_end_date', header: 'Ended on' },
+      { key: 'days_since_end', header: 'Days since end' },
+      { key: 'last_price', header: 'Last price' },
+      { key: 'due', header: 'Due' },
+      { key: 'last_seen_on', header: 'Last visit' },
+      { key: 'left_on', header: 'Left on' },
+      { key: 'left_reason', header: 'Left reason' },
+      { key: 'opted_out', header: 'No offers' },
+    ],
+  },
 }
 
 /**
@@ -383,11 +425,15 @@ export async function GET(
   // about: naming those files after a 30-day window is how a sheet for the 1st
   // goes into a folder as "to-2026-09-21".
   const window = DAY_SCOPED_REPORTS.has(report) ? collectionWindow(searchParams) : null
-  const datePart = window
-    ? window.on === window.to
-      ? window.on
-      : `${window.on}-to-${window.to}`
-    : `${period.from}-to-${period.to}`
+  const datePart =
+    // Its from and to are days since a plan ended, not dates.
+    report === 'expired'
+      ? todayInTimezone()
+      : window
+        ? window.on === window.to
+          ? window.on
+          : `${window.on}-to-${window.to}`
+        : `${period.from}-to-${period.to}`
   const filename = `${report}-${branchPart}-${datePart}.csv`
 
   return new Response(body, {

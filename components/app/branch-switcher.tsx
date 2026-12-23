@@ -31,6 +31,11 @@ export function BranchSwitcher({ scope }: { scope: BranchScope }) {
   // fall back to the layout's cookie-aware resolution otherwise.
   const currentId = searchParams.get('branch') ?? scope.selectedId
 
+  const allLabel =
+    scope.options.length > 1 && scope.branchIds === null ? 'All branches' : 'All my branches'
+  // Given explicitly: without it the closed control shows the raw value, an id.
+  const currentLabel = scope.options.find((option) => option.id === currentId)?.name ?? allLabel
+
   function onChange(value: string | null) {
     const params = new URLSearchParams(searchParams.toString())
     const branchId = value === ALL || value === null ? null : value
@@ -49,12 +54,14 @@ export function BranchSwitcher({ scope }: { scope: BranchScope }) {
 
   return (
     <Select value={currentId ?? ALL} onValueChange={onChange} disabled={pending}>
-      <SelectTrigger className="h-8 w-[200px]" aria-label="Branch">
-        <SelectValue />
+      <SelectTrigger className="h-8 w-32 shrink-0 sm:w-[200px]" aria-label="Branch">
+        <SelectValue>
+          <span className="truncate">{currentLabel}</span>
+        </SelectValue>
       </SelectTrigger>
       <SelectContent>
         <SelectItem value={ALL}>
-          {scope.options.length > 1 && scope.branchIds === null ? 'All branches' : 'All my branches'}
+          {allLabel}
         </SelectItem>
         {scope.options.map((option) => (
           <SelectItem key={option.id} value={option.id}>

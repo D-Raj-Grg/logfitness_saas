@@ -62,8 +62,11 @@ export function AddNoteForm({ memberId, today }: { memberId: string; today: stri
       <Textarea
         name="body"
         aria-label="Add a note"
+        rows={1}
         // The card's own edge shows focus; a second box inside it is noise.
-        className="rounded-none border-0 bg-transparent px-0 py-0 focus-visible:bg-transparent focus-visible:ring-0 dark:bg-transparent"
+        // One line until typed in, then it grows with the text. A browser that
+        // cannot size to content keeps the taller box instead.
+        className="max-h-48 min-h-0 not-supports-[field-sizing:content]:min-h-16 rounded-none border-0 bg-transparent px-0 py-0 focus-visible:bg-transparent focus-visible:ring-0 dark:bg-transparent"
         placeholder="Add a note, e.g. called, will pay Friday"
         value={body}
         onChange={(event) => setBody(event.target.value)}
