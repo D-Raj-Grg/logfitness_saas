@@ -1,25 +1,21 @@
-"use client";
+'use client'
 
-import Link from "next/link";
-import { MessageSquareText, PhoneOutgoing } from "lucide-react";
+import Link from 'next/link'
+import { MessageSquareText, PhoneOutgoing } from 'lucide-react'
 
-import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
-import {
-  Popover,
-  PopoverContent,
-  PopoverTrigger,
-} from "@/components/ui/popover";
-import type { VisitorMessageLog, VisitorRow } from "@/lib/db/visitors";
-import { daysBetween, formatDate, formatDateTime } from "@/lib/format";
+import { Badge } from '@/components/ui/badge'
+import { Button } from '@/components/ui/button'
+import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
+import type { VisitorMessageLog, VisitorRow } from '@/lib/db/visitors'
+import { DEFAULT_TIMEZONE, daysBetween, formatDate, formatDateTime } from '@/lib/format'
 import {
   NOTIFICATION_EVENTS,
   NOTIFICATION_STATUS_SHORT,
-} from "@/lib/notifications/labels";
-import { cn } from "@/lib/utils";
+} from '@/lib/notifications/labels'
+import { cn } from '@/lib/utils'
 
 /** Past this, a one-line note is cut and "More" opens the whole of it. */
-const NOTE_PREVIEW_CHARS = 60;
+const NOTE_PREVIEW_CHARS = 60
 
 /**
  * The note column. Call notes are prepended, so the first line is the latest;
@@ -30,29 +26,25 @@ export function VisitorNoteCell({
   planName,
   visitedBefore,
 }: {
-  visitor: VisitorRow;
-  planName: string | null;
-  visitedBefore: boolean;
+  visitor: VisitorRow
+  planName: string | null
+  visitedBefore: boolean
 }) {
-  const note = visitor.note?.trim() ?? "";
-  const lines = note ? note.split("\n") : [];
-  const first = lines[0] ?? "";
-  const long = lines.length > 1 || first.length > NOTE_PREVIEW_CHARS;
-  const extras = [planName, visitedBefore ? "Visited before" : null].filter(
-    Boolean,
-  );
+  const note = visitor.note?.trim() ?? ''
+  const lines = note ? note.split('\n') : []
+  const first = lines[0] ?? ''
+  const long = lines.length > 1 || first.length > NOTE_PREVIEW_CHARS
+  const extras = [planName, visitedBefore ? 'Visited before' : null].filter(Boolean)
 
   if (!note && extras.length === 0) {
-    return <span className="text-sm text-muted-foreground/60">No note</span>;
+    return <span className="text-sm text-muted-foreground/60">No note</span>
   }
 
   return (
     <div className="flex min-w-0 flex-col gap-0.5 text-sm">
       {note ? (
         <div className="flex min-w-0 items-baseline gap-1">
-          <span className="min-w-0 truncate text-muted-foreground">
-            {first}
-          </span>
+          <span className="min-w-0 truncate text-muted-foreground">{first}</span>
           {long ? (
             <Popover>
               <PopoverTrigger
@@ -79,28 +71,33 @@ export function VisitorNoteCell({
       ) : null}
       {extras.length > 0 ? (
         <span className="truncate text-xs text-muted-foreground">
-          {extras.join(" · ")}
+          {extras.join(' · ')}
         </span>
       ) : null}
     </div>
-  );
+  )
 }
 
-const STATUS_TONE: Record<VisitorMessageLog["status"], string> = {
-  queued: "text-muted-foreground",
-  sending: "text-muted-foreground",
-  sent: "text-emerald-700 dark:text-emerald-400",
-  failed: "text-destructive",
-  skipped: "text-muted-foreground",
-  cancelled: "text-muted-foreground",
-};
+const STATUS_TONE: Record<VisitorMessageLog['status'], string> = {
+  queued: 'text-muted-foreground',
+  sending: 'text-muted-foreground',
+  sent: 'text-emerald-700 dark:text-emerald-400',
+  failed: 'text-destructive',
+  skipped: 'text-muted-foreground',
+  cancelled: 'text-muted-foreground',
+}
+
+/** The gym's calendar day of a timestamp; the raw string is in UTC. */
+function localDay(iso: string) {
+  return new Date(iso).toLocaleDateString('en-CA', { timeZone: DEFAULT_TIMEZONE })
+}
 
 function shortAgo(iso: string, today: string) {
-  const days = daysBetween(iso.slice(0, 10), today);
-  if (days <= 0) return "today";
-  if (days === 1) return "yesterday";
-  if (days < 30) return `${days}d ago`;
-  return formatDate(iso);
+  const days = daysBetween(localDay(iso), today)
+  if (days <= 0) return 'today'
+  if (days === 1) return 'yesterday'
+  if (days < 30) return `${days}d ago`
+  return formatDate(iso)
 }
 
 /**
@@ -111,22 +108,24 @@ export function VisitorLogsCell({
   visitor,
   log,
   today,
+  canSeeMessages,
   canOpenMessages,
 }: {
-  visitor: VisitorRow;
-  log: { total: number; messages: VisitorMessageLog[] } | undefined;
-  today: string;
+  visitor: VisitorRow
+  log: { total: number; messages: VisitorMessageLog[] } | undefined
+  today: string
+  /** False for a role that may not read messages: the section is left out. */
+  canSeeMessages: boolean
   /** The Messages page link, for those who may open it. */
-  canOpenMessages: boolean;
+  canOpenMessages: boolean
 }) {
-  const total = log?.total ?? 0;
-  const latest = log?.messages[0];
-  const called = visitor.last_contacted_at;
+  const messages = log?.messages ?? []
+  const total = log?.total ?? 0
+  const latest = messages[0]
+  const called = visitor.last_contacted_at
 
   if (total === 0 && !called) {
-    return (
-      <span className="text-sm text-muted-foreground/60">Nothing yet</span>
-    );
+    return <span className="text-sm text-muted-foreground/60">Nothing yet</span>
   }
 
   return (
@@ -138,8 +137,8 @@ export function VisitorLogsCell({
         {total > 0 ? (
           <span className="flex items-center gap-1">
             <MessageSquareText className="size-3.5 text-muted-foreground" />
-            {total} SMS
-            {latest?.status === "failed" ? (
+            {total} {total === 1 ? 'message' : 'messages'}
+            {latest?.status === 'failed' ? (
               <span className="text-xs text-destructive">· failed</span>
             ) : null}
           </span>
@@ -158,9 +157,7 @@ export function VisitorLogsCell({
           <p className="text-xs font-medium tracking-wide text-muted-foreground uppercase">
             Calls
           </p>
-          <p>
-            {called ? `Last call ${formatDateTime(called)}` : "Not called yet"}
-          </p>
+          <p>{called ? `Last call ${formatDateTime(called)}` : 'Not called yet'}</p>
           {visitor.follow_up_on ? (
             <p className="text-muted-foreground">
               Next call {formatDate(visitor.follow_up_on)}
@@ -168,50 +165,52 @@ export function VisitorLogsCell({
           ) : null}
         </div>
 
-        <div className="flex min-h-0 flex-col gap-2">
-          <p className="text-xs font-medium tracking-wide text-muted-foreground uppercase">
-            Messages {total > 0 ? `(${total})` : ""}
-          </p>
-          {total === 0 ? (
-            <p className="text-sm text-muted-foreground">No messages yet</p>
-          ) : (
-            <ul className="flex max-h-72 flex-col gap-2 overflow-y-auto">
-              {log!.messages.map((message) => (
-                <li
-                  key={message.id}
-                  className="flex flex-col gap-0.5 rounded-lg border px-2.5 py-2"
-                >
-                  <div className="flex items-center justify-between gap-2 text-xs">
-                    <span className="font-medium">
-                      {NOTIFICATION_EVENTS[message.event] ?? message.event}
+        {canSeeMessages ? (
+          <div className="flex min-h-0 flex-col gap-2">
+            <p className="text-xs font-medium tracking-wide text-muted-foreground uppercase">
+              Messages {total > 0 ? `(${total})` : ''}
+            </p>
+            {total === 0 ? (
+              <p className="text-sm text-muted-foreground">No messages yet</p>
+            ) : (
+              <ul className="flex max-h-72 flex-col gap-2 overflow-y-auto">
+                {messages.map((message) => (
+                  <li
+                    key={message.id}
+                    className="flex flex-col gap-0.5 rounded-lg border px-2.5 py-2"
+                  >
+                    <div className="flex items-center justify-between gap-2 text-xs">
+                      <span className="font-medium">
+                        {NOTIFICATION_EVENTS[message.event] ?? message.event}
+                      </span>
+                      <Badge
+                        variant="outline"
+                        className={cn('rounded-md', STATUS_TONE[message.status])}
+                      >
+                        {NOTIFICATION_STATUS_SHORT[message.status]}
+                      </Badge>
+                    </div>
+                    <span className="text-xs text-muted-foreground">
+                      {formatDateTime(message.sent_at ?? message.created_at)}
                     </span>
-                    <Badge
-                      variant="outline"
-                      className={cn("rounded-md", STATUS_TONE[message.status])}
-                    >
-                      {NOTIFICATION_STATUS_SHORT[message.status]}
-                    </Badge>
-                  </div>
-                  <span className="text-xs text-muted-foreground">
-                    {formatDateTime(message.sent_at ?? message.created_at)}
-                  </span>
-                  <p className="line-clamp-2 text-xs break-words text-muted-foreground">
-                    {message.body}
-                  </p>
-                </li>
-              ))}
-            </ul>
-          )}
-          {canOpenMessages && total > log!.messages.length ? (
-            <Link
-              href={`/notifications?q=${encodeURIComponent(visitor.phone)}`}
-              className="text-xs underline underline-offset-2"
-            >
-              Showing the latest {log!.messages.length} of {total}. See all
-            </Link>
-          ) : null}
-        </div>
+                    <p className="line-clamp-2 text-xs break-words text-muted-foreground">
+                      {message.body}
+                    </p>
+                  </li>
+                ))}
+              </ul>
+            )}
+            {canOpenMessages && total > messages.length ? (
+              <Link
+                href={`/notifications?q=${encodeURIComponent(visitor.phone)}`}
+                className="text-xs underline underline-offset-2"
+              >
+                Showing the latest {messages.length} of {total}. See all
+              </Link>
+            ) : null}
+          </div>
+        ) : null}
       </PopoverContent>
     </Popover>
-  );
+  )
 }

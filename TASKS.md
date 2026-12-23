@@ -2003,7 +2003,7 @@ Order matters: the web code reads new columns, so the database goes first.
 
 ## Ship: Visitors list as columns (built 2026-12-23, branch `feat/visitors-table-columns`)
 
-- [x] Visitors list has columns: Name · Number (call + WhatsApp beside it) · Notes (first line, "More" opens the whole note) · Date added (visit date + how long ago / next call) · Logs (SMS count + last call; click for the message history) · Actions (Log call, Register, menu). Stacks below `@4xl`
+- [x] Visitors list has columns: Name · Number (call + WhatsApp beside it) · Notes (first line, "More" opens the whole note) · Date added (visit date + how long ago / next call) · Logs (SMS count + last call; click for the message history) · Actions (Log call, Register, menu). Stacks below `@5xl`
 - [x] `listVisitorMessageLogs`: one query per page over `notification_messages.visitor_id`, latest 10 per visitor
 - [ ] Signed-in check of the visitors list at 1366×768 and on a phone
 - [ ] Database unique rule for one visitor per number (only the Server Action checks today; merge the ~7 older duplicate numbers in the LOG Fitness visitor log first)
