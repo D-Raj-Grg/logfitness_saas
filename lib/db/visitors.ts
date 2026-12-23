@@ -167,6 +167,46 @@ export async function findVisitorByPhone(phone: string) {
   return data
 }
 
+export type VisitorMessageLog = Pick<
+  Database['public']['Tables']['notification_messages']['Row'],
+  'id' | 'event' | 'status' | 'channel' | 'body' | 'created_at' | 'sent_at'
+>
+
+/** Newest first; a visitor with more than this still shows the right total. */
+const MESSAGE_LOG_PER_VISITOR = 10
+
+/**
+ * Every message sent (or tried) to the visitors on one page, newest first, for
+ * the list's Logs column. One query for the page, not one per row. RLS bounds
+ * it to what this staff member may already read on the Messages page.
+ */
+export async function listVisitorMessageLogs(
+  visitorIds: string[]
+): Promise<Record<string, { total: number; messages: VisitorMessageLog[] }>> {
+  if (visitorIds.length === 0) return {}
+  const supabase = await createClient()
+
+  const { data, error } = await supabase
+    .from('notification_messages')
+    .select('id, visitor_id, event, status, channel, body, created_at, sent_at')
+    .in('visitor_id', visitorIds)
+    .order('created_at', { ascending: false })
+    .order('id', { ascending: false })
+    // A page is at most a few dozen visitors with a handful of texts each.
+    .limit(1000)
+
+  if (error) throw error
+
+  const logs: Record<string, { total: number; messages: VisitorMessageLog[] }> = {}
+  for (const { visitor_id, ...message } of data ?? []) {
+    if (!visitor_id) continue
+    const log = (logs[visitor_id] ??= { total: 0, messages: [] })
+    log.total += 1
+    if (log.messages.length < MESSAGE_LOG_PER_VISITOR) log.messages.push(message)
+  }
+  return logs
+}
+
 export async function insertVisitor(
   values: Omit<VisitorInsert, 'visited_on'> & { visited_on?: string }
 ) {

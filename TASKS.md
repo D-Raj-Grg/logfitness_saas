@@ -2001,6 +2001,15 @@ Order matters: the web code reads new columns, so the database goes first.
 - [ ] `sms_single_route.sql` ("give-up with the modem online") fails on `main` in a local PGlite replay: a trigger seems to overwrite the `retry_window_started_at` the test inserts
 - [ ] Drop `register_member_pre_split_20261218` and `renew_membership_pre_split_20261218` (needs confirm)
 
+## Ship: Visitors list as columns (built 2026-12-23, branch `feat/visitors-table-columns`)
+
+- [x] Visitors list has columns: Name · Number (call + WhatsApp beside it) · Notes (first line, "More" opens the whole note) · Date added (visit date + how long ago / next call) · Logs (SMS count + last call; click for the message history) · Actions (Log call, Register, menu). Stacks below `@5xl`
+- [x] `listVisitorMessageLogs`: one query per page over `notification_messages.visitor_id`, latest 10 per visitor
+- [ ] Signed-in check of the visitors list at 1366×768 and on a phone
+- [ ] Database unique rule for one visitor per number (only the Server Action checks today; merge the ~7 older duplicate numbers in the LOG Fitness visitor log first)
+- [ ] `notification_messages` staff SELECT policy has no permission check: any staff (trainer included) can read message bodies over PostgREST. Add `has_permission('notifications.view') or has_permission('visitors.manage')` (pre-existing, found in the PR #59 review)
+- [ ] Call history is only text in `visitors.note` plus `last_contacted_at`; a calls table would let Logs count calls
+
 ## Open questions (from the PRD)
 
 - [x] Which SMS/Viber gateway for Nepal, and cost per message at chain volume?
