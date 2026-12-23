@@ -1992,7 +1992,7 @@ Order matters: apply the migration first, then deploy the web code.
 - [x] Someone who already bought a renewal that starts later is not on the report and gets no offer
 - [x] Breadcrumbs in the top bar; branch switcher taken out of it (`components/app/branch-switcher.tsx` kept, `?branch=` still works)
 - [x] Member profile: "Missing" sits under the details, time beside the joined date, Branch is a row in Current plan, notes box is one line and grows with the text
-- [ ] Apply `20261223100000_expired_days_audience.sql` through MCP (needs the owner's OK)
+- [x] Apply `20261223100000_expired_days_audience.sql` through MCP (2026-12-23)
 - [ ] Signed-in check of the report, composer and member profile
 - [ ] Two simultaneous sends with one request id: not testable in PGlite (one connection)
 - [ ] New home for the branch switcher (matters once there is a second branch)
