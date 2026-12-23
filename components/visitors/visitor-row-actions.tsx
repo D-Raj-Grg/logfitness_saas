@@ -1,20 +1,20 @@
-'use client'
+"use client";
 
-import Link from 'next/link'
-import { useActionState, useState } from 'react'
-import { MessageCircle, MoreHorizontal, Phone } from 'lucide-react'
-import { toast } from 'sonner'
+import Link from "next/link";
+import { useActionState, useState } from "react";
+import { MessageCircle, MoreHorizontal, Phone } from "lucide-react";
+import { toast } from "sonner";
 
 import {
   deleteVisitor,
   markVisitorArrived,
   setVisitorStatus,
   type VisitorFormState,
-} from '@/app/(app)/visitors/actions'
+} from "@/app/(app)/visitors/actions";
 import {
   sendVisitorWelcome,
   type VisitorMessageState,
-} from '@/app/(app)/visitors/message-actions'
+} from "@/app/(app)/visitors/message-actions";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -24,29 +24,29 @@ import {
   AlertDialogFooter,
   AlertDialogHeader,
   AlertDialogTitle,
-} from '@/components/ui/alert-dialog'
-import { Button, buttonVariants } from '@/components/ui/button'
+} from "@/components/ui/alert-dialog";
+import { Button, buttonVariants } from "@/components/ui/button";
 import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
   DropdownMenuSeparator,
   DropdownMenuTrigger,
-} from '@/components/ui/dropdown-menu'
-import { VisitorCallButton } from '@/components/visitors/visitor-call-dialog'
-import { VisitorEditDialog } from '@/components/visitors/visitor-edit-dialog'
-import { VisitorMessageDialog } from '@/components/visitors/visitor-message-dialog'
-import type { VisitorRow, VisitorStatus } from '@/lib/db/visitors'
-import { normaliseMsisdn, telHref } from '@/lib/phone/format'
-import { isPendingAppBooking } from '@/lib/visitor-booking'
+} from "@/components/ui/dropdown-menu";
+import { VisitorCallButton } from "@/components/visitors/visitor-call-dialog";
+import { VisitorEditDialog } from "@/components/visitors/visitor-edit-dialog";
+import { VisitorMessageDialog } from "@/components/visitors/visitor-message-dialog";
+import type { VisitorRow, VisitorStatus } from "@/lib/db/visitors";
+import { normaliseMsisdn, telHref } from "@/lib/phone/format";
+import { isPendingAppBooking } from "@/lib/visitor-booking";
 
-type StatusChoice = Exclude<VisitorStatus, 'converted'>
+type StatusChoice = Exclude<VisitorStatus, "converted">;
 
 const STATUS_ACTIONS: { status: StatusChoice; label: string }[] = [
-  { status: 'contacted', label: 'Mark contacted' },
-  { status: 'new', label: 'Back to To call' },
-  { status: 'lost', label: 'Not coming' },
-]
+  { status: "contacted", label: "Mark contacted" },
+  { status: "new", label: "Back to To call" },
+  { status: "lost", label: "Not coming" },
+];
 
 /**
  * The row's actions. Status moves are one click each -- a callback is logged
@@ -63,75 +63,76 @@ export function VisitorRowActions({
   canOpenMember = true,
   canRegister = true,
 }: {
-  visitor: VisitorRow
-  today: string
+  visitor: VisitorRow;
+  today: string;
   /** Plans the edit dialog offers. */
-  plans: { id: string; name: string }[]
-  canDelete: boolean
+  plans: { id: string; name: string }[];
+  canDelete: boolean;
   /**
    * Owner, manager and front desk (visitors.manage): texting, logging a call and
    * editing. A trainer logs walk-ins and stops there.
    */
-  canMessage: boolean
+  canMessage: boolean;
   /** Same three roles: `mark_visitor_arrived` refuses a trainer. */
-  canMarkArrived: boolean
+  canMarkArrived: boolean;
   /** members.view: "Open member" on a converted visitor. */
-  canOpenMember?: boolean
+  canOpenMember?: boolean;
   /** members.edit: "Register" opens the new-member form. */
-  canRegister?: boolean
+  canRegister?: boolean;
 }) {
-  const [confirmingDelete, setConfirmingDelete] = useState(false)
-  const [messaging, setMessaging] = useState(false)
-  const [editing, setEditing] = useState(false)
+  const [confirmingDelete, setConfirmingDelete] = useState(false);
+  const [messaging, setMessaging] = useState(false);
+  const [editing, setEditing] = useState(false);
 
   const [statusState, statusAction, statusPending] = useActionState<
     VisitorFormState,
     FormData
   >(async (prev, formData) => {
     // All four toast inside the action: the list's filters can drop this row.
-    const result = await setVisitorStatus(prev, formData)
-    if (result.success) toast.success('Visitor updated.')
-    return result
-  }, {})
+    const result = await setVisitorStatus(prev, formData);
+    if (result.success) toast.success("Visitor updated.");
+    return result;
+  }, {});
   const [deleteState, deleteAction, deletePending] = useActionState<
     VisitorFormState,
     FormData
   >(async (prev, formData) => {
-    const result = await deleteVisitor(prev, formData)
-    if (result.success) toast.success(result.success)
-    return result
-  }, {})
+    const result = await deleteVisitor(prev, formData);
+    if (result.success) toast.success(result.success);
+    return result;
+  }, {});
   const [welcomeState, welcomeAction, welcomePending] = useActionState<
     VisitorMessageState,
     FormData
   >(async (prev, formData) => {
-    const result = await sendVisitorWelcome(prev, formData)
-    if (result.success) toast.success(result.success)
-    return result
-  }, {})
+    const result = await sendVisitorWelcome(prev, formData);
+    if (result.success) toast.success(result.success);
+    return result;
+  }, {});
   const [arrivedState, arrivedAction, arrivedPending] = useActionState<
     VisitorFormState,
     FormData
   >(async (prev, formData) => {
-    const result = await markVisitorArrived(prev, formData)
-    if (result.success) toast.success(result.success)
-    return result
-  }, {})
+    const result = await markVisitorArrived(prev, formData);
+    if (result.success) toast.success(result.success);
+    return result;
+  }, {});
 
-  const converted = visitor.status === 'converted'
+  const converted = visitor.status === "converted";
   // Booked in the app and not here yet: no text of any kind until the desk
   // taps Arrived (owner decision, 2026-12-07). After that it is an ordinary
   // visitor and every action below applies.
-  const awaitingArrival = isPendingAppBooking(visitor)
+  const awaitingArrival = isPendingAppBooking(visitor);
 
-  const mobile = normaliseMsisdn(visitor.phone)
-  const dialable = visitor.phone.replace(/[^\d+]/g, '')
-  const open = visitor.status === 'new' || visitor.status === 'contacted'
+  const open = visitor.status === "new" || visitor.status === "contacted";
 
   return (
-    <div className="flex min-w-0 flex-wrap items-center gap-1 @3xl:justify-end">
-      {statusState.error ?? welcomeState.error ?? arrivedState.error ? (
-        <span role="alert" className="basis-full text-xs text-destructive @3xl:text-right">
+    <div className="flex min-w-0 flex-wrap items-center gap-1 @4xl:justify-end">
+      {(statusState.error ?? welcomeState.error ?? arrivedState.error) ? (
+        <span
+          role="alert"
+          className="basis-full text-xs text-destructive @4xl:text-right"
+        >
           {statusState.error ?? welcomeState.error ?? arrivedState.error}
         </span>
       ) : null}
@@ -143,36 +144,14 @@ export function VisitorRowActions({
         <form action={arrivedAction}>
           <input type="hidden" name="visitorId" value={visitor.id} />
           <Button type="submit" size="sm" disabled={arrivedPending}>
-            {arrivedPending ? 'Working…' : 'Arrived'}
+            {arrivedPending ? "Working…" : "Arrived"}
           </Button>
         </form>
       ) : null}
 
-      {dialable ? (
-        <a
-          href={mobile ? telHref(mobile) : `tel:${dialable}`}
-          className={buttonVariants({ variant: 'ghost', size: 'icon-sm' })}
-          aria-label={`Call ${visitor.full_name}`}
-          title="Call"
-        >
-          <Phone />
-        </a>
+      {canMessage && open ? (
+        <VisitorCallButton visitor={visitor} today={today} />
       ) : null}
-      {/* WhatsApp is a text too: not before an app booking has arrived. */}
-      {canMessage && mobile && !awaitingArrival ? (
-        <a
-          href={`https://wa.me/977${mobile}`}
-          target="_blank"
-          rel="noopener noreferrer"
-          className={buttonVariants({ variant: 'ghost', size: 'icon-sm' })}
-          aria-label={`WhatsApp ${visitor.full_name}`}
-          title="WhatsApp"
-        >
-          <MessageCircle />
-        </a>
-      ) : null}
-
-      {canMessage && open ? <VisitorCallButton visitor={visitor} today={today} /> : null}
 
       {converted ? (
         visitor.converted_member_id && canOpenMember ? (
@@ -198,14 +177,18 @@ export function VisitorRowActions({
 
       <DropdownMenu>
         <DropdownMenuTrigger
-          render={<Button variant="ghost" size="sm" aria-label="More actions" />}
+          render={
+            <Button variant="ghost" size="sm" aria-label="More actions" />
+          }
         >
           <MoreHorizontal />
         </DropdownMenuTrigger>
         <DropdownMenuContent align="end" className="w-56">
           {canMessage ? (
             <>
-              <DropdownMenuItem onClick={() => setEditing(true)}>Edit</DropdownMenuItem>
+              <DropdownMenuItem onClick={() => setEditing(true)}>
+                Edit
+              </DropdownMenuItem>
               <DropdownMenuSeparator />
             </>
           ) : null}
@@ -222,7 +205,7 @@ export function VisitorRowActions({
                 <DropdownMenuItem
                   render={<button type="submit" disabled={welcomePending} />}
                 >
-                  {welcomePending ? 'Sending…' : 'Send welcome SMS'}
+                  {welcomePending ? "Sending…" : "Send welcome SMS"}
                 </DropdownMenuItem>
               </form>
               <DropdownMenuItem onClick={() => setMessaging(true)}>
@@ -235,21 +218,21 @@ export function VisitorRowActions({
           {converted ? (
             <DropdownMenuItem disabled>Registered as a member</DropdownMenuItem>
           ) : (
-            STATUS_ACTIONS.filter((action) => action.status !== visitor.status).map(
-              (action) => (
-                // Each item is its own form: the action takes FormData, and a
-                // submit inside the menu keeps one round trip per click.
-                <form key={action.status} action={statusAction}>
-                  <input type="hidden" name="visitorId" value={visitor.id} />
-                  <input type="hidden" name="status" value={action.status} />
-                  <DropdownMenuItem
-                    render={<button type="submit" disabled={statusPending} />}
-                  >
-                    {action.label}
-                  </DropdownMenuItem>
-                </form>
-              )
-            )
+            STATUS_ACTIONS.filter(
+              (action) => action.status !== visitor.status,
+            ).map((action) => (
+              // Each item is its own form: the action takes FormData, and a
+              // submit inside the menu keeps one round trip per click.
+              <form key={action.status} action={statusAction}>
+                <input type="hidden" name="visitorId" value={visitor.id} />
+                <input type="hidden" name="status" value={action.status} />
+                <DropdownMenuItem
+                  render={<button type="submit" disabled={statusPending} />}
+                >
+                  {action.label}
+                </DropdownMenuItem>
+              </form>
+            ))
           )}
           {canDelete ? (
             <>
@@ -300,14 +283,60 @@ export function VisitorRowActions({
             ) : null}
 
             <AlertDialogFooter>
-              <AlertDialogCancel disabled={deletePending}>Keep it</AlertDialogCancel>
+              <AlertDialogCancel disabled={deletePending}>
+                Keep it
+              </AlertDialogCancel>
               <AlertDialogAction type="submit" disabled={deletePending}>
-                {deletePending ? 'Working...' : 'Delete'}
+                {deletePending ? "Working..." : "Delete"}
               </AlertDialogAction>
             </AlertDialogFooter>
           </form>
         </AlertDialogContent>
       </AlertDialog>
     </div>
-  )
+  );
+}
+
+/**
+ * Call and WhatsApp, beside the number they dial. WhatsApp is a text too, so it
+ * waits until an app booking has arrived, like every other message.
+ */
+export function VisitorContactButtons({
+  visitor,
+  canMessage,
+}: {
+  visitor: VisitorRow;
+  canMessage: boolean;
+}) {
+  const mobile = normaliseMsisdn(visitor.phone);
+  const dialable = visitor.phone.replace(/[^\d+]/g, "");
+  const awaitingArrival = isPendingAppBooking(visitor);
+
+  return (
+    <div className="flex shrink-0 items-center">
+      {dialable ? (
+        <a
+          href={mobile ? telHref(mobile) : `tel:${dialable}`}
+          className={buttonVariants({ variant: "ghost", size: "icon-sm" })}
+          aria-label={`Call ${visitor.full_name}`}
+          title="Call"
+        >
+          <Phone />
+        </a>
+      ) : null}
+      {/* WhatsApp is a text too: not before an app booking has arrived. */}
+      {canMessage && mobile && !awaitingArrival ? (
+        <a
+          href={`https://wa.me/977${mobile}`}
+          target="_blank"
+          rel="noopener noreferrer"
+          className={buttonVariants({ variant: "ghost", size: "icon-sm" })}
+          aria-label={`WhatsApp ${visitor.full_name}`}
+          title="WhatsApp"
+        >
+          <MessageCircle />
+        </a>
+      ) : null}
+    </div>
+  );
 }
