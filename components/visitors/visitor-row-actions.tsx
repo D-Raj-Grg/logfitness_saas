@@ -124,14 +124,15 @@ export function VisitorRowActions({
   // visitor and every action below applies.
   const awaitingArrival = isPendingAppBooking(visitor)
 
-  const mobile = normaliseMsisdn(visitor.phone)
-  const dialable = visitor.phone.replace(/[^\d+]/g, '')
   const open = visitor.status === 'new' || visitor.status === 'contacted'
 
   return (
-    <div className="flex min-w-0 flex-wrap items-center gap-1 @3xl:justify-end">
-      {statusState.error ?? welcomeState.error ?? arrivedState.error ? (
-        <span role="alert" className="basis-full text-xs text-destructive @3xl:text-right">
+    <div className="flex min-w-0 flex-wrap items-center gap-1 @5xl:justify-end">
+      {(statusState.error ?? welcomeState.error ?? arrivedState.error) ? (
+        <span
+          role="alert"
+          className="basis-full text-xs text-destructive @5xl:text-right"
+        >
           {statusState.error ?? welcomeState.error ?? arrivedState.error}
         </span>
       ) : null}
@@ -146,30 +147,6 @@ export function VisitorRowActions({
             {arrivedPending ? 'Working…' : 'Arrived'}
           </Button>
         </form>
-      ) : null}
-
-      {dialable ? (
-        <a
-          href={mobile ? telHref(mobile) : `tel:${dialable}`}
-          className={buttonVariants({ variant: 'ghost', size: 'icon-sm' })}
-          aria-label={`Call ${visitor.full_name}`}
-          title="Call"
-        >
-          <Phone />
-        </a>
-      ) : null}
-      {/* WhatsApp is a text too: not before an app booking has arrived. */}
-      {canMessage && mobile && !awaitingArrival ? (
-        <a
-          href={`https://wa.me/977${mobile}`}
-          target="_blank"
-          rel="noopener noreferrer"
-          className={buttonVariants({ variant: 'ghost', size: 'icon-sm' })}
-          aria-label={`WhatsApp ${visitor.full_name}`}
-          title="WhatsApp"
-        >
-          <MessageCircle />
-        </a>
       ) : null}
 
       {canMessage && open ? <VisitorCallButton visitor={visitor} today={today} /> : null}
@@ -289,9 +266,8 @@ export function VisitorRowActions({
             <AlertDialogHeader>
               <AlertDialogTitle>Delete {visitor.full_name}?</AlertDialogTitle>
               <AlertDialogDescription>
-                The visit and the note go for good. Mark them &ldquo;not
-                coming&rdquo; instead if you only want them out of the callback
-                list.
+                The visit and the note go for good. Mark them &ldquo;not coming&rdquo;
+                instead if you only want them out of the callback list.
               </AlertDialogDescription>
             </AlertDialogHeader>
 
@@ -308,6 +284,50 @@ export function VisitorRowActions({
           </form>
         </AlertDialogContent>
       </AlertDialog>
+    </div>
+  )
+}
+
+/**
+ * Call and WhatsApp, beside the number they dial. WhatsApp is a text too, so it
+ * waits until an app booking has arrived, like every other message.
+ */
+export function VisitorContactButtons({
+  visitor,
+  canMessage,
+}: {
+  visitor: VisitorRow
+  canMessage: boolean
+}) {
+  const mobile = normaliseMsisdn(visitor.phone)
+  const dialable = visitor.phone.replace(/[^\d+]/g, '')
+  const awaitingArrival = isPendingAppBooking(visitor)
+
+  return (
+    <div className="flex shrink-0 items-center">
+      {dialable ? (
+        <a
+          href={mobile ? telHref(mobile) : `tel:${dialable}`}
+          className={buttonVariants({ variant: 'ghost', size: 'icon-sm' })}
+          aria-label={`Call ${visitor.full_name}`}
+          title="Call"
+        >
+          <Phone />
+        </a>
+      ) : null}
+      {/* WhatsApp is a text too: not before an app booking has arrived. */}
+      {canMessage && mobile && !awaitingArrival ? (
+        <a
+          href={`https://wa.me/977${mobile}`}
+          target="_blank"
+          rel="noopener noreferrer"
+          className={buttonVariants({ variant: 'ghost', size: 'icon-sm' })}
+          aria-label={`WhatsApp ${visitor.full_name}`}
+          title="WhatsApp"
+        >
+          <MessageCircle />
+        </a>
+      ) : null}
     </div>
   )
 }

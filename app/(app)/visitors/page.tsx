@@ -20,6 +20,7 @@ import { listPlans } from '@/lib/db/plans'
 import {
   countVisitorsByStatus,
   listAppBookingHints,
+  listVisitorMessageLogs,
   listVisitorMemberMatches,
   listVisitors,
   MATCH_WINDOW_DAYS,
@@ -208,6 +209,7 @@ export default async function VisitorsPage({
                 canWorkCallbacks={canWorkCallbacks}
                 canOpenMember={canOpenMember}
                 canRegister={perms.includes('members.edit')}
+                canOpenMessages={perms.includes('notifications.view')}
               />
             </Suspense>
           </SearchResults>
@@ -294,6 +296,7 @@ async function VisitorListSection({
   canWorkCallbacks,
   canOpenMember,
   canRegister,
+  canOpenMessages,
 }: {
   query: VisitorListQuery
   searching: boolean
@@ -309,6 +312,7 @@ async function VisitorListSection({
   canWorkCallbacks: boolean
   canOpenMember: boolean
   canRegister: boolean
+  canOpenMessages: boolean
 }) {
   const [result, resolvedCounts, resolvedMatches] = await Promise.all([
     listVisitors({
@@ -327,7 +331,14 @@ async function VisitorListSection({
 
   // Staff-only: whether an app booking's number is a member's, or an earlier
   // visitor's. Never computed anywhere the booking's own caller can reach.
-  const hints = await listAppBookingHints(result.rows)
+  const [hints, messageLogs] = await Promise.all([
+    listAppBookingHints(result.rows),
+    // Message history (bodies included) only for those who text visitors or
+    // may read the Messages page; a trainer logs walk-ins and stops there.
+    canWorkCallbacks || canOpenMessages
+      ? listVisitorMessageLogs(result.rows.map((row) => row.id))
+      : null,
+  ])
 
   const planNames = Object.fromEntries(plans.map((plan) => [plan.id, plan.name]))
   // Every match, however old: the "Already a member" badge is a fact about the
@@ -373,9 +384,11 @@ async function VisitorListSection({
           canMessage={canWorkCallbacks}
           canMarkArrived={canWorkCallbacks}
           hints={hints}
+          messageLogs={messageLogs}
           today={today}
           canOpenMember={canOpenMember}
           canRegister={canRegister}
+          canOpenMessages={canOpenMessages}
         />
       )}
 
