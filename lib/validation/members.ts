@@ -4,6 +4,9 @@ import { BLOOD_GROUPS } from '@/lib/members'
 import { pageSchema, pageSizeSchema } from '@/lib/validation/pagination'
 import { paymentMethodSchema } from '@/lib/validation/payments'
 import {
+  COUPON_OR_DISCOUNT,
+  couponCodeSchema,
+  couponDiscountSchema,
   discountNoteSchema,
   discountReasonSchema,
   optionalRupeesSchema,
@@ -167,6 +170,8 @@ export const memberSaleSchema = z
     discountPaisa: optionalRupeesSchema,
     discountReason: discountReasonSchema,
     discountNote: discountNoteSchema,
+    couponCode: couponCodeSchema,
+    couponDiscountPaisa: couponDiscountSchema,
     amountPaidPaisa: optionalRupeesSchema,
     method: paymentMethodSchema.default('cash'),
     referenceNo: z
@@ -200,6 +205,11 @@ export const memberSaleSchema = z
         message: 'Enter the transaction reference',
         path: ['referenceNo'],
       })
+    }
+
+    if (value.couponCode && (value.discountPaisa > 0 || value.discountReason)) {
+      ctx.addIssue({ code: 'custom', message: COUPON_OR_DISCOUNT, path: ['couponCode'] })
+      return
     }
 
     // Money off has to be explainable. Inside the sell guard, because a

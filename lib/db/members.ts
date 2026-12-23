@@ -248,6 +248,8 @@ export async function registerMember(args: {
   discountPaisa?: number
   discountReason?: DiscountReason | null
   discountNote?: string | null
+  /** Instead of a discount: the database works out the amount. */
+  couponCode?: string | null
   amountPaidPaisa?: number
   method?: Database['public']['Enums']['payment_method']
   referenceNo?: string | null
@@ -276,6 +278,7 @@ export async function registerMember(args: {
     p_discount_paisa: args.discountPaisa ?? 0,
     p_discount_reason: args.discountReason ?? undefined,
     p_discount_note: args.discountNote ?? undefined,
+    p_coupon_code: args.couponCode ?? undefined,
     p_amount_paid_paisa: args.amountPaidPaisa ?? 0,
     p_method: args.method ?? 'cash',
     p_reference_no: args.referenceNo ?? undefined,

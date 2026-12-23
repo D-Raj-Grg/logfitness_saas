@@ -4,6 +4,10 @@ import { useEffect, useRef, useState, useTransition } from 'react'
 
 import { loadPlansForBranch } from '@/app/(app)/members/[id]/membership-actions'
 import { FieldError } from '@/components/auth/auth-form-message'
+import {
+  SaleDiscountFields,
+  useSaleDiscount,
+} from '@/components/coupons/sale-coupon-field'
 import { PaymentMethodFields } from '@/components/memberships/payment-method-fields'
 import {
   PaymentStatusChoice,
@@ -28,12 +32,7 @@ import {
   SelectValue,
 } from '@/components/ui/select'
 import { formatMoney } from '@/lib/format'
-import {
-  DISCOUNT_REASON_CHOICES,
-  DISCOUNT_REASON_LABELS,
-  type DiscountReason,
-  type PaymentMethod,
-} from '@/lib/members'
+import type { PaymentMethod } from '@/lib/members'
 import {
   feeQuote,
   paisaOrZero,
@@ -77,9 +76,6 @@ export function MemberSaleFields({
   const [catalogueEnabled, setCatalogueEnabled] = useState(false)
   const [standardFee, setStandardFee] = useState(0)
   const [planId, setPlanId] = useState('')
-  const [discount, setDiscount] = useState('')
-  const [discountReason, setDiscountReason] = useState<DiscountReason | ''>('')
-  const [discountNote, setDiscountNote] = useState('')
   const [paid, setPaid] = useState('')
   const [payment, setPayment] = useState<PaymentStatus>('full')
   const [startDate, setStartDate] = useState('')
@@ -92,7 +88,12 @@ export function MemberSaleFields({
   // A ref, not state: a newly created plan must not retrigger the effect that
   // is about to consume it. See the effect below for why that mattered.
   const pendingPlanId = useRef<string | null>(null)
-  const [loadingPlans, startLoadingPlans] = useTransition()
+  // Not the transition's own pending flag: React holds that until every running
+  // Server Action is done, so the coupon lookup would keep the plan list locked.
+  const [, startLoadingPlans] = useTransition()
+  const [plansFor, setPlansFor] = useState<string | null>(null)
+  const plansKey = `${branchId}|${plansVersion}`
+  const loadingPlans = plansFor !== plansKey
 
   useEffect(() => {
     if (!selling || !branchId) return
@@ -109,6 +110,7 @@ export function MemberSaleFields({
       const justCreated = pendingPlanId.current
       pendingPlanId.current = null
 
+      setPlansFor(plansKey)
       setPlans(result.plans)
       setFees(result.fees)
       setCatalogueEnabled(result.catalogueEnabled)
@@ -119,31 +121,8 @@ export function MemberSaleFields({
         const target = justCreated ?? current
         return result.plans.some((plan) => plan.id === target) ? target : ''
       })
-
-      // Picking a plan from the list prefills the amount to the full price, so
-      // a plan created in the dialog has to do the same -- otherwise the one
-      // route into the form leaves the cashier retyping what the other fills in.
-      const created = justCreated
-        ? (result.plans.find((plan) => plan.id === justCreated) ?? null)
-        : null
-      if (created && payment === 'full') {
-        // This runs before the fee state set above has rendered, so the
-        // quote is taken from what was just loaded, not from state.
-        const createdQuote = feeQuote({
-          plan: created,
-          fees: result.fees,
-          catalogueEnabled: result.catalogueEnabled,
-          standardSignupFeePaisa: result.standardSignupFeePaisa,
-          isFirstMembership: true,
-        })
-        setPaid(rupees(Math.max(created.price_paisa + createdQuote.chargedPaisa, 0)))
-      }
     })
-    // `payment` is read inside the transaction but deliberately not a
-    // dependency: changing it must not refetch the plan list, and choosePayment
-    // already rewrites the amount when it changes.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [branchId, selling, plansVersion])
+  }, [branchId, selling, plansKey])
 
   const plan = plans.find((item) => item.id === planId) ?? null
 
@@ -157,7 +136,14 @@ export function MemberSaleFields({
     isFirstMembership: true,
   })
   const subtotal = plan ? plan.price_paisa + quote.chargedPaisa : 0
-  const discountPaisa = Math.min(paisaOrZero(discount), subtotal)
+  const discount = useSaleDiscount({
+    subtotalPaisa: subtotal,
+    planId: selling ? (plan?.id ?? '') : '',
+    branchId,
+    memberId: null,
+    refusal: fieldErrors?.couponCode,
+  })
+  const discountPaisa = discount.discountPaisa
   const total = subtotal - discountPaisa
   const splitting = split && payment !== 'unpaid'
   const splitPaid = splitting
@@ -168,7 +154,9 @@ export function MemberSaleFields({
       ? 0
       : splitting
         ? Math.min(splitPaid, total)
-        : Math.min(paisaOrZero(paid), total)
+        : payment === 'full'
+          ? total
+          : Math.min(paisaOrZero(paid), total)
   const dueAfter = total - paidPaisa
 
   /** Turn the split on, keeping what is already typed as the first row. */
@@ -177,41 +165,6 @@ export function MemberSaleFields({
     if (payment === 'part') lines[0].amount = paid
     setSplitLines(lines)
     setSplit(true)
-  }
-
-  /** The full price of a plan after a discount -- what "paid in full" means. */
-  function fullAmount(
-    target: PlanOption | null | undefined,
-    discountValue: string
-  ) {
-    if (!target) return ''
-    const targetQuote = feeQuote({
-      plan: target,
-      fees,
-      catalogueEnabled,
-      standardSignupFeePaisa: standardFee,
-      isFirstMembership: true,
-    })
-    return rupees(
-      Math.max(
-        target.price_paisa + targetQuote.chargedPaisa - paisaOrZero(discountValue),
-        0
-      )
-    )
-  }
-
-  function choosePlan(nextPlanId: string) {
-    setPlanId(nextPlanId)
-    const next = plans.find((item) => item.id === nextPlanId)
-    if (!next) return
-    // Paid in full at the desk is the common case, so the amount starts there
-    // and the cashier only edits it for a part payment.
-    if (payment === 'full') setPaid(fullAmount(next, discount))
-  }
-
-  function changeDiscount(value: string) {
-    setDiscount(value)
-    if (payment === 'full') setPaid(fullAmount(plan, value))
   }
 
   /**
@@ -227,7 +180,7 @@ export function MemberSaleFields({
       setSplitLines((lines) => [{ ...lines[0], amount: first > 0 ? rupees(first) : '' }, lines[1]])
     }
     setPayment(next)
-    if (next === 'full') setPaid(fullAmount(plan, discount))
+    if (payment === 'full' && next === 'part') setPaid(plan ? rupees(total) : '')
     if (next === 'unpaid') setPaid('')
   }
 
@@ -260,7 +213,7 @@ export function MemberSaleFields({
       </label>
 
       {selling ? (
-        <div className="grid gap-4 sm:grid-cols-2">
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
           <div className="flex flex-col gap-2 sm:col-span-2">
             <Label htmlFor="salePlanId">Plan</Label>
             <Select
@@ -272,7 +225,7 @@ export function MemberSaleFields({
                   setDialogOpen(true)
                   return
                 }
-                choosePlan(next)
+                setPlanId(next)
               }}
             >
               <SelectTrigger id="salePlanId" className="w-full">
@@ -307,62 +260,18 @@ export function MemberSaleFields({
             <FieldError messages={fieldErrors?.startDate} />
           </div>
 
-          <div className="flex flex-col gap-2">
-            <Label htmlFor="saleDiscountPaisa">Discount (NPR)</Label>
-            <Input
-              id="saleDiscountPaisa"
-              name="saleDiscountPaisa"
-              inputMode="decimal"
-              placeholder="0"
-              value={discount}
-              onChange={(event) => changeDiscount(event.target.value)}
-            />
-            <FieldError messages={fieldErrors?.discountPaisa} />
-          </div>
-
-          {/* Only once money is actually coming off. An empty reason select
-              sitting beside an empty amount is a question nobody asked. */}
-          {discountPaisa > 0 ? (
-            <div className="flex flex-col gap-2">
-              <Label htmlFor="saleDiscountReason">Reason for the discount</Label>
-              <Select
-                name="saleDiscountReason"
-                value={discountReason}
-                onValueChange={(value) => setDiscountReason(value as DiscountReason)}
-              >
-                <SelectTrigger id="saleDiscountReason" className="w-full">
-                  <SelectValue>
-                    {discountReason
-                      ? DISCOUNT_REASON_LABELS[discountReason]
-                      : 'Pick a reason'}
-                  </SelectValue>
-                </SelectTrigger>
-                <SelectContent>
-                  {DISCOUNT_REASON_CHOICES.map((reason) => (
-                    <SelectItem key={reason} value={reason}>
-                      {DISCOUNT_REASON_LABELS[reason]}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-              <FieldError messages={fieldErrors?.discountReason} />
-            </div>
-          ) : null}
-
-          {discountPaisa > 0 && discountReason === 'other' ? (
-            <div className="flex flex-col gap-2 sm:col-span-2">
-              <Label htmlFor="saleDiscountNote">Describe the reason</Label>
-              <Input
-                id="saleDiscountNote"
-                name="saleDiscountNote"
-                maxLength={120}
-                placeholder="Prints on the invoice"
-                value={discountNote}
-                onChange={(event) => setDiscountNote(event.target.value)}
-              />
-              <FieldError messages={fieldErrors?.discountNote} />
-            </div>
-          ) : null}
+          <SaleDiscountFields
+            discount={discount}
+            idPrefix="sale"
+            names={{
+              amount: 'saleDiscountPaisa',
+              reason: 'saleDiscountReason',
+              note: 'saleDiscountNote',
+              coupon: 'saleCouponCode',
+              couponAmount: 'saleCouponDiscountPaisa',
+            }}
+            fieldErrors={fieldErrors}
+          />
 
           <div className="flex flex-col gap-2 sm:col-span-2">
             <Label>Payment</Label>
@@ -414,7 +323,7 @@ export function MemberSaleFields({
                   inputMode="decimal"
                   placeholder="0"
                   readOnly={payment === 'full'}
-                  value={paid}
+                  value={payment === 'full' ? (plan ? rupees(total) : '') : paid}
                   onChange={(event) => setPaid(event.target.value)}
                 />
                 <FieldError messages={fieldErrors?.amountPaidPaisa} />
@@ -474,9 +383,9 @@ export function MemberSaleFields({
                 </div>
               ))}
               {discountPaisa > 0 ? (
-                <div className="flex justify-between text-muted-foreground">
-                  <dt>Discount</dt>
-                  <dd className="tabular-nums">-{formatMoney(discountPaisa)}</dd>
+                <div className="flex justify-between gap-3 text-muted-foreground">
+                  <dt>{discount.label ?? 'Discount'}</dt>
+                  <dd className="shrink-0 tabular-nums">-{formatMoney(discountPaisa)}</dd>
                 </div>
               ) : null}
               <div className="flex justify-between border-t pt-1 font-medium">

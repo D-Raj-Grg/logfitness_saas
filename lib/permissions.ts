@@ -44,6 +44,7 @@ export const PERMISSION_KEYS = [
   'trainer_sessions.view',
   'plans.create',
   'plans.manage',
+  'coupons.manage',
   'reports.view',
   'announcements.send',
   'notifications.view',

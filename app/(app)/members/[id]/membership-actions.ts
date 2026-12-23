@@ -8,6 +8,8 @@ import {
   adjustMembershipDates as adjustMembershipDatesRow,
   adjustMembershipDiscount as adjustMembershipDiscountRow,
   cancelMembership as cancelMembershipRow,
+  couponRefusal,
+  couponSaleProblem,
   freezeMembership as freezeMembershipRow,
   renewMembership as renewMembershipRow,
   unfreezeMembership as unfreezeMembershipRow,
@@ -132,6 +134,8 @@ export async function renewMembership(
     discountPaisa: optional(formData, 'discountPaisa'),
     discountReason: optional(formData, 'discountReason'),
     discountNote: optional(formData, 'discountNote'),
+    couponCode: optional(formData, 'couponCode'),
+    couponDiscountPaisa: optional(formData, 'couponDiscountPaisa'),
     amountPaidPaisa: optional(formData, 'amountPaidPaisa'),
     method: formData.get('method') ?? undefined,
     referenceNo: optional(formData, 'referenceNo'),
@@ -158,6 +162,17 @@ export async function renewMembership(
     return { fieldErrors: { branchId: ['You can only sell at your own branch.'] } }
   }
 
+  if (parsed.data.couponCode) {
+    const problem = await couponSaleProblem({
+      code: parsed.data.couponCode,
+      shownPaisa: parsed.data.couponDiscountPaisa,
+      planId: parsed.data.planId,
+      branchId: parsed.data.branchId,
+      memberId: parsed.data.memberId,
+    })
+    if (problem) return { fieldErrors: { couponCode: [problem] } }
+  }
+
   let result: Awaited<ReturnType<typeof renewMembershipRow>>
   try {
     result = await renewMembershipRow({
@@ -168,6 +183,7 @@ export async function renewMembership(
       discountPaisa: parsed.data.discountPaisa,
       discountReason: parsed.data.discountReason,
       discountNote: parsed.data.discountNote,
+      couponCode: parsed.data.couponCode,
       amountPaidPaisa: splitPayments ? 0 : parsed.data.amountPaidPaisa,
       method: splitPayments ? 'cash' : parsed.data.method,
       referenceNo: splitPayments ? null : parsed.data.referenceNo,
@@ -176,6 +192,8 @@ export async function renewMembership(
     })
   } catch (error) {
     const message = rpcErrorMessage(error, 'The membership could not be sold.')
+    const coupon = couponRefusal(message)
+    if (coupon) return { fieldErrors: { couponCode: [coupon] } }
     // A split has no single amount box; its refusals sit under the two rows.
     if (splitPayments && /payment|method|reference/i.test(message)) {
       return { fieldErrors: { splitPayments: [message] } }

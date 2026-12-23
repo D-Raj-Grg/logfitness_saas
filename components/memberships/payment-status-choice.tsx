@@ -47,6 +47,12 @@ export function PaymentStatusChoice({
         >
           <span className="flex items-center gap-2 font-medium">
             <input
+              // React resets the form after an action, and a radio falls back to
+              // its default: keep that on the choice, or a refused sale shows
+              // the dot on "Paid in full" again.
+              ref={(input) => {
+                if (input) input.defaultChecked = value === option.value
+              }}
               type="radio"
               className="accent-primary"
               name={`${idPrefix}-payment-status`}

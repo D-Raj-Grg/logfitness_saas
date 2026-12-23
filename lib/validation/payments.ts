@@ -3,6 +3,8 @@ import { z } from 'zod'
 import { isRealIsoDate } from '@/lib/format'
 
 import {
+  couponCodeSchema,
+  couponDiscountSchema,
   discountNoteSchema,
   discountReasonSchema,
   refineDiscount,
@@ -136,6 +138,8 @@ export const renewMembershipSchema = refineDiscount(
       .transform((value) => (value === '' ? 0 : value)),
     discountReason: discountReasonSchema,
     discountNote: discountNoteSchema,
+    couponCode: couponCodeSchema,
+    couponDiscountPaisa: couponDiscountSchema,
     amountPaidPaisa: z
       .string()
       .trim()

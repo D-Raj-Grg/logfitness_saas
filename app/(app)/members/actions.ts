@@ -17,6 +17,8 @@ import {
   type RegisterMemberResult,
 } from '@/lib/db/members'
 import {
+  couponRefusal,
+  couponSaleProblem,
   reactivateMember as reactivateMemberRpc,
   setMemberLeft,
 } from '@/lib/db/memberships'
@@ -184,6 +186,8 @@ function readSaleFields(formData: FormData) {
     discountPaisa: text('saleDiscountPaisa'),
     discountReason: text('saleDiscountReason'),
     discountNote: text('saleDiscountNote'),
+    couponCode: text('saleCouponCode'),
+    couponDiscountPaisa: text('saleCouponDiscountPaisa'),
     amountPaidPaisa: text('saleAmountPaidPaisa'),
     method: text('saleMethod') ?? undefined,
     referenceNo: text('saleReferenceNo'),
@@ -203,6 +207,10 @@ function mapRegisterError(error: unknown, split = false): MemberFormState {
     /^[A-Z0-9]{5}:\s*/,
     ''
   )
+
+  // First: the sentence may well name the plan, a payment or the discount.
+  const coupon = couponRefusal(text)
+  if (coupon) return { fieldErrors: { couponCode: [coupon] } }
 
   if (hint === 'member') {
     if (code === '23505') {
@@ -287,6 +295,17 @@ async function createMemberImpl(
     }
   }
 
+  if (selling && sale.data.couponCode && sale.data.planId) {
+    const problem = await couponSaleProblem({
+      code: sale.data.couponCode,
+      shownPaisa: sale.data.couponDiscountPaisa,
+      planId: sale.data.planId,
+      branchId: parsed.data.homeBranchId,
+      memberId: null,
+    })
+    if (problem) return { fieldErrors: { couponCode: [problem] } }
+  }
+
   let result: RegisterMemberResult
   try {
     // One transaction: org_id and created_by are read from the caller's own
@@ -309,6 +328,7 @@ async function createMemberImpl(
       discountPaisa: selling ? sale.data.discountPaisa : 0,
       discountReason: selling ? sale.data.discountReason : null,
       discountNote: selling ? sale.data.discountNote : null,
+      couponCode: selling ? sale.data.couponCode : null,
       // A split replaces the single amount: its lines are the whole payment.
       amountPaidPaisa: selling && !splitPayments ? sale.data.amountPaidPaisa : 0,
       method: selling && !splitPayments ? sale.data.method : 'cash',
