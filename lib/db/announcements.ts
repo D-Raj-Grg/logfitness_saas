@@ -86,6 +86,9 @@ export async function countAnnouncementAudience(args: {
   branchId?: string | null
   memberStatuses?: MemberStatus[] | null
   visitorDays?: number | null
+  /** Days since the last plan ended, both ends included. Null leaves that end open. */
+  expiredMinDays?: number | null
+  expiredMaxDays?: number | null
   channel?: NotificationChannel
 }): Promise<AnnouncementAudienceCount> {
   const supabase = await createClient()
@@ -95,6 +98,8 @@ export async function countAnnouncementAudience(args: {
     p_branch_id: args.branchId ?? undefined,
     p_member_statuses: args.memberStatuses?.length ? args.memberStatuses : undefined,
     p_visitor_days: args.visitorDays ?? undefined,
+    p_expired_min_days: args.expiredMinDays ?? undefined,
+    p_expired_max_days: args.expiredMaxDays ?? undefined,
     p_channel: args.channel ?? 'sms',
   })
 
@@ -119,7 +124,12 @@ export async function sendAnnouncement(args: {
   branchId?: string | null
   memberStatuses?: MemberStatus[] | null
   visitorDays?: number | null
+  /** Days since the last plan ended, both ends included. Null leaves that end open. */
+  expiredMinDays?: number | null
+  expiredMaxDays?: number | null
   scheduledFor?: string | null
+  /** One per composed message: a repeat returns the first send's id and sends nothing. */
+  requestId?: string | null
 }) {
   const supabase = await createClient()
 
@@ -132,7 +142,10 @@ export async function sendAnnouncement(args: {
       p_branch_id: args.branchId ?? undefined,
       p_member_statuses: args.memberStatuses?.length ? args.memberStatuses : undefined,
       p_visitor_days: args.visitorDays ?? undefined,
+      p_expired_min_days: args.expiredMinDays ?? undefined,
+      p_expired_max_days: args.expiredMaxDays ?? undefined,
       p_scheduled_for: args.scheduledFor ?? undefined,
+      p_request_id: args.requestId ?? undefined,
     })
   )
 }

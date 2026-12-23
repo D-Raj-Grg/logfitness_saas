@@ -1,5 +1,6 @@
 import { AnnouncementMessage } from '@/components/announcements/announcement-message'
 import { AnnouncementRowActions } from '@/components/announcements/announcement-row-actions'
+import { describeExpiredRange } from '@/components/announcements/expired-range'
 import { Badge } from '@/components/ui/badge'
 import {
   Table,
@@ -72,7 +73,15 @@ function StateBadge({ scheduled, sending, cancelled }: RowState) {
 }
 
 function audienceDetail(row: AnnouncementOverviewRow) {
-  return `${row.branch_name ?? 'Every branch'}${row.total ? ` · ${row.total} recipients` : ''}`
+  const range = describeExpiredRange(row.expired_min_days, row.expired_max_days)
+  return [
+    row.branch_name ?? 'Every branch',
+    // With visitors in the same send, the days are still about the members.
+    range && row.audience === 'both' ? `members whose ${range}` : range,
+    row.total ? `${row.total} recipients` : null,
+  ]
+    .filter(Boolean)
+    .join(' · ')
 }
 
 /** Nothing left to stop once it has all gone, so the menu is only offered

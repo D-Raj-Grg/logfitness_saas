@@ -3,7 +3,7 @@ import { PageHeadingSkeleton, TableSkeleton } from '@/components/app/skeletons'
 export default function Loading() {
   return (
     <div className="flex flex-col gap-6">
-      <PageHeadingSkeleton action />
+      <PageHeadingSkeleton />
       <TableSkeleton rows={5} columns={6} />
     </div>
   )

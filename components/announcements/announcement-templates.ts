@@ -1,3 +1,6 @@
+import type { ExpiredRange } from '@/components/announcements/expired-range'
+import type { AnnouncementMemberStatus } from '@/lib/validation/announcements'
+
 /**
  * Ready-made wordings for the composer. Picking one fills the title and the
  * message; the desk then fills in the parts in [brackets].
@@ -13,7 +16,15 @@ export type AnnouncementTemplate = {
   title: string
   body: string
   /** Who it is usually for. Set on pick, and said so, so it can be changed. */
-  audience?: { audience: 'members'; statuses: string[] }
+  audience?: {
+    audience: 'members'
+    statuses: AnnouncementMemberStatus[]
+    /** Only with expired members: how long ago the plan ended. */
+    expired?: ExpiredRange
+  }
+  /** Promises money off. There are no coupon codes: the desk takes it off by
+   * hand at renewal, and the composer says so. */
+  offer?: true
 }
 
 export const ANNOUNCEMENT_TEMPLATES: AnnouncementTemplate[] = [
@@ -40,6 +51,7 @@ export const ANNOUNCEMENT_TEMPLATES: AnnouncementTemplate[] = [
     label: 'Renewal offer',
     title: 'Renewal offer',
     body: 'Hi {{name}}, renew at {{gym_name}} by [date] and get [10%] off any plan. Ask at the desk.',
+    offer: true,
   },
   {
     id: 'welcome-back',
@@ -47,6 +59,31 @@ export const ANNOUNCEMENT_TEMPLATES: AnnouncementTemplate[] = [
     title: 'Welcome back offer',
     body: 'Hi {{name}}, we miss you at {{gym_name}}! Come back by [date] and get [offer]. Ask at the desk.',
     audience: { audience: 'members', statuses: ['expired'] },
+    offer: true,
+  },
+  {
+    id: 'comeback-500',
+    label: 'Rs 500 off (31-60 days)',
+    title: 'Rs 500 off a renewal',
+    body: 'Hi {{name}}, we miss you at {{gym_name}}! Renew by [date] and get Rs 500 off. Show this SMS at the desk.',
+    audience: {
+      audience: 'members',
+      statuses: ['expired'],
+      expired: { min: 31, max: 60 },
+    },
+    offer: true,
+  },
+  {
+    id: 'comeback-1000',
+    label: 'Rs 1000 off 6 months',
+    title: 'Rs 1000 off a 6-month plan',
+    body: 'Hi {{name}}, come back to {{gym_name}}! Get Rs 1000 off a 6-month plan by [date]. Show this SMS at the desk.',
+    audience: {
+      audience: 'members',
+      statuses: ['expired'],
+      expired: { min: 61, max: null },
+    },
+    offer: true,
   },
   {
     id: 'new-class',

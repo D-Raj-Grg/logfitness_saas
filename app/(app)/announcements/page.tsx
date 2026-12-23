@@ -1,12 +1,12 @@
-import { NewAnnouncementButton } from '@/components/announcements/announcement-composer'
+import Link from 'next/link'
+
 import { AnnouncementsTable } from '@/components/announcements/announcements-table'
 import { Pagination } from '@/components/app/pagination'
 import { LiveRefresh } from '@/components/notifications/live-refresh'
 import { SmsRouteBanner } from '@/components/notifications/sms-route-banner'
+import { Button } from '@/components/ui/button'
 import { requirePermission } from '@/lib/auth'
 import { listAnnouncements } from '@/lib/db/announcements'
-import { listBranches } from '@/lib/db/branches'
-import { smsModemRemainingToday } from '@/lib/db/sms-modem'
 import { getMyPermissions } from '@/lib/permissions'
 import { announcementListQuerySchema } from '@/lib/validation/announcements'
 
@@ -33,13 +33,7 @@ export default async function AnnouncementsPage({
   })
   const query = parsed.success ? parsed.data : announcementListQuerySchema.parse({})
 
-  const [result, branches, simLeftToday] = await Promise.all([
-    listAnnouncements({ page: query.page, pageSize: query.pageSize }),
-    listBranches(),
-    // A hint for the composer, never a reason to fail the page: before the SIM
-    // migration lands, or on any read error, it is simply left out.
-    smsModemRemainingToday().catch(() => null),
-  ])
+  const result = await listAnnouncements({ page: query.page, pageSize: query.pageSize })
 
   // How many messages on this page are still in flight. Nothing moving means
   // no polling at all, which is the common case a day after a closure notice.
@@ -60,10 +54,7 @@ export default async function AnnouncementsPage({
             change of hours.
           </p>
         </div>
-        <NewAnnouncementButton
-          branches={branches.map((branch) => ({ id: branch.id, name: branch.name }))}
-          simLeftToday={simLeftToday}
-        />
+        <Button render={<Link href="/announcements/new" />}>New announcement</Button>
       </div>
 
       {canSeeRoute ? (

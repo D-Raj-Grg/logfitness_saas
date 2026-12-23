@@ -65,6 +65,7 @@ export function contactLists(data: ReportsOverview, perms: Permissions): Contact
       stake: `${formatMoney(data.lapsed.value_paisa)} to win back`,
       action: 'Call and invite them back while the habit is fresh.',
       empty: 'Nobody has lapsed in the last 30 days.',
+      more: { href: '/reports/expired', label: 'All expired members' },
       rows: data.lapsed.rows.map((row) => ({
         ...person(row),
         detail: `Ended ${formatDate(row.end_date)} · ${row.plan_name}${value(row.value_paisa)}`,

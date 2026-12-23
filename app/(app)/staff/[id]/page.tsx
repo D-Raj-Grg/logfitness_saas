@@ -1,7 +1,7 @@
-import Link from 'next/link'
 import { notFound } from 'next/navigation'
 import { Suspense } from 'react'
 
+import { BreadcrumbLabel } from '@/components/app/breadcrumb-label'
 import { EditStaffDialog } from '@/components/staff/edit-staff-dialog'
 import { ResetPasswordDialog } from '@/components/staff/reset-password-dialog'
 import {
@@ -357,18 +357,13 @@ export default async function StaffProfilePage({
 
   return (
     <div className="flex flex-col gap-6">
+      <BreadcrumbLabel segment={id} label={target.full_name} />
       <div className="flex flex-col gap-4 sm:flex-row sm:flex-wrap sm:items-start sm:justify-between">
         <div className="flex min-w-0 items-start gap-4">
           <Avatar size="lg" className="size-12 sm:size-14">
             <AvatarFallback className="text-base">{initials(target.full_name)}</AvatarFallback>
           </Avatar>
           <div className="flex min-w-0 flex-col gap-1">
-            <Link
-              href="/staff"
-              className="text-sm text-muted-foreground underline-offset-4 hover:text-foreground hover:underline print:hidden"
-            >
-              ← All staff
-            </Link>
             <div className="flex flex-wrap items-center gap-2">
               <h1 className="text-xl font-semibold sm:text-2xl">{target.full_name}</h1>
               <Badge variant={target.status === 'active' ? 'default' : 'secondary'}>

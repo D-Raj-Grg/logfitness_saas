@@ -133,9 +133,9 @@ export default async function MembersPage({
   // A hand-edited URL should not 500 the front desk; fall back to defaults.
   const query = parsed.success ? parsed.data : memberListQuerySchema.parse({})
 
-  // The header switcher is the only way to say which branches to look at --
-  // there used to be a second, page-local branch filter here too, but two
-  // controls that can disagree (`?branch=` vs `?branchId=`) is worse than one.
+  // `?branch=` is the only way to say which branches to look at -- there used
+  // to be a second, page-local filter (`?branchId=`), but two that can disagree
+  // is worse than one.
   //
   // Carried into both the sort links and the pager, so neither drops the
   // other's state.
@@ -144,7 +144,7 @@ export default async function MembersPage({
     status: query.status,
     sort: query.sort,
     dir: query.dir,
-    // Preserved so Prev/Next don't silently drop the header's branch
+    // Preserved so Prev/Next don't silently drop the branch
     // scope back to the default.
     branch: first(raw.branch),
     pageSize: first(raw.pageSize),

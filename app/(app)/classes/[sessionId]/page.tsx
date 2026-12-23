@@ -2,6 +2,7 @@ import Link from 'next/link'
 import { notFound } from 'next/navigation'
 import { z } from 'zod'
 
+import { BreadcrumbLabel } from '@/components/app/breadcrumb-label'
 import { BookingPanel } from '@/components/classes/booking-panel'
 import { requirePermission } from '@/lib/auth'
 import { getSession } from '@/lib/db/class-sessions'
@@ -23,6 +24,7 @@ export default async function SessionPage({
 
   return (
     <div className="flex max-w-xl flex-col gap-6">
+      <BreadcrumbLabel segment={sessionId} label={session.class_name} />
       <div>
         <Link href="/classes/timetable" className="text-sm text-muted-foreground hover:underline">
           Back to timetable

@@ -22,9 +22,12 @@ export type Database = {
           channel: Database["public"]["Enums"]["notification_channel"]
           created_at: string
           created_by: string | null
+          expired_max_days: number | null
+          expired_min_days: number | null
           id: string
           member_statuses: Database["public"]["Enums"]["member_status"][] | null
           org_id: string
+          request_id: string | null
           scheduled_for: string
           status: Database["public"]["Enums"]["announcement_status"]
           title: string
@@ -38,11 +41,14 @@ export type Database = {
           channel?: Database["public"]["Enums"]["notification_channel"]
           created_at?: string
           created_by?: string | null
+          expired_max_days?: number | null
+          expired_min_days?: number | null
           id?: string
           member_statuses?:
             | Database["public"]["Enums"]["member_status"][]
             | null
           org_id: string
+          request_id?: string | null
           scheduled_for?: string
           status?: Database["public"]["Enums"]["announcement_status"]
           title: string
@@ -56,11 +62,14 @@ export type Database = {
           channel?: Database["public"]["Enums"]["notification_channel"]
           created_at?: string
           created_by?: string | null
+          expired_max_days?: number | null
+          expired_min_days?: number | null
           id?: string
           member_statuses?:
             | Database["public"]["Enums"]["member_status"][]
             | null
           org_id?: string
+          request_id?: string | null
           scheduled_for?: string
           status?: Database["public"]["Enums"]["announcement_status"]
           title?: string
@@ -3838,6 +3847,8 @@ export type Database = {
           created_at: string | null
           created_by: string | null
           created_by_name: string | null
+          expired_max_days: number | null
+          expired_min_days: number | null
           failed: number | null
           id: string | null
           last_sent_at: string | null
@@ -4188,6 +4199,8 @@ export type Database = {
           p_audience: Database["public"]["Enums"]["announcement_audience"]
           p_branch_ids: string[]
           p_channel?: Database["public"]["Enums"]["notification_channel"]
+          p_expired_max_days?: number
+          p_expired_min_days?: number
           p_member_statuses: Database["public"]["Enums"]["member_status"][]
           p_org_id: string
           p_visitor_days: number
@@ -4206,6 +4219,8 @@ export type Database = {
           p_audience: Database["public"]["Enums"]["announcement_audience"]
           p_branch_id?: string
           p_channel?: Database["public"]["Enums"]["notification_channel"]
+          p_expired_max_days?: number
+          p_expired_min_days?: number
           p_member_statuses?: Database["public"]["Enums"]["member_status"][]
           p_visitor_days?: number
         }
@@ -4767,6 +4782,27 @@ export type Database = {
         Args: never
         Returns: Database["public"]["Enums"]["staff_role"]
       }
+      lapsed_members: {
+        Args: { p_branch_ids?: string[] }
+        Returns: {
+          days_since_end: number
+          due_paisa: number
+          full_name: string
+          home_branch_id: string
+          home_branch_name: string
+          last_end_date: string
+          last_plan_name: string
+          last_price_paisa: number
+          last_seen_on: string
+          left_on: string
+          left_reason: string
+          member_code: string
+          member_id: string
+          opted_out: boolean
+          phone: string
+          status: Database["public"]["Enums"]["member_status"]
+        }[]
+      }
       link_card_stock_uid: {
         Args: { p_card_no: number; p_card_uid: string }
         Returns: {
@@ -4819,7 +4855,17 @@ export type Database = {
         Returns: Database["public"]["Enums"]["member_status"]
       }
       member_door_check_in: { Args: { p_payload: string }; Returns: Json }
+      member_has_renewed: { Args: { p_member_id: string }; Returns: boolean }
       member_is_contactable: { Args: { p_member_id: string }; Returns: boolean }
+      member_last_plan: {
+        Args: { p_member_id: string }
+        Returns: {
+          days_since_end: number
+          end_date: string
+          plan_name: string
+          price_paisa: number
+        }[]
+      }
       member_login_lookup: {
         Args: { p_identifier: string; p_org_slug: string }
         Returns: string
@@ -5346,7 +5392,10 @@ export type Database = {
           p_body: string
           p_branch_id?: string
           p_channel?: Database["public"]["Enums"]["notification_channel"]
+          p_expired_max_days?: number
+          p_expired_min_days?: number
           p_member_statuses?: Database["public"]["Enums"]["member_status"][]
+          p_request_id?: string
           p_scheduled_for?: string
           p_title: string
           p_visitor_days?: number

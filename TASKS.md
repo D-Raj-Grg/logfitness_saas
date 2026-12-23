@@ -1982,6 +1982,21 @@ Order matters: the web code reads new columns, so the database goes first.
 - [ ] Dialog close X scrolls away in long dialogs (needs inner scroll area in components/ui/dialog.tsx)
 - [ ] Owner checks every screen signed in on the live site
 
+## Ship: Win-back offers, breadcrumbs (built 2026-12-23, branch `feat/win-back-offers`)
+
+Order matters: apply the migration first, then deploy the web code.
+
+- [x] Reports → Expired members: who did not renew, by days since the plan ended (1–30, 31–60, 61–90, 90+, custom), plus a Left tab; CSV; "Send offer to N" opens the composer with those people picked
+- [x] Announcement composer is a page (`/announcements/new`), not a dialog, with a day range for expired members and two templates: Rs 500 off (31–60 days), Rs 1000 off 6 months (61+). The offer is only text: the desk enters the discount at renewal
+- [x] A send carries a request id (`announcements.request_id`), so a retry after a lost answer cannot text everyone twice
+- [x] Someone who already bought a renewal that starts later is not on the report and gets no offer
+- [x] Breadcrumbs in the top bar; branch switcher taken out of it (`components/app/branch-switcher.tsx` kept, `?branch=` still works)
+- [x] Member profile: "Missing" sits under the details, time beside the joined date, Branch is a row in Current plan, notes box is one line and grows with the text
+- [ ] Apply `20261223100000_expired_days_audience.sql` through MCP (needs the owner's OK)
+- [ ] Signed-in check of the report, composer and member profile
+- [ ] Two simultaneous sends with one request id: not testable in PGlite (one connection)
+- [ ] New home for the branch switcher (matters once there is a second branch)
+
 ## Ship: Quick registration, split payments, member details (built 2026-12-18, branch `feat/registration-quick`)
 
 - [x] Discount reason "Asked for a discount": `20261218150000_discount_reason_requested` applied (`discount_reason` gains `requested`, before `other`, no note needed); `DISCOUNT_REASON_LABELS` updated (every picker, invoice, receipt and the discount report read it)

@@ -103,7 +103,7 @@ export function SearchBox({
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null)
 
   // Nothing waiting and nothing in flight, yet the list was rendered for other
-  // text (a link, the branch switcher, a navigation that replaced ours): show
+  // text (a link, a branch filter, a navigation that replaced ours): show
   // what the list is actually filtered by.
   if (!pending && q !== sent && term.trim() === sent) {
     setSent(q)

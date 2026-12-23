@@ -30,6 +30,7 @@ export type MemberHeaderProps = {
   member: Pick<
     MemberRow,
     | 'archived_at'
+    | 'created_at'
     | 'photo_path'
     | 'date_of_birth'
     | 'address'
@@ -40,7 +41,7 @@ export type MemberHeaderProps = {
   staff: Pick<CurrentStaff, 'staffId' | 'role' | 'branchIds'>
   /** Their latest visit today (latestVisitOn), or null. */
   todayVisit: Awaited<ReturnType<typeof latestVisitOn>>
-  /** The branch picked in the switcher; null in the all-branches view. */
+  /** The branch picked with `?branch=`; null in the all-branches view. */
   selectedBranchId?: string | null
   perms: Permissions
   /** The members list links here with ?action=sms. */
@@ -102,6 +103,13 @@ export function MemberHeader({
       ? deskBranch(staff, overview.home_branch_id, selectedBranchId)
       : null
 
+  // Only the joining day is stored. The time is when the desk registered them,
+  // which says nothing about a joining date typed in for another day.
+  const joinedAt =
+    formatDate(member.created_at) === formatDate(overview.joined_on)
+      ? formatTime(member.created_at)
+      : null
+
   const missing = [
     member.photo_path ? null : 'photo',
     member.emergency_contact_name || member.emergency_contact_phone
@@ -140,8 +148,17 @@ export function MemberHeader({
               {overview.home_branch_name}
               {' · '}
               Joined {formatDate(overview.joined_on)}
+              {joinedAt ? `, ${joinedAt}` : null}
               {left && overview.left_on ? ` · Left ${formatDate(overview.left_on)}` : null}
             </p>
+            {canEdit && missing.length > 0 ? (
+              <Link
+                href={`/members/${overview.id}/edit`}
+                className="w-fit text-sm text-muted-foreground underline-offset-4 hover:text-foreground hover:underline print:hidden"
+              >
+                Missing: {missing.join(' · ')}
+              </Link>
+            ) : null}
           </div>
         </div>
 
@@ -168,15 +185,6 @@ export function MemberHeader({
           initialSmsOpen={initialSmsOpen}
         />
       </div>
-
-      {canEdit && missing.length > 0 ? (
-        <Link
-          href={`/members/${overview.id}/edit`}
-          className="w-fit py-1 text-sm text-muted-foreground underline-offset-4 hover:text-foreground hover:underline print:hidden"
-        >
-          Missing: {missing.join(' · ')}
-        </Link>
-      ) : null}
     </header>
   )
 }

@@ -1,4 +1,3 @@
-import Link from 'next/link'
 import { Suspense } from 'react'
 
 import { PendingContent, PendingLink, PendingNavScope } from '@/components/app/pending-nav'
@@ -83,12 +82,6 @@ export default async function AttendanceHistoryPage({
       <div className="flex flex-col gap-6">
         <div className="flex flex-wrap items-end justify-between gap-4">
           <div>
-            <Link
-              href="/check-in"
-              className="text-sm text-muted-foreground underline-offset-4 hover:text-foreground hover:underline print:hidden"
-            >
-              ← Back to check-in
-            </Link>
             <h1 className="text-2xl font-semibold">Who came: {rangeLabel}</h1>
             <p className="text-sm text-muted-foreground print:hidden">
               {branchId ? `At ${scope.label}.` : 'Across every branch you cover.'} Click a name to open
