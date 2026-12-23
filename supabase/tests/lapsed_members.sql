@@ -430,6 +430,48 @@ begin
 
   execute 'reset role';
 
+  ---------------------------------------------- a desk without the permission
+  -- Front desk level, but the role does not carry "Send announcements".
+  delete from public.staff_role_permissions rp
+  using public.staff s
+  where s.id = st_a_desk and rp.role_id = s.role_id
+    and rp.permission_key = 'announcements.send';
+  get diagnostics n = row_count;
+  assert n = 1, 'the desk role did not carry announcements.send to begin with';
+
+  perform set_config('request.jwt.claims', desk_claims, true);
+  execute 'set local role authenticated';
+
+  failed := false;
+  begin
+    perform public.send_announcement('No', 'Come back.', 'members');
+  exception when insufficient_privilege then failed := true;
+  end;
+  assert failed, 'a role without announcements.send sent one';
+
+  failed := false;
+  begin
+    perform * from public.announcement_audience_count('members');
+  exception when insufficient_privilege then failed := true;
+  end;
+  assert failed, 'a role without announcements.send counted an audience';
+
+  failed := false;
+  begin
+    perform public.send_announcement_test('Come back.', '9800000499');
+  exception when insufficient_privilege then failed := true;
+  end;
+  assert failed, 'a role without announcements.send sent a test';
+
+  failed := false;
+  begin
+    perform public.cancel_announcement(ann);
+  exception when insufficient_privilege then failed := true;
+  end;
+  assert failed, 'a role without announcements.send cancelled one';
+
+  execute 'reset role';
+
   ----------------------------------------------------------------- the grants
   assert not has_function_privilege('anon', 'public.lapsed_members(uuid[])', 'execute'),
     'a signed-out caller can read the expired members';

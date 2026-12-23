@@ -152,6 +152,38 @@ left join lateral (
   where n.announcement_id = a.id and n.org_id = a.org_id
 ) m on true;
 
+-- Who may announce --------------------------------------------------------------
+
+-- The access level alone let a custom role without "Send announcements" call
+-- the RPCs directly. Every announcement RPC (count, send, test, cancel) asks
+-- this function, so the key is checked once, here.
+create or replace function public.jwt_can_announce()
+returns boolean
+language sql
+stable
+security definer
+set search_path = ''
+as $$
+  select public.jwt_org_id() is not null
+     and public.jwt_is_staff()
+     and public.jwt_staff_role() in (
+           'owner'::public.staff_role,
+           'manager'::public.staff_role,
+           'front_desk'::public.staff_role
+         )
+     -- The desk's reach never widens with its role. An empty `branch_ids`
+     -- claim is "every branch" to `announcement_branch_scope`; for an owner
+     -- that is correct and intended, for a desk it would be the chain.
+     and (
+       public.jwt_staff_role() <> 'front_desk'::public.staff_role
+       or coalesce(cardinality(public.jwt_branch_ids()), 0) > 0
+     )
+     and public.has_permission('announcements.send') is true;
+$$;
+
+comment on function public.jwt_can_announce() is
+  'Who may broadcast: a role with announcements.send at front desk level or above, and a front desk only with at least one branch of its own.';
+
 -- 3. The audience -------------------------------------------------------------
 
 -- One refusal for the count and the send, so the composer cannot show a number
