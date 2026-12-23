@@ -357,7 +357,11 @@ async function VisitorListSection({
   // visitor's. Never computed anywhere the booking's own caller can reach.
   const [hints, messageLogs] = await Promise.all([
     listAppBookingHints(result.rows),
-    listVisitorMessageLogs(result.rows.map((row) => row.id)),
+    // Message history (bodies included) only for those who text visitors or
+    // may read the Messages page; a trainer logs walk-ins and stops there.
+    canWorkCallbacks || canOpenMessages
+      ? listVisitorMessageLogs(result.rows.map((row) => row.id))
+      : Promise.resolve({}),
   ]);
 
   const planNames = Object.fromEntries(
