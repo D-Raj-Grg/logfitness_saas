@@ -2007,6 +2007,7 @@ Order matters: the web code reads new columns, so the database goes first.
 - [x] `listVisitorMessageLogs`: one query per page over `notification_messages.visitor_id`, latest 10 per visitor
 - [ ] Signed-in check of the visitors list at 1366×768 and on a phone
 - [ ] Database unique rule for one visitor per number (only the Server Action checks today; merge the ~7 older duplicate numbers in the LOG Fitness visitor log first)
+- [ ] `notification_messages` staff SELECT policy has no permission check: any staff (trainer included) can read message bodies over PostgREST. Add `has_permission('notifications.view') or has_permission('visitors.manage')` (pre-existing, found in the PR #59 review)
 - [ ] Call history is only text in `visitors.note` plus `last_contacted_at`; a calls table would let Logs count calls
 
 ## Open questions (from the PRD)
