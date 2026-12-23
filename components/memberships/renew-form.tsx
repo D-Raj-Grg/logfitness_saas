@@ -8,6 +8,10 @@ import {
   type MembershipActionState,
 } from '@/app/(app)/members/[id]/membership-actions'
 import { AuthFormMessage, FieldError } from '@/components/auth/auth-form-message'
+import {
+  SaleDiscountFields,
+  useSaleDiscount,
+} from '@/components/coupons/sale-coupon-field'
 import { PaymentMethodFields } from '@/components/memberships/payment-method-fields'
 import {
   PaymentStatusChoice,
@@ -40,12 +44,7 @@ import {
   type CatalogueFee,
   planFreeze,
 } from '@/lib/plan-pricing'
-import {
-  DISCOUNT_REASON_CHOICES,
-  DISCOUNT_REASON_LABELS,
-  type DiscountReason,
-  type PaymentMethod,
-} from '@/lib/members'
+import type { PaymentMethod } from '@/lib/members'
 
 type Branch = { id: string; name: string }
 type PlanOption = Awaited<ReturnType<typeof loadPlansForBranch>>['plans'][number]
@@ -78,11 +77,12 @@ export function RenewForm({
   const [fees, setFees] = useState<CatalogueFee[]>([])
   const [catalogueEnabled, setCatalogueEnabled] = useState(false)
   const [standardFee, setStandardFee] = useState(0)
-  const [discountReason, setDiscountReason] = useState<DiscountReason | ''>('')
-  const [discountNote, setDiscountNote] = useState('')
   const [planId, setPlanId] = useState('')
-  const [loadingPlans, startLoadingPlans] = useTransition()
-  const [discount, setDiscount] = useState('')
+  // Not the transition's own pending flag: React holds that until every running
+  // Server Action is done, so the coupon lookup would keep the plan list locked.
+  const [, startLoadingPlans] = useTransition()
+  const [plansFor, setPlansFor] = useState<string | null>(null)
+  const loadingPlans = plansFor !== branchId
   const [paid, setPaid] = useState('')
   const [method, setMethod] = useState<PaymentMethod>('cash')
   const [payment, setPayment] = useState<PaymentStatus>('full')
@@ -97,6 +97,7 @@ export function RenewForm({
   useEffect(() => {
     startLoadingPlans(async () => {
       const result = await loadPlansForBranch(branchId)
+      setPlansFor(branchId)
       setPlans(result.plans)
       setFees(result.fees)
       setCatalogueEnabled(result.catalogueEnabled)
@@ -107,17 +108,6 @@ export function RenewForm({
         const last = result.plans.find((plan) => plan.id === lastMembership?.plan_id)
         return last ? last.id : ''
       })
-      // The prefilled plan skips choosePlan, so seed paid-in-full here. Only
-      // when nothing is typed yet, and the discount is never carried over.
-      const prefill = result.plans.find((plan) => plan.id === lastMembership?.plan_id)
-      if (prefill) {
-        const loaded = {
-          fees: result.fees,
-          catalogueEnabled: result.catalogueEnabled,
-          standardFee: result.standardSignupFeePaisa,
-        }
-        setPaid((typed) => (typed === '' ? fullAmount(prefill, '', loaded) : typed))
-      }
     })
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [branchId])
@@ -138,7 +128,14 @@ export function RenewForm({
     isFirstMembership,
   })
   const subtotal = plan ? plan.price_paisa + quote.chargedPaisa : 0
-  const discountPaisa = Math.min(paisaOrZero(discount), subtotal)
+  const discount = useSaleDiscount({
+    subtotalPaisa: subtotal,
+    planId: plan?.id ?? '',
+    branchId,
+    memberId,
+    refusal: state.fieldErrors?.couponCode,
+  })
+  const discountPaisa = discount.discountPaisa
   const total = subtotal - discountPaisa
   const splitting = split && payment !== 'unpaid'
   const splitPaid = splitting
@@ -149,7 +146,9 @@ export function RenewForm({
       ? 0
       : splitting
         ? Math.min(splitPaid, total)
-        : Math.min(paisaOrZero(paid), total)
+        : payment === 'full'
+          ? total
+          : Math.min(paisaOrZero(paid), total)
   const dueAfter = total - paidPaisa
 
   /** Turn the split on, keeping what is already typed as the first row. */
@@ -158,43 +157,6 @@ export function RenewForm({
     if (payment === 'part') lines[0].amount = paid
     setSplitLines(lines)
     setSplit(true)
-  }
-
-  /**
-   * The full price of a plan after a discount -- what "paid in full" means.
-   * `loaded` is for the first load, which runs before the fee state it just
-   * set has rendered; every later call reads the state.
-   */
-  function fullAmount(
-    target: PlanOption | null,
-    discountValue: string,
-    loaded?: { fees: CatalogueFee[]; catalogueEnabled: boolean; standardFee: number }
-  ) {
-    if (!target) return ''
-    const targetQuote = feeQuote({
-      plan: target,
-      fees: loaded?.fees ?? fees,
-      catalogueEnabled: loaded?.catalogueEnabled ?? catalogueEnabled,
-      standardSignupFeePaisa: loaded?.standardFee ?? standardFee,
-      isFirstMembership,
-    })
-    return rupees(
-      Math.max(target.price_paisa + targetQuote.chargedPaisa - paisaOrZero(discountValue), 0)
-    )
-  }
-
-  function choosePlan(nextPlanId: string) {
-    setPlanId(nextPlanId)
-    const next = plans.find((item) => item.id === nextPlanId) ?? null
-    if (!next) return
-    // The common case is paid in full at the desk, so the amount starts there
-    // and the cashier only edits it for a part payment.
-    if (payment === 'full') setPaid(fullAmount(next, discount))
-  }
-
-  function changeDiscount(value: string) {
-    setDiscount(value)
-    if (payment === 'full') setPaid(fullAmount(plan, value))
   }
 
   /** The amount follows the choice; see PaymentStatusChoice for why it exists. */
@@ -206,7 +168,8 @@ export function RenewForm({
       setSplitLines((lines) => [{ ...lines[0], amount: first > 0 ? rupees(first) : '' }, lines[1]])
     }
     setPayment(next)
-    if (next === 'full') setPaid(fullAmount(plan, discount))
+    // Part starts from the full price for the cashier to correct.
+    if (payment === 'full' && next === 'part') setPaid(plan ? rupees(total) : '')
     if (next === 'unpaid') setPaid('')
   }
 
@@ -240,7 +203,7 @@ export function RenewForm({
           <Select
             name="planId"
             value={planId}
-            onValueChange={(value) => choosePlan(String(value ?? ''))}
+            onValueChange={(value) => setPlanId(String(value ?? ''))}
             disabled={loadingPlans || plans.length === 0}
           >
             <SelectTrigger id="renew-plan" className="w-full">
@@ -312,64 +275,19 @@ export function RenewForm({
           <FieldError messages={state.fieldErrors?.startDate} />
         </div>
 
-        <div className="flex flex-col gap-2">
-          <Label htmlFor="renew-discount">Discount (NPR)</Label>
-          <Input
-            id="renew-discount"
-            name="discountPaisa"
-            type="number"
-            inputMode="decimal"
-            min={0}
-            step="1"
-            value={discount}
-            onChange={(event) => changeDiscount(event.target.value)}
-            placeholder="0"
-          />
-          <FieldError messages={state.fieldErrors?.discountPaisa} />
-        </div>
-
-        {/* Appears with the money, not before it. */}
-        {discountPaisa > 0 ? (
-          <div className="flex flex-col gap-2">
-            <Label htmlFor="renew-discount-reason">Reason for the discount</Label>
-            <Select
-              name="discountReason"
-              value={discountReason}
-              onValueChange={(value) => setDiscountReason(value as DiscountReason)}
-            >
-              <SelectTrigger id="renew-discount-reason" className="w-full">
-                <SelectValue>
-                  {discountReason
-                    ? DISCOUNT_REASON_LABELS[discountReason]
-                    : 'Pick a reason'}
-                </SelectValue>
-              </SelectTrigger>
-              <SelectContent>
-                {DISCOUNT_REASON_CHOICES.map((reason) => (
-                  <SelectItem key={reason} value={reason}>
-                    {DISCOUNT_REASON_LABELS[reason]}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-            <FieldError messages={state.fieldErrors?.discountReason} />
-          </div>
-        ) : null}
-
-        {discountPaisa > 0 && discountReason === 'other' ? (
-          <div className="flex flex-col gap-2 sm:col-span-2">
-            <Label htmlFor="renew-discount-note">Describe the reason</Label>
-            <Input
-              id="renew-discount-note"
-              name="discountNote"
-              maxLength={120}
-              placeholder="Prints on the invoice"
-              value={discountNote}
-              onChange={(event) => setDiscountNote(event.target.value)}
-            />
-            <FieldError messages={state.fieldErrors?.discountNote} />
-          </div>
-        ) : null}
+        <SaleDiscountFields
+          discount={discount}
+          idPrefix="renew"
+          names={{
+            amount: 'discountPaisa',
+            reason: 'discountReason',
+            note: 'discountNote',
+            coupon: 'couponCode',
+            couponAmount: 'couponDiscountPaisa',
+          }}
+          amountInput={{ type: 'number', min: 0, step: '1' }}
+          fieldErrors={state.fieldErrors}
+        />
 
         <div className="flex flex-col gap-2 sm:col-span-2">
           <Label>Payment</Label>
@@ -422,7 +340,7 @@ export function RenewForm({
                 min={0}
                 step="1"
                 readOnly={payment === 'full'}
-                value={paid}
+                value={payment === 'full' ? (plan ? rupees(total) : '') : paid}
                 onChange={(event) => setPaid(event.target.value)}
                 placeholder="0"
               />
@@ -460,8 +378,8 @@ export function RenewForm({
       <div className="rounded-lg border bg-muted/40 px-3 py-2 text-sm">
         {plan ? (
           <>
-            <div className="flex justify-between">
-              <span className="text-muted-foreground">
+            <div className="flex justify-between gap-3">
+              <span className="min-w-0 break-words text-muted-foreground">
                 {plan.name}
                 {quote.rows
                   .filter((row) => row.chargedPaisa > 0)
@@ -471,9 +389,9 @@ export function RenewForm({
                   .filter((row) => row.waivedPaisa > 0)
                   .map((row) => ` · ${row.name.toLowerCase()} ${formatMoney(row.waivedPaisa)} off`)
                   .join('')}
-                {discountPaisa > 0 ? ` − discount ${formatMoney(discountPaisa)}` : ''}
+                {discountPaisa > 0 ? ` − ${discount.label ?? 'discount'} ${formatMoney(discountPaisa)}` : ''}
               </span>
-              <span className="font-medium">Total {formatMoney(total)}</span>
+              <span className="shrink-0 font-medium">Total {formatMoney(total)}</span>
             </div>
             <div className="flex justify-between">
               <span className="text-muted-foreground">Due after payment</span>

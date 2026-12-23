@@ -9,6 +9,9 @@ import { toast } from 'sonner'
 const MESSAGES: Record<string, string> = {
   registered: 'Member registered.',
   'member-deleted': 'Member deleted.',
+  'coupon-created': 'Coupon created.',
+  'coupon-saved': 'Coupon saved.',
+  'coupon-deleted': 'Coupon deleted.',
 }
 
 export function FlashToast() {

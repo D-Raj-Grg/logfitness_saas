@@ -7,6 +7,7 @@ import { CollectionSheet } from '@/components/payments/collection-sheet'
 import { PaymentsFilters, type PaymentsView } from '@/components/payments/payments-filters'
 import { CsvLink } from '@/components/reports/csv-link'
 import { requirePermission } from '@/lib/auth'
+import { couponDiscountReport } from '@/lib/db/coupons'
 import {
   arrearsReport,
   dailyCollection,
@@ -151,7 +152,7 @@ async function Collection({
   to: string
   branchIds: string[] | null
 }) {
-  // Five index-covered queries in parallel. The comparison is a second call of
+  // Six index-covered queries in parallel. The comparison is a second call of
   // the same function over the window of equal length that ends the day before
   // this one starts -- yesterday for a single day -- rather than a parameter on
   // it, so the CSV route, which shows no comparison, does not pay for one.
@@ -161,12 +162,15 @@ async function Collection({
   const previousTo = addDays(on, -1)
   const previousOn = addDays(on, -length)
   const against = length === 1 ? 'yesterday' : `previous ${length} days`
-  const [rows, summaries, previousSummaries, detail, discounts] = await Promise.all([
+  const [rows, summaries, previousSummaries, detail, discounts, coupons] = await Promise.all([
     dailyCollection({ on, to, branchIds }),
     dailyCollectionSummary({ on, to, branchIds }),
     dailyCollectionSummary({ on: previousOn, to: previousTo, branchIds }),
     dailyCollectionDetail({ on, to, branchIds }),
     discountReport({ branchIds, from: on, to }),
+    // Only a label on money already counted: without it the amounts stay under
+    // "Other", which beats losing the whole sheet.
+    couponDiscountReport({ branchIds, from: on, to }).catch(() => []),
   ])
 
   // The totals row is the one with no branch on it.
@@ -180,6 +184,7 @@ async function Collection({
       summary={totals}
       previous={previousTotals}
       discounts={discounts}
+      coupons={coupons}
       on={on}
       to={to}
       against={against}

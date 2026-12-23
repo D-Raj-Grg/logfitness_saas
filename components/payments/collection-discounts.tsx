@@ -1,8 +1,10 @@
+import type { couponDiscountReport } from '@/lib/db/coupons'
 import type { discountReport } from '@/lib/db/reports'
 import { formatMoney } from '@/lib/format'
 import { DISCOUNT_REASON_LABELS } from '@/lib/members'
 
 type Row = Awaited<ReturnType<typeof discountReport>>[number]
+type CouponRow = Awaited<ReturnType<typeof couponDiscountReport>>[number]
 
 /**
  * What was given away today, and why.
@@ -12,7 +14,7 @@ type Row = Awaited<ReturnType<typeof discountReport>>[number]
  * question the total provokes. Hidden entirely on the days there were none,
  * because this sheet gets printed and an empty section is just noise on paper.
  */
-export function CollectionDiscounts({ rows }: { rows: Row[] }) {
+export function CollectionDiscounts({ rows, coupons }: { rows: Row[]; coupons: CouponRow[] }) {
   if (rows.length === 0) return null
 
   const total = rows.reduce((sum, row) => sum + row.discount_paisa, 0)
@@ -23,6 +25,16 @@ export function CollectionDiscounts({ rows }: { rows: Row[] }) {
   for (const row of rows) {
     const label = row.reason ? DISCOUNT_REASON_LABELS[row.reason] : 'Not recorded'
     byReason.set(label, (byReason.get(label) ?? 0) + row.discount_paisa)
+  }
+
+  // A coupon sale is stored under Other. Named here, it comes out of there, so
+  // the strip still adds up to the total.
+  const other = DISCOUNT_REASON_LABELS.other
+  for (const coupon of coupons) {
+    const left = (byReason.get(other) ?? 0) - coupon.discount_paisa
+    byReason.set(`Coupon ${coupon.code}`, coupon.discount_paisa)
+    if (left > 0) byReason.set(other, left)
+    else byReason.delete(other)
   }
 
   return (

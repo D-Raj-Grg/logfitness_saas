@@ -1,3 +1,6 @@
+import type { CouponCheck } from '@/lib/coupons'
+import { checkCoupon } from '@/lib/db/coupons'
+import { formatMoney } from '@/lib/format'
 import { createClient } from '@/lib/supabase/server'
 import type { Database } from '@/lib/types/database'
 import { toRpcPayments, type SplitPaymentLine } from '@/lib/validation/payments'
@@ -83,6 +86,36 @@ export async function recentMemberships(args: {
   return data ?? []
 }
 
+/**
+ * The last look before a coupon sale: a reason not to go ahead, or null. The
+ * sale works the amount out for itself, so a coupon edited while the form was
+ * open would charge a figure the desk never saw.
+ */
+export async function couponSaleProblem(sale: {
+  code: string
+  shownPaisa: number | undefined
+  planId: string
+  branchId: string
+  memberId: string | null
+}): Promise<string | null> {
+  let check: CouponCheck
+  try {
+    check = await checkCoupon(sale.code, sale)
+  } catch {
+    return `${sale.code} could not be checked. Try again, or sell without it.`
+  }
+  if (!check.ok) return check.reason
+  if (sale.shownPaisa !== undefined && check.discount_paisa !== sale.shownPaisa) {
+    return `${check.code} now takes off ${formatMoney(check.discount_paisa)}, not ${formatMoney(sale.shownPaisa)}. Add it again to use it.`
+  }
+  return null
+}
+
+/** The sentence of a sale the database refused over its coupon, or null. */
+export function couponRefusal(message: string | undefined) {
+  return message?.match(/^(?:[A-Z0-9]{5}:\s*)?Coupon: ([\s\S]+)$/)?.[1] ?? null
+}
+
 export async function renewMembership(args: {
   memberId: string
   planId: string
@@ -91,6 +124,8 @@ export async function renewMembership(args: {
   discountPaisa?: number
   discountReason?: DiscountReason | null
   discountNote?: string | null
+  /** Instead of a discount: the database works out the amount. */
+  couponCode?: string | null
   amountPaidPaisa?: number
   method?: PaymentMethod
   referenceNo?: string | null
@@ -119,6 +154,7 @@ export async function renewMembership(args: {
       p_discount_paisa: args.discountPaisa ?? 0,
       p_discount_reason: args.discountReason ?? undefined,
       p_discount_note: args.discountNote ?? undefined,
+      p_coupon_code: args.couponCode ?? undefined,
       p_amount_paid_paisa: args.amountPaidPaisa ?? 0,
       p_method: args.method ?? 'cash',
       p_reference_no: args.referenceNo ?? undefined,

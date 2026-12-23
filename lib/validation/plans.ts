@@ -62,6 +62,21 @@ export const discountNoteSchema = z
   .optional()
   .transform((value) => (value ? value : null))
 
+/** A coupon code off a sale form, or null. The database decides if it fits. */
+export const couponCodeSchema = z
+  .string()
+  .trim()
+  .toUpperCase()
+  .regex(/^[A-Z0-9]{4,20}$/, 'A code is 4 to 20 letters and digits')
+  .optional()
+  .or(z.literal(''))
+  .transform((value) => (value ? value : null))
+
+/** What the screen said the coupon takes off, in paisa. Compared, never charged. */
+export const couponDiscountSchema = z.coerce.number().int().min(0).optional()
+
+export const COUPON_OR_DISCOUNT = 'Use a coupon or a typed discount, not both'
+
 /**
  * Applies the pair rule to any schema carrying discountPaisa, discountReason
  * and discountNote. Shared so registration and renewal cannot drift.
@@ -72,8 +87,14 @@ export function refineDiscount<T extends z.ZodTypeAny>(schema: T) {
       discountPaisa?: number | null
       discountReason?: DiscountReason | null
       discountNote?: string | null
+      couponCode?: string | null
     }
     const amount = sale.discountPaisa ?? 0
+
+    if (sale.couponCode && (amount > 0 || sale.discountReason)) {
+      ctx.addIssue({ code: 'custom', path: ['couponCode'], message: COUPON_OR_DISCOUNT })
+      return
+    }
 
     if (amount > 0 && !sale.discountReason) {
       ctx.addIssue({

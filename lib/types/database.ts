@@ -727,6 +727,208 @@ export type Database = {
           },
         ]
       }
+      coupon_redemptions: {
+        Row: {
+          branch_id: string
+          code: string
+          coupon_id: string
+          discount_paisa: number
+          id: string
+          invoice_id: string
+          member_id: string
+          membership_id: string
+          org_id: string
+          redeemed_at: string
+          redeemed_by: string | null
+          released_at: string | null
+        }
+        Insert: {
+          branch_id: string
+          code: string
+          coupon_id: string
+          discount_paisa: number
+          id?: string
+          invoice_id: string
+          member_id: string
+          membership_id: string
+          org_id: string
+          redeemed_at?: string
+          redeemed_by?: string | null
+          released_at?: string | null
+        }
+        Update: {
+          branch_id?: string
+          code?: string
+          coupon_id?: string
+          discount_paisa?: number
+          id?: string
+          invoice_id?: string
+          member_id?: string
+          membership_id?: string
+          org_id?: string
+          redeemed_at?: string
+          redeemed_by?: string | null
+          released_at?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "coupon_redemptions_branch_fkey"
+            columns: ["branch_id", "org_id"]
+            isOneToOne: false
+            referencedRelation: "branches"
+            referencedColumns: ["id", "org_id"]
+          },
+          {
+            foreignKeyName: "coupon_redemptions_coupon_fkey"
+            columns: ["coupon_id", "org_id"]
+            isOneToOne: false
+            referencedRelation: "coupon_overview"
+            referencedColumns: ["id", "org_id"]
+          },
+          {
+            foreignKeyName: "coupon_redemptions_coupon_fkey"
+            columns: ["coupon_id", "org_id"]
+            isOneToOne: false
+            referencedRelation: "coupons"
+            referencedColumns: ["id", "org_id"]
+          },
+          {
+            foreignKeyName: "coupon_redemptions_invoice_fkey"
+            columns: ["invoice_id", "org_id"]
+            isOneToOne: false
+            referencedRelation: "invoices"
+            referencedColumns: ["id", "org_id"]
+          },
+          {
+            foreignKeyName: "coupon_redemptions_member_fkey"
+            columns: ["member_id", "org_id"]
+            isOneToOne: false
+            referencedRelation: "member_overview"
+            referencedColumns: ["id", "org_id"]
+          },
+          {
+            foreignKeyName: "coupon_redemptions_member_fkey"
+            columns: ["member_id", "org_id"]
+            isOneToOne: false
+            referencedRelation: "members"
+            referencedColumns: ["id", "org_id"]
+          },
+          {
+            foreignKeyName: "coupon_redemptions_membership_fkey"
+            columns: ["membership_id", "org_id"]
+            isOneToOne: true
+            referencedRelation: "memberships"
+            referencedColumns: ["id", "org_id"]
+          },
+          {
+            foreignKeyName: "coupon_redemptions_org_id_fkey"
+            columns: ["org_id"]
+            isOneToOne: false
+            referencedRelation: "orgs"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "coupon_redemptions_redeemed_by_fkey"
+            columns: ["redeemed_by", "org_id"]
+            isOneToOne: false
+            referencedRelation: "staff"
+            referencedColumns: ["id", "org_id"]
+          },
+        ]
+      }
+      coupons: {
+        Row: {
+          amount_paisa: number | null
+          audience: Database["public"]["Enums"]["coupon_audience"]
+          branch_ids: string[]
+          code: string
+          created_at: string
+          created_by: string | null
+          ends_on: string | null
+          expired_max_days: number | null
+          expired_min_days: number | null
+          id: string
+          is_active: boolean
+          kind: Database["public"]["Enums"]["coupon_kind"]
+          max_discount_paisa: number | null
+          max_uses: number | null
+          max_uses_per_member: number | null
+          min_duration_days: number | null
+          min_price_paisa: number | null
+          name: string
+          org_id: string
+          percent: number | null
+          plan_ids: string[]
+          starts_on: string
+          updated_at: string
+        }
+        Insert: {
+          amount_paisa?: number | null
+          audience?: Database["public"]["Enums"]["coupon_audience"]
+          branch_ids?: string[]
+          code: string
+          created_at?: string
+          created_by?: string | null
+          ends_on?: string | null
+          expired_max_days?: number | null
+          expired_min_days?: number | null
+          id?: string
+          is_active?: boolean
+          kind: Database["public"]["Enums"]["coupon_kind"]
+          max_discount_paisa?: number | null
+          max_uses?: number | null
+          max_uses_per_member?: number | null
+          min_duration_days?: number | null
+          min_price_paisa?: number | null
+          name: string
+          org_id: string
+          percent?: number | null
+          plan_ids?: string[]
+          starts_on?: string
+          updated_at?: string
+        }
+        Update: {
+          amount_paisa?: number | null
+          audience?: Database["public"]["Enums"]["coupon_audience"]
+          branch_ids?: string[]
+          code?: string
+          created_at?: string
+          created_by?: string | null
+          ends_on?: string | null
+          expired_max_days?: number | null
+          expired_min_days?: number | null
+          id?: string
+          is_active?: boolean
+          kind?: Database["public"]["Enums"]["coupon_kind"]
+          max_discount_paisa?: number | null
+          max_uses?: number | null
+          max_uses_per_member?: number | null
+          min_duration_days?: number | null
+          min_price_paisa?: number | null
+          name?: string
+          org_id?: string
+          percent?: number | null
+          plan_ids?: string[]
+          starts_on?: string
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "coupons_created_by_fkey"
+            columns: ["created_by", "org_id"]
+            isOneToOne: false
+            referencedRelation: "staff"
+            referencedColumns: ["id", "org_id"]
+          },
+          {
+            foreignKeyName: "coupons_org_id_fkey"
+            columns: ["org_id"]
+            isOneToOne: false
+            referencedRelation: "orgs"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       device_commands: {
         Row: {
           args: Json
@@ -4021,6 +4223,54 @@ export type Database = {
           },
         ]
       }
+      coupon_overview: {
+        Row: {
+          amount_paisa: number | null
+          audience: Database["public"]["Enums"]["coupon_audience"] | null
+          branch_ids: string[] | null
+          code: string | null
+          collected_paisa: number | null
+          created_at: string | null
+          created_by: string | null
+          discount_given_paisa: number | null
+          ends_on: string | null
+          ever_used: boolean | null
+          expired_max_days: number | null
+          expired_min_days: number | null
+          id: string | null
+          is_active: boolean | null
+          kind: Database["public"]["Enums"]["coupon_kind"] | null
+          max_discount_paisa: number | null
+          max_uses: number | null
+          max_uses_per_member: number | null
+          min_duration_days: number | null
+          min_price_paisa: number | null
+          name: string | null
+          org_id: string | null
+          percent: number | null
+          plan_ids: string[] | null
+          starts_on: string | null
+          state: string | null
+          updated_at: string | null
+          uses: number | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "coupons_created_by_fkey"
+            columns: ["created_by", "org_id"]
+            isOneToOne: false
+            referencedRelation: "staff"
+            referencedColumns: ["id", "org_id"]
+          },
+          {
+            foreignKeyName: "coupons_org_id_fkey"
+            columns: ["org_id"]
+            isOneToOne: false
+            referencedRelation: "orgs"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       member_card_holders: {
         Row: {
           card_kind: string | null
@@ -4436,6 +4686,15 @@ export type Database = {
         Returns: Json
       }
       check_out_member: { Args: { p_attendance_id: string }; Returns: Json }
+      check_coupon: {
+        Args: {
+          p_branch_id: string
+          p_code: string
+          p_member_id?: string
+          p_plan_id: string
+        }
+        Returns: Json
+      }
       class_cancellation_window_minutes: {
         Args: { p_org_id: string }
         Returns: number
@@ -4453,6 +4712,14 @@ export type Database = {
       convert_visitor: {
         Args: { p_member_id: string; p_visitor_id: string }
         Returns: Json
+      }
+      coupon_discount_report: {
+        Args: { p_branch_ids?: string[]; p_from?: string; p_to?: string }
+        Returns: {
+          code: string
+          discount_paisa: number
+          uses: number
+        }[]
       }
       create_card_stock_range: {
         Args: { p_design_id?: string; p_from: number; p_to: number }
@@ -4597,6 +4864,14 @@ export type Database = {
       door_qr_code: {
         Args: { p_qr_id: number; p_secret: string; p_window: number }
         Returns: string
+      }
+      eligible_coupons: {
+        Args: { p_branch_id: string; p_member_id?: string; p_plan_id: string }
+        Returns: {
+          code: string
+          discount_paisa: number
+          name: string
+        }[]
       }
       enqueue_birthday_greetings: { Args: never; Returns: number }
       enqueue_dues_reminders: { Args: never; Returns: number }
@@ -5190,6 +5465,7 @@ export type Database = {
           p_address?: string
           p_amount_paid_paisa?: number
           p_blood_group?: string
+          p_coupon_code?: string
           p_date_of_birth?: string
           p_discount_note?: string
           p_discount_paisa?: number
@@ -5220,6 +5496,7 @@ export type Database = {
         Args: {
           p_amount_paid_paisa?: number
           p_branch_id: string
+          p_coupon_code?: string
           p_discount_note?: string
           p_discount_paisa?: number
           p_discount_reason?: Database["public"]["Enums"]["discount_reason"]
@@ -5644,6 +5921,8 @@ export type Database = {
         | "attended"
         | "no_show"
       class_session_status: "scheduled" | "cancelled"
+      coupon_audience: "anyone" | "new" | "renewing" | "expired"
+      coupon_kind: "fixed" | "percent"
       device_command_kind:
         | "restart_sim"
         | "restart_device"
@@ -5866,6 +6145,8 @@ export const Constants = {
         "no_show",
       ],
       class_session_status: ["scheduled", "cancelled"],
+      coupon_audience: ["anyone", "new", "renewing", "expired"],
+      coupon_kind: ["fixed", "percent"],
       device_command_kind: [
         "restart_sim",
         "restart_device",

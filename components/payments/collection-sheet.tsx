@@ -17,6 +17,7 @@ import type {
   dailyCollectionDetail,
   dailyCollectionSummary,
 } from '@/lib/db/payments'
+import type { couponDiscountReport } from '@/lib/db/coupons'
 import type { discountReport } from '@/lib/db/reports'
 import { formatDate, formatMoney, formatTime } from '@/lib/format'
 import { PAYMENT_METHOD_LABELS } from '@/lib/members'
@@ -26,6 +27,7 @@ type Row = Awaited<ReturnType<typeof dailyCollection>>[number]
 type Detail = Awaited<ReturnType<typeof dailyCollectionDetail>>[number]
 type SummaryRow = Awaited<ReturnType<typeof dailyCollectionSummary>>[number]
 type DiscountRow = Awaited<ReturnType<typeof discountReport>>[number]
+type CouponDiscountRow = Awaited<ReturnType<typeof couponDiscountReport>>[number]
 
 type CollectorGroup = {
   staffId: string
@@ -127,6 +129,7 @@ export function CollectionSheet({
   summary,
   previous,
   discounts,
+  coupons,
   on,
   to,
   against,
@@ -137,6 +140,7 @@ export function CollectionSheet({
   summary: SummaryRow | null
   previous: SummaryRow | null
   discounts: DiscountRow[]
+  coupons: CouponDiscountRow[]
   on: string
   to: string
   against: string
@@ -165,7 +169,7 @@ export function CollectionSheet({
 
       <CollectionBreakdown rows={rows} />
 
-      <CollectionDiscounts rows={discounts} />
+      <CollectionDiscounts rows={discounts} coupons={coupons} />
 
       {groups.map((branch) => (
         <section key={branch.branchId} className="flex flex-col gap-2">

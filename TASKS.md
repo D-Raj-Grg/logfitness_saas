@@ -1982,6 +1982,19 @@ Order matters: the web code reads new columns, so the database goes first.
 - [ ] Dialog close X scrolls away in long dialogs (needs inner scroll area in components/ui/dialog.tsx)
 - [ ] Owner checks every screen signed in on the live site
 
+## Ship: Coupons (built 2026-12-23, branch `feat/coupons`)
+
+Design: `docs/superpowers/specs/2026-12-23-coupons-design.md`
+
+- [x] Coupons page (`/coupons`, permission `coupons.manage`): create, edit, duplicate, switch off, delete while unused, who used it; COMEBACK500 / COMEBACK1000 presets
+- [x] Renew and Register: None / Coupon / Other; the database judges the sale and counts the use; cancelling gives the use back
+- [x] Daily collection lists coupon money by code
+- [x] Apply `20261223130000_coupons.sql` through MCP (2026-12-23)
+- [ ] Signed-in check: one coupon sale on renew and on register, then cancel it
+- [ ] Two desks taking a coupon's last use at once: not testable in PGlite (one connection)
+- [ ] "Adjust price" on a coupon sale replaces "Coupon CODE" on the invoice without a warning
+- [ ] Coupons in Gym Tross
+
 ## Ship: Win-back offers, breadcrumbs (built 2026-12-23, branch `feat/win-back-offers`)
 
 Order matters: apply the migration first, then deploy the web code.
