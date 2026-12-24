@@ -70,7 +70,9 @@ export async function recentMemberships(args: {
     .from('memberships')
     // The fkey resolves to both members and the overview view, so the embed
     // names the relation alongside the key.
-    .select('id, member_id, plan_name, price_paisa, discount_paisa, start_date, end_date, previous_membership_id, created_at, cancelled_at, member:members!memberships_member_fkey(full_name)')
+    .select(
+      'id, member_id, plan_name, price_paisa, discount_paisa, signup_fee_paisa, signup_fee_waived_paisa, start_date, end_date, previous_membership_id, created_at, cancelled_at, member:members!memberships_member_fkey(full_name, member_code), branch:branches!memberships_branch_fkey(name), seller:staff!memberships_sold_by_fkey(full_name)'
+    )
     .is('cancelled_at', null)
     .order('created_at', { ascending: false })
     .order('id', { ascending: false })
@@ -84,6 +86,40 @@ export async function recentMemberships(args: {
 
   if (error) throw error
   return data ?? []
+}
+
+/**
+ * Active (non-void) invoices for a small batch of recent memberships, keyed by
+ * membership_id. Filters by member_id alongside membership_id so Postgres can
+ * use invoices_member_idx.
+ */
+export async function invoicesForMemberships(
+  memberships: Array<{ id: string; member_id: string }>
+) {
+  if (memberships.length === 0) return {}
+
+  const supabase = await createClient()
+  const memberIds = [...new Set(memberships.map((m) => m.member_id))]
+  const membershipIds = memberships.map((m) => m.id)
+
+  const { data, error } = await supabase
+    .from('invoices')
+    .select(
+      'membership_id, invoice_no, total_paisa, paid_paisa, due_paisa, discount_paisa, status'
+    )
+    .in('member_id', memberIds)
+    .in('membership_id', membershipIds)
+    .neq('status', 'void')
+
+  if (error) throw error
+
+  const map: Record<string, (typeof data)[number]> = {}
+  for (const row of data ?? []) {
+    if (row.membership_id && !(row.membership_id in map)) {
+      map[row.membership_id] = row
+    }
+  }
+  return map
 }
 
 /**

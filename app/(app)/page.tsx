@@ -140,7 +140,10 @@ export default async function DashboardPage({
           key={`activity-${scope.label}`}
           fallback={<ChartSkeleton className="[&>*:last-child]:h-[180px]" />}
         >
-          <LatestActivity branchIds={scope.branchIds} />
+          <LatestActivity
+            branchIds={scope.branchIds}
+            showBranch={scope.canSwitch && !scope.selectedId}
+          />
         </Suspense>
       ) : null}
     </div>
